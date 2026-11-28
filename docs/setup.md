@@ -33,7 +33,7 @@ npm install --global flowline @earendil-works/pi-coding-agent
 flowline --help
 ```
 
-Until `flowline` is published to npm, run `npm install --global .` from a Flowline checkout instead. Pi runs the planner, coder, tester and reviewers on the host. Sign in interactively with `pi`, then use `pi --list-models` to see your available models. Model calls use the credentials you signed in with; don't paste credentials into project files.
+Until `flowline` is published to npm, run `pnpm install && pnpm run build && npm install --global .` from a Flowline checkout instead (rebuild after pulling; the global install links to `dist/`). Pi runs the planner, coder, tester and reviewers on the host. Sign in interactively with `pi`, then use `pi --list-models` to see your available models. Model calls use the credentials you signed in with; don't paste credentials into project files.
 
 `flowline setup` checks for Pi. A normal global npm install works; existing Pi managed installations also work. `PI_MANAGED_INSTALL_ROOT` selects a managed installation explicitly if needed. Flowline provides default models, so you can skip model configuration initially. To choose others later, use `flowline model <role> <provider/model>` in your project (see below).
 
