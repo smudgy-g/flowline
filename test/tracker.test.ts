@@ -17,6 +17,30 @@ test('the client rejects a reply the lane could not trust', async () => {
   assert.deepEqual(await t('{"state":"accepted"}').delivered('u'), { state: 'accepted' });
 });
 
+test('GitHub issue numbers cross the tracker boundary as string ids', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'tracker-github-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const fake = join(root, 'gh');
+  await writeFile(fake, `#!/usr/bin/env node
+const [verb, action] = process.argv.slice(2);
+if (verb === 'issue' && action === 'create') console.log('https://github.com/team/repo/issues/42');
+else if (verb === 'issue' && action === 'list') console.log(JSON.stringify(process.argv.includes('factory-stack') ? [] : [{number:42,title:'Theme',url:'https://github.com/team/repo/issues/42',labels:[]}]));
+else if (verb === 'issue' && action === 'view') console.log(JSON.stringify({number:42,title:'Theme',body:'Theme follows system',url:'https://github.com/team/repo/issues/42',state:'OPEN',author:{login:'tester'},comments:[]}));
+else if (verb === 'api' && action === 'user') console.log('tester');
+else process.exit(1);
+`);
+  await chmod(fake, 0o755);
+  const adapter = join(import.meta.dirname, '../trackers/github.mjs');
+
+  const github = trackerClient(async (argv, stdin) => execFileSync('node', [adapter, ...argv], {
+    input: stdin, encoding: 'utf8', env: { ...process.env, PATH: `${root}:${process.env.PATH}`, FACTORY_REPO: 'team/repo', FACTORY_BASE: 'main' },
+  }));
+
+  assert.deepEqual(await github.create('task', { title: 'Theme', body: 'Theme follows system' }), { id: '42' });
+  assert.deepEqual((await github.list()).map(i => i.id), ['42']);
+  assert.equal((await github.read('42')).id, '42');
+});
+
 test('the local adapter keeps items in the repo, claims exclusively and accepts on merge', async t => {
   const root = await mkdtemp(join(tmpdir(), 'tracker-local-'));
   t.after(() => rm(root, { recursive: true, force: true }));
