@@ -333,7 +333,7 @@ function stackDetail(c) {
   if (c.kind === "done")
     return [
       c.merged
-        ? `<div class="why green"><b>Accepted into {{base}}.</b> Clean up closes the work item and removes the card. The delivered change and its members stay in your tracker.</div>${membersBlock(s)}`
+        ? `<div class="why green"><b>Accepted into {{base}}.</b> Clean up closes the work item and removes the card. The delivered change and its members stay in your tracker. The merge is on origin: <code>git pull</code> to get it in your own checkout.</div>${membersBlock(s)}`
         : `<div class="why green">Every member is merged into <code>${esc(s?.branch)}</code>, and the change into {{base}} is delivered. Review and merge it yourself.</div>${membersBlock(s)}`,
       (c.merged
         ? `<button class="btn primary" onclick="cleanUp(false)">Clean up</button>`
@@ -385,7 +385,7 @@ function detail(c) {
   if (c.kind === "done")
     return [
       c.merged
-        ? `<div class="why green"><b>Accepted.</b> Clean up removes the worktree, the sandbox and the local branch, and closes the work item with a link to the delivered change.</div>${planBlock(c.lane?.plan)}`
+        ? `<div class="why green"><b>Accepted.</b> Clean up removes the worktree, the sandbox and the local branch, and closes the work item with a link to the delivered change. The merge is on origin: <code>git pull</code> to get it in your own checkout.</div>${planBlock(c.lane?.plan)}`
         : `<div class="why green">Acceptance passed and the change is delivered. Review and merge it yourself; the factory never merges. Once your tracker reports it accepted, you can clean up here.</div>${planBlock(c.lane?.plan)}`,
       (c.merged
         ? `<button class="btn primary" onclick="cleanUp(false)">Clean up</button>`
@@ -617,7 +617,12 @@ async function cleanUp(abandon) {
     return;
 
   const c = opened();
-  await post(`${c.at}/board/cleanup/${c.issue}`, { abandon });
+  const done = await post(`${c.at}/board/cleanup/${c.issue}`, { abandon });
+
+  if (done?.behind)
+    alert(
+      `Cleaned up. Your local ${done.base} is ${done.behind} commit${done.behind > 1 ? "s" : ""} behind origin/${done.base}: run git pull to get the merged change.`,
+    );
 }
 
 function openCard(id) {
@@ -804,7 +809,7 @@ async function post(url, body) {
 
   closeCard();
   refresh();
-  return true;
+  return res.json().catch(() => ({}));
 }
 
 function showError(message) {

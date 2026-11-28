@@ -12,6 +12,7 @@ import type { LaneState } from "./fast-lane.ts";
 import {
   branchDiff,
   closeIssue,
+  localBaseBehind,
   factoryIssues,
   factoryName,
   installRoot,
@@ -734,7 +735,8 @@ export function boardRoutes(factory: () => Factory) {
             );
         }
 
-        return c.json({ ok: true });
+        // The merge happened on origin; say so if the human's own checkout has not caught up.
+        return c.json({ ok: true, base: config.base, behind: merged ? await localBaseBehind() : undefined });
       },
     }),
 
