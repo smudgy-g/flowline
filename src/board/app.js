@@ -309,11 +309,11 @@ function stackDetail(c) {
       `<div class="ask">Every PR in this stack follows this design. <b>Approve it</b>, or say what to change. Approving creates the stack branch and one sub-issue per PR.</div>
      <pre class="design">${esc(w.design)}</pre>${reviewBlock(w)}${membersBlock(s)}${proposed.length ? `<h3>The reviewers' proposed PR list</h3><ol class="members">${proposed.map((m) => `<li>${esc(m.title)}${m.byHand ? ' <span class="tag test">by hand</span>' : ""}</li>`).join("")}</ol>` : ""}${issue}`,
       (proposed.length
-        ? `<button class="btn primary" onclick="act('approve-proposed')">Approve with the proposed list</button>`
+        ? `<button class="btn approve-only" onclick="act('approve-proposed')">Approve with the proposed list</button>`
         : "") +
         decision(
           proposed.length ? "Approve with the current list" : "Approve design",
-          "…or say what to change",
+          "To send it back instead, say what to change",
         ),
     ];
   }
@@ -415,7 +415,11 @@ function detail(c) {
     return [
       `<div class="ask">This is what the coder will be told to do. <b>Approve it</b>, or send it back with what to change; the planner revises it.</div>${w.scope ? `<div class="why">This PR is one part of a split: <b>${esc(w.scope)}</b></div>` : ""}${w.questions?.length ? `<h3>Open questions (the plan uses the defaults given)</h3>${w.questions.map((q) => `<p>• ${esc(q)}</p>`).join("")}` : ""}${reviewBlock(w)}${planBlock(w.plan)}
      <details${proposed.length ? " open" : ""}><summary>${proposed.length ? "The reviewers propose splitting this into PRs" : "Split this into PRs"}</summary><div style="padding:0 12px 12px"><p class="muted">One PR per line, in order. This card keeps the first and replans for it; ${/^stack\//.test(c.lane?.base ?? "") ? "the rest become sub-issues right after it when it finishes." : "the rest become new factory issues."}</p><textarea id="parts" rows="4">${esc(proposed.map((p, i) => `${i + 1}. ${p}`).join("\n"))}</textarea><button class="btn" onclick="act('split')">Split into PRs</button></div></details>${issueBlock(c)}`,
-      decision("Approve plan", "…or say what to change", c),
+      decision(
+        "Approve plan",
+        "To send it back instead, say what to change",
+        c,
+      ),
     ];
   }
 
@@ -434,7 +438,11 @@ function detail(c) {
  <div id="diff" class="muted">Loading the diff…</div>
  ${historyBlock(c)}${stepsBlock(c)}${coderBlock(c)}${planBlock(c.lane?.plan)}
  <p class="muted">Or open it in your editor: <code>wx open ${esc(c.lane?.workItem)}</code></p>`,
-      decision("Approve change", "…or say what's wrong", c),
+      decision(
+        "Approve change",
+        "To send it back instead, say what's wrong",
+        c,
+      ),
     ];
   }
 
@@ -478,8 +486,18 @@ const startButtons = (c, label) =>
     .join("");
 
 // A run keeps the UAT journeys it started with; when the factory's changed since, approving can move it onto them.
+// One button: empty note approves, a note sends it back. Approve buttons never silently drop typed text.
 const decision = (yes, placeholder, c) =>
-  `<button class="btn primary" onclick="act('approve')">${yes}</button>${c?.newerUat ? `<button class="btn" onclick="act('approve-latest-uat')" title="Forward only: UAT then judges this against factory ${esc(c.newerUat.head.slice(0, 7))}">${yes} on the latest UAT journeys</button><span class="muted">UAT journeys changed since this started: ${c.newerUat.files.map(esc).join(", ")}</span>` : ""}<textarea id="why" rows="3" placeholder="${placeholder}"></textarea><button class="btn" onclick="act('reject')">Send back</button>`;
+  `<textarea id="why" rows="3" placeholder="${placeholder}" oninput="whyChanged()"></textarea><button id="decide" class="btn primary" data-yes="${esc(yes)}" onclick="act(document.getElementById('why').value.trim() ? 'reject' : 'approve')">${yes}</button>${c?.newerUat ? `<button class="btn approve-only" onclick="act('approve-latest-uat')" title="Forward only: UAT then judges this against factory ${esc(c.newerUat.head.slice(0, 7))}">${yes} on the latest UAT journeys</button><span class="muted">UAT journeys changed since this started: ${c.newerUat.files.map(esc).join(", ")}</span>` : ""}`;
+
+function whyChanged() {
+  const note = document.getElementById("why").value.trim();
+  const button = document.getElementById("decide");
+  button.textContent = note ? "Send back with this note" : button.dataset.yes;
+  document
+    .querySelectorAll(".approve-only")
+    .forEach((b) => (b.disabled = !!note));
+}
 
 function pauseButtons(c) {
   if (allPaused)
@@ -506,8 +524,13 @@ async function recreateSandbox() {
     confirm(
       "Replace this sandbox and rerun setup? The worktree stays; sandbox-local services and data are lost.",
     )
-  )
-    await post(`${c.at}/board/recreate/${c.issue}`, { token: c.token });
+  ) {
+    // Recreate keeps the error wait on purpose; say so, or the old error reads like a new failure.
+    if (await post(`${c.at}/board/recreate/${c.issue}`, { token: c.token }))
+      alert(
+        "Sandbox recreated and setup passed. The card still shows the earlier error until you press Retry.",
+      );
+  }
 }
 
 async function pauseRun(on) {
@@ -776,11 +799,12 @@ async function post(url, body) {
     document
       .querySelectorAll("#actions button")
       .forEach((b) => (b.disabled = false));
-    return;
+    return false;
   }
 
   closeCard();
   refresh();
+  return true;
 }
 
 function showError(message) {
