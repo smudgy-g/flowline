@@ -14,6 +14,7 @@ const warn = (text: string) => console.log(`  ! ${text}`);
 /** The defaults a new project starts from: enough to boot, not enough to pass acceptance. */
 const template = (base: string) => ({
   base,
+  tracker: { command: ["local"] },
   paths: { tests: ["test/**", "tests/**", "**/*.test.*", "**/*.spec.*"], protected: [".factory/**"], sensitive: [] },
   sandbox: { kit: "shell", cpus: 2, memory: "2g", allowlist: [], maxConcurrent: 1 },
   commands: {
@@ -63,18 +64,12 @@ export async function setup(baseArg?: string) {
   for (const [what, check] of checks(root)) (check() ? ok : warn)(what);
 
   console.log(`
-Next (examples and explanations: ${join(installRoot, "docs/config.md")}):
-  1. Choose your work item tracker: local files in .factory/items/ (default), or GitHub Issues.
-     For GitHub Issues, set "tracker": { "command": ["github"] } in .factory/config.json and sign into gh
-     before your first run. Do not switch trackers during a run.
-  2. In .factory/config.json, replace the placeholder commands.gates with your project's real checks and tests.
-  3. Choose a sandbox.kit with your tools, or install them in commands.setup; allow only the download hosts needed.
-  4. Replace .factory/acceptance/run.sh with a real offline check of the pushed commit (the stub cannot pass).
-  5. Commit .factory (including .factory/.gitignore) and push it to ${base}. Do not ignore .factory/ itself:
-     worktrees need the config, scripts and acceptance adapter. If acceptance.assets lives outside .factory/assets/,
-     add that directory to your project's .gitignore separately. Claims are local locks; never commit them.
-     Each work item is built in a fresh worktree of origin/${base}, so anything a sandbox runs must be on that branch.
-  6. Describe a work item in .factory/items/<name>.md (or use New item on the board), then: flowline board start`);
+Next:
+  1. Choose tracker (local by default; set ["github"] for GitHub Issues before the first run).
+  2. Set up sandbox tools, real check/test gates and offline acceptance; the stubs cannot deliver.
+  3. Commit and push .factory/ to ${base}, then start the board and create a work item.
+Guide: https://github.com/smudgy-g/flowline/blob/main/docs/config.md
+Installed guide: ${join(installRoot, "docs/config.md")}`);
 }
 
 function gitRoot() {
