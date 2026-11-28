@@ -2,7 +2,7 @@
 
 Turn a work item into a reviewed, acceptance-tested change on the branch your team chooses, through an agreed plan, a coder, project checks, cold review, your approval and black-box acceptance. The board shows every stage and the human gates.
 
-Install it once on a host with Docker Sandboxes, Node and Pi ([host setup](docs/setup.md#1-prepare-a-machine-for-sandboxes-once-per-host)); then run it in a repository you have checked out. Until the package is published, run `npm install --global .` from a Flowline checkout instead.
+Install it once on a host with Docker Sandboxes, Node and Pi ([host setup](docs/setup.md#1-prepare-a-machine-for-sandboxes-once-per-host)); then run it in a repository you have checked out. Until the package is published, run `pnpm install && pnpm run build && npm install --global .` from a Flowline checkout instead (rebuild after pulling; the global install links to `dist/`).
 
 ```sh
 npm i -g flowline
