@@ -463,6 +463,20 @@ export async function removeTask(
   await rm(`${historyDir(worktree)}/worktree`,{force:true});
 }
 
+/**
+ * How many commits the checkout's local base branch is behind origin, after a fetch. Read-only: the factory never
+ * moves the human's branch. Undefined when it cannot tell (no such local branch, offline).
+ */
+export async function localBaseBehind(): Promise<number | undefined> {
+  try {
+    await run(client, "git", ["fetch", "origin", config.base]);
+
+    return Number(await run(client, "git", ["rev-list", "--count", `refs/heads/${config.base}..refs/remotes/origin/${config.base}`]));
+  } catch {
+    return undefined;
+  }
+}
+
 /** Closes the issue with a comment, unless it is closed already, and always drops this factory's claim. */
 export async function closeIssue(
   number: string,
