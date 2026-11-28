@@ -11,7 +11,7 @@ Each card shows its sandbox state (running, stopped, missing). An error wait off
 
 ## Rules worth knowing
 
-- **Factory worktrees have no `.env`.** The factory refuses to run with one present. To look at a running app, use `scripts/preview.sh <work item>`.
+- **Factory worktrees have no `.env`.** The factory refuses to run with one present. To look at a running app, use `flowline preview <item>`; to browse the code, `flowline inspect <item>`. Neither runs project code on your host.
 - **Each acceptance run gets its own sandbox,** created with no network; its ports are private to that microVM.
 - **Acceptance inputs are pinned to your base branch,** at the commit recorded when the item started: a task branch can edit `.factory/acceptance/` in its worktree and change nothing about how it is judged. Commit adapter changes whenever you like; running items keep what they started with, and `flowline approve|retry <item> --baseline <sha>` moves one forward onto newer inputs.
 - **A sandbox can write anything in its worktree.** The host's git calls use the checkout's private registration with hooks and fsmonitor off, and factory records live outside the mount, so a planted `.git` or hook never runs on the host.

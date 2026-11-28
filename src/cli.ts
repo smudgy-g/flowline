@@ -8,6 +8,8 @@
 //   flowline model <role> <provider/model>  switch planner/coder/review/tester, even while the board runs
 //   flowline start <item>                 start a run for a work item
 //   flowline status [<item>]              list runs, or show what one is waiting for
+//   flowline inspect <item> [--diff]      the item's worktree, sandbox and changed files; --diff prints the diff
+//   flowline preview <item> [--port N]    run commands.preview in the item's sandbox, published on 127.0.0.1
 //   flowline plan <item> --summary S --tests T   driver: record the agreed plan
 //   flowline approve <item> [--baseline SHA]     human: approve the plan or outcome shown (needs a terminal);
 //                                             --baseline moves acceptance to a later commit on the base branch
@@ -60,11 +62,11 @@ async function usage() {
   const source = await readFile(new URL(import.meta.url.replace(/\.js$/, '.ts')), 'utf8').catch(() =>
     readFile(new URL(import.meta.url), 'utf8'))
 
-  console.log(source.split('\n').filter(l => l.startsWith('//')).slice(0, 21).join('\n').replaceAll('// ', '').replace(/^\/\//gm, ''))
+  console.log(source.split('\n').filter(l => l.startsWith('//')).slice(0, 22).join('\n').replaceAll('// ', '').replace(/^\/\//gm, ''))
 }
 
 async function main() {
-  const { positionals, values } = parseArgs({ allowPositionals: true, options: { summary: { type: 'string' }, tests: { type: 'string' }, json: { type: 'boolean' }, note: { type: 'string' }, proceed: { type: 'boolean' }, baseline: { type: 'string' }, base: { type: 'string' } } })
+  const { positionals, values } = parseArgs({ allowPositionals: true, options: { summary: { type: 'string' }, tests: { type: 'string' }, json: { type: 'boolean' }, note: { type: 'string' }, proceed: { type: 'boolean' }, baseline: { type: 'string' }, base: { type: 'string' }, diff: { type: 'boolean' }, port: { type: 'string' } } })
   const [command, issueArg, ...rest] = positionals
 
   // `setup` is the one command that runs before a project is configured, so nothing that reads the config may be
@@ -98,7 +100,7 @@ async function main() {
 
   const { databaseUrl } = await import('./database.ts')
   const { paused, realOps, realStackOps, setPaused, stateRoot } = await import('./ops.ts')
-  const { createFactory, list, restart, resumable, resume, runIdFor, start, view } = await import('./runs.ts')
+  const { createFactory, laneState, list, restart, resumable, resume, runIdFor, start, view } = await import('./runs.ts')
   await mkdir(stateRoot, { recursive: true })
   const factory = createFactory(realOps, databaseUrl, [], realStackOps)
   const issue = issueArg ?? ''
@@ -120,6 +122,24 @@ async function main() {
       if (!v) throw new Error(`No run for ${issue}`)
 
       return print(v)
+    }
+
+    case 'inspect':
+
+    case 'preview': {
+      needIssue()
+      const lane = await laneState(factory, id)
+
+      if (!lane?.worktree || !lane.workItem) throw new Error(`${issue} has no worktree yet; start it first`)
+
+      const { inspect, preview } = await import('./preview.ts')
+
+      if (command === 'inspect') return inspect(issue, lane, values.diff)
+
+      // A preview stops the sandbox when it ends; never under a step that is using it.
+      if ((await view(factory, id))?.status === 'running') throw new Error(`${issue} is mid-step; preview it while it waits for you`)
+
+      return preview(lane.workItem, values.port)
     }
 
     case 'plan':

@@ -96,6 +96,8 @@ export function sandboxClient(call: Cli = cli, settings = config.sandbox,
       return call(['exec',...env,...(options.workdir ? ['--workdir',options.workdir] : []),name,'timeout','-k','30s','--',`${options.timeoutMinutes}m`,...argv]);
     },
     stop: (item: string, offline = false) => admit(lock, () => must(['stop',id(item, offline)])),
+    publish: (item: string, port: number) => must(['port','publish',id(item),`127.0.0.1:${port}:${port}`]),
+    unpublish: (item: string, port: number) => must(['port','unpublish',id(item),`127.0.0.1:${port}:${port}`]),
     remove: (item: string, offline = false) => admit(lock, async () => {
       const name = id(item, offline);
 

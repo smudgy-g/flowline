@@ -35,5 +35,11 @@ test('offline lifecycle; preserve argv and status; invalid ids, absent VMs and f
   assert.deepEqual(calls.at(-1),['exec','--env','CI=true','fx-uat-42-test','timeout','-k','30s','--','2m','echo','a; b']);
   await s.stop('42-test',true); await s.remove('42-test',true);
   assert.deepEqual(calls.at(-1),['rm','--force','fx-uat-42-test']);
+  // Previews publish to IPv4 loopback only, never every interface.
+  await s.publish('42-test',5173);
+  assert.deepEqual(calls.at(-1),['port','publish','fx-42-test','127.0.0.1:5173:5173']);
+  await s.unpublish('42-test',5173);
+  assert.deepEqual(calls.at(-1),['port','unpublish','fx-42-test','127.0.0.1:5173:5173']);
+  assert.throws(()=>s.publish('../escape',5173),/Invalid/);
 });
 
