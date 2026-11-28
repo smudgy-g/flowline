@@ -247,7 +247,7 @@ async function addSkills(dir: string, extra: string[] = []): Promise<void> {
   );
 }
 
-async function changedFiles(
+export async function changedFiles(
   worktree: string,
   since?: string,
 ): Promise<string[]> {
@@ -463,12 +463,15 @@ export async function removeTask(
   await rm(`${historyDir(worktree)}/worktree`,{force:true});
 }
 
-/** Closes the issue with a comment, unless it is closed already. */
+/** Closes the issue with a comment, unless it is closed already, and always drops this factory's claim. */
 export async function closeIssue(
   number: string,
   comment: string,
 ): Promise<void> {
   if ((await tracker.state(number)).open) await tracker.close(number, comment);
+
+  // A merged PR can close the issue first ("Closes #1"); the claim label must still come off.
+  await tracker.release(number);
 }
 
 

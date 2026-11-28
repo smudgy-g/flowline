@@ -42,7 +42,7 @@ switch (verb) {
 
     // Claimed by a factory: it is that factory's card, not an item anyone can start.
     const free = i => !i.labels.some(l => l.name.startsWith('factory:'))
-    const item = (i, stack) => ({ id: i.number, title: i.title, url: i.url, stack })
+    const item = (i, stack) => ({ id: String(i.number), title: i.title, url: i.url, stack })
     say([...labelled('factory-stack').filter(free).map(i => item(i, true)),
       ...labelled('factory').filter(free).map(i => item(i, false))])
     break
@@ -60,7 +60,7 @@ switch (verb) {
       throw new Error(`Issue #${n} is by ${raw.author.login}, who is not a trusted author (${authors.join(', ')})`)
 
     const comments = raw.comments.filter(c => authors.includes(c.author.login)).map(c => c.body)
-    say({ id: raw.number, title: raw.title, body: [raw.body, ...comments].join('\n\n---\n\n'), url: raw.url, author: raw.author.login, comments })
+    say({ id: String(raw.number), title: raw.title, body: [raw.body, ...comments].join('\n\n---\n\n'), url: raw.url, author: raw.author.login, comments })
     break
   }
 
@@ -114,7 +114,7 @@ switch (verb) {
         '-F', `sub_issue_id=${sub}`, '-F', `after_id=${nodeId(after)}`)
     }
 
-    say({ id: n })
+    say({ id: String(n) })
     break
   }
 
