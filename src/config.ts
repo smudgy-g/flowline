@@ -103,7 +103,7 @@ const Config = z.strictObject({
     gates: z.array(Command).min(1),
     /** Public test configuration for all of the above. Never credentials. */
     env: z.record(z.string(), z.string()).default({}),
-    /** Optional: what `scripts/preview.sh` runs in the item's sandbox. */
+    /** Optional: what `flowline preview` runs in the item's sandbox, e.g. a dev server; its `--port` is published. */
     preview: Command.optional(),
   }),
   /** Black-box acceptance of the pushed commit, in a fresh sandbox with no network. */
@@ -133,7 +133,21 @@ const Config = z.strictObject({
 });
 
 const configFile = join(projectRoot, ".factory/config.json");
-const raw = Config.parse(JSON.parse(readFileSync(configFile, "utf8")));
+const parsed = Config.safeParse(JSON.parse(readFileSync(configFile, "utf8")));
+
+if (!parsed.success) {
+  const problems = parsed.error.issues.map(i => {
+    const at = i.path.join(".");
+
+    return i.code === "unrecognized_keys"
+      ? i.keys.map(k => `${at ? `${at}.` : ""}${k}: not a setting`).join("\n  ")
+      : `${at || "(top level)"}: ${i.message}`;
+  });
+
+  throw new Error(`Invalid ${configFile}:\n  ${problems.join("\n  ")}\nSettings: docs/config.md`);
+}
+
+const raw = parsed.data;
 
 /** Reload only model choices: changing base, tracker or sandbox settings still requires a board restart. */
 export function currentModels() {

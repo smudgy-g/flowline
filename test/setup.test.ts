@@ -28,10 +28,10 @@ test('setup ignores only local assets and claims, without overwriting existing i
   });
 
   const output = setup();
-  assert.match(output, /Next \(examples and explanations: .*docs\/config\.md\)/);
-  assert.match(output, /local files in \.factory\/items\/ \(default\), or GitHub Issues/);
-  assert.match(output, /"tracker": \{ "command": \["github"\] \}/);
-  assert.match(output, /before your first run/);
+  assert.match(output, /Next:\n  1\. Choose tracker/);
+  assert.match(output, /Guide: https:\/\/github\.com\/smudgy-g\/flowline\/blob\/main\/docs\/config\.md/);
+  assert.match(output, /Installed guide: .*docs\/config\.md/);
+  assert.deepEqual(JSON.parse(await readFile(join(root, '.factory/config.json'), 'utf8')).tracker, { command: ['local'] });
   assert.match(output, /✓ pi is installed \(the agents run on it\)/);
   const ignore = join(root, '.factory/.gitignore');
   const original = await readFile(ignore, 'utf8');
