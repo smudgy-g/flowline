@@ -9,6 +9,7 @@ npm i -g flowline
 cd ~/code/your-project
 flowline setup        # writes .factory/, and says what your machine is still missing
 flowline setup sandbox  # an agent proposes the sandbox toolchain and checks, tried in a sandbox before writing
+flowline setup acceptance  # the same for offline acceptance: staged assets and a starter adapter
 flowline board start  # background; prints this project's board URL (first free port from 4111)
 flowline board stop   # stops only this project's background board
 ```

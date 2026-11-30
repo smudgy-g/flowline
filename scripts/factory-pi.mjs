@@ -27,8 +27,9 @@ function realish(file) {
   return join(realpathSync(p), rest)
 }
 
-/** All `flowline setup sandbox` may write: the script and the settings it proposes. */
-export const SETUP_FILES = ['.factory/sandbox-setup.sh', '.factory/sandbox-proposal.json']
+/** All `flowline setup sandbox|acceptance` may write: the scripts and the settings they propose. */
+export const SETUP_FILES = ['.factory/sandbox-setup.sh', '.factory/sandbox-proposal.json',
+  '.factory/acceptance/stage.sh', '.factory/acceptance/run.sh', '.factory/acceptance-proposal.json']
 
 const inside = (dir, file) => file === dir || file.startsWith(`${dir}${sep}`)
 

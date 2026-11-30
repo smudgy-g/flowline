@@ -4,6 +4,8 @@
 //
 //   flowline setup                        prepare this repository: .factory/config.json and an adapter stub
 //   flowline setup sandbox                an agent proposes the sandbox setup; tried in a sandbox, written if you agree
+//   flowline setup acceptance             the same for offline acceptance: a staging script and a starter adapter
+//   flowline assets                       restage acceptance assets with the committed stage.sh (after a lockfile change)
 //   flowline board                        foreground board (Ctrl-C stops it)
 //   flowline board start|stop             background board for this repo, with its own port
 //   flowline model <role> <provider/model>  switch planner/coder/review/tester, even while the board runs
@@ -63,7 +65,7 @@ async function usage() {
   const source = await readFile(new URL(import.meta.url.replace(/\.js$/, '.ts')), 'utf8').catch(() =>
     readFile(new URL(import.meta.url), 'utf8'))
 
-  console.log(source.split('\n').filter(l => l.startsWith('//')).slice(0, 23).join('\n').replaceAll('// ', '').replace(/^\/\//gm, ''))
+  console.log(source.split('\n').filter(l => l.startsWith('//')).slice(0, 25).join('\n').replaceAll('// ', '').replace(/^\/\//gm, ''))
 }
 
 async function main() {
@@ -73,6 +75,10 @@ async function main() {
   // `setup` is the one command that runs before a project is configured, so nothing that reads the config may be
   // imported until after it: every import below is deferred for that reason.
   if (command === 'setup' && issueArg === 'sandbox') return (await import('./sandbox-setup.ts')).setupSandbox()
+
+  if (command === 'setup' && issueArg === 'acceptance') return (await import('./sandbox-setup.ts')).setupAcceptance()
+
+  if (command === 'assets') return (await import('./sandbox-setup.ts')).restage()
 
   if (command === 'setup') return (await import('./setup.ts')).setup(values.base)
 
