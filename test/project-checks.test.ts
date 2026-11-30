@@ -35,13 +35,14 @@ case "$1" in
 list) echo '[{"name":"fx-42-item","status":"running"}]';;
 exec) shift; while [[ $1 == --env || $1 == --workdir ]]; do shift 2; done; shift 6; echo "ran $*" >>dispatched; [[ $1 != suite ]];;
 stop) echo stopped >>dispatched;;
+policy) echo '{"allowed":[],"blocked":[{"host":"files.pythonhosted.org:443"},{"host":"files.pythonhosted.org:80"}]}';;
 esac\n`, { mode: 0o755 });
   process.env.FACTORY_PROJECT = base;
   process.env.FACTORY_STATE = join(root, "state");
   process.env.PATH = `${root}:${previous.path}`;
   const { realOps, removeTask } = await import("../src/ops.ts");
   const result = await realOps.runGates(worktree);
-  assert.deepEqual(result, { ok: false, gate: "suite", output: "" });
+  assert.deepEqual(result, { ok: false, gate: "suite", output: "\n\nThe sandbox blocked: files.pythonhosted.org. If this command needs them, add those hostnames to sandbox.allowlist in .factory/config.json." }, "a failure names the hosts the proxy refused");
   const dispatched = await readFile(join(root, "dispatched"), "utf8");
   assert.equal(dispatched, "ran fix main.go\nstopped\nran vet\nran suite\nstopped\n", "autofix, then check, then the failing gate; never past it, and the sandbox stops after each batch");
   assert.ok(!dispatched.includes("never"));

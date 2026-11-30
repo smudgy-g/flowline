@@ -95,6 +95,14 @@ export function sandboxClient(call: Cli = cli, settings = config.sandbox,
       });
       return call(['exec',...env,...(options.workdir ? ['--workdir',options.workdir] : []),name,'timeout','-k','30s','--',`${options.timeoutMinutes}m`,...argv]);
     },
+    /** Hostnames the proxy refused for this item's sandbox; best effort, since it only explains a failure. */
+    async blocked(item: string) {
+      try {
+        const log = z.object({ blocked: z.array(z.object({ host: z.string() })) }).parse(JSON.parse(await must(['policy','log',id(item),'--json'])));
+
+        return [...new Set(log.blocked.map(b => b.host.replace(/:\d+$/, '')))];
+      } catch { return []; }
+    },
     stop: (item: string, offline = false) => admit(lock, () => must(['stop',id(item, offline)])),
     publish: (item: string, port: number) => must(['port','publish',id(item),`127.0.0.1:${port}:${port}`]),
     unpublish: (item: string, port: number) => must(['port','unpublish',id(item),`127.0.0.1:${port}:${port}`]),
