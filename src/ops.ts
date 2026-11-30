@@ -508,12 +508,35 @@ export async function prepareSandbox(item: string, worktree: string) {
 }
 
 /**
- * `flowline setup sandbox`: a detached checkout of the base branch, removed afterwards. The setup agent may write only
- * its script and proposal there (factory-pi.mjs); `untracked` lists what a try left behind besides them.
+ * Runs the acceptance command in a fresh network-less sandbox and returns its verdict for `commit`; an adapter that
+ * exits nonzero is an infrastructure failure. `inputs` (the adapter) and `source/project.tar` are mounted read-only.
+ */
+export async function offlineAcceptance(item: string, a: { inputs: string; source: string; scratch: string; commit: string; ref: string; assets?: string }) {
+  // Never reuse an offline sandbox, even after an infrastructure failure.
+  await sandbox.remove(item,true);
+
+  try {
+    await sandbox.create(item,a.scratch,true,[a.inputs,a.source,...(a.assets ? [a.assets] : [])]);
+
+    const result = await sandbox.exec(item,config.acceptance.command,{offline:true,workdir:a.inputs,timeoutMinutes:60,
+      env:{...config.acceptance.env,FACTORY_ACCEPTANCE:'1',INPUTS:a.inputs,PROJECT_ARCHIVE:`${a.source}/project.tar`,
+        ...(a.assets ? {ASSETS:a.assets} : {}),REPO:config.repo,REF:a.ref,COMMIT:a.commit}});
+
+    if (result.code !== 0) throw Error(`Acceptance adapter failed (${result.code}): ${result.output.slice(-3000)}`);
+
+    return z.strictObject({ commit: z.literal(a.commit), pass: z.boolean(), detail: z.string().min(1) }).parse(JSON.parse(result.stdout ?? result.output));
+  } finally { await sandbox.remove(item,true); }
+}
+
+/**
+ * `flowline setup sandbox|acceptance`: a detached checkout of the base branch, removed afterwards. The setup agent may
+ * write only its scripts and proposals there (factory-pi.mjs); `untracked` lists what else a try left behind.
  */
 export async function withSetupCheckout<T>(work: (dir: string, tools: {
   ask(prompt: string): Promise<string>;
   untracked(): Promise<string[]>;
+  /** Archives the checkout's commit (not the agent's files) to `file`; returns the commit. */
+  archive(file: string): Promise<string>;
 }) => Promise<T>): Promise<T> {
   await run(client, "git", ["fetch", "origin", config.base]);
   const dir = `${worktrees}setup-${Date.now()}`;
@@ -530,9 +553,12 @@ export async function withSetupCheckout<T>(work: (dir: string, tools: {
         });
       },
       async untracked() {
-        const own = new Set([".factory/sandbox-setup.sh", ".factory/sandbox-proposal.json"]);
         return (await run(dir, "git", ["status", "--porcelain", "--untracked-files=all", "-z"], {}, true))
-          .split("\0").filter(line => line.startsWith("?? ")).map(line => line.slice(3)).filter(file => !own.has(file));
+          .split("\0").filter(line => line.startsWith("?? ")).map(line => line.slice(3));
+      },
+      async archive(file) {
+        await run(dir, "git", ["archive", "-o", file, "HEAD"]);
+        return run(dir, "git", ["rev-parse", "HEAD"]);
       },
     });
   } finally {
@@ -776,29 +802,16 @@ export const realOps: Ops = {
       await run(projectRoot,'git',['archive','-o',`${dir}/inputs.tar`,baseline,'--',...config.acceptance.inputs]);
       await run(projectRoot,'tar',['-xf',`${dir}/inputs.tar`,'-C',inputs]);
       await run(client,'git',['archive','-o',`${source}/project.tar`,commit]);
-      // Never reuse an offline sandbox, even after an infrastructure failure.
-      await sandbox.remove(branch,true);
-      await sandbox.create(branch,scratch,true,[inputs,source,...(config.acceptance.assets ? [config.acceptance.assets] : [])]);
-
-      const result = await sandbox.exec(branch,config.acceptance.command,{offline:true,workdir:inputs,timeoutMinutes:60,
-        env:{...config.acceptance.env,FACTORY_ACCEPTANCE:'1',INPUTS:inputs,PROJECT_ARCHIVE:`${source}/project.tar`,
-          ...(config.acceptance.assets ? {ASSETS:config.acceptance.assets} : {}),REPO:config.repo,REF:branch,COMMIT:commit}});
-
-      if (result.code !== 0) throw Error(`Acceptance adapter failed (${result.code}): ${result.output.slice(-3000)}`);
-
-      const verdict = z.strictObject({ commit: z.literal(commit), pass: z.boolean(), detail: z.string().min(1) }).parse(JSON.parse(result.stdout ?? result.output));
+      const verdict = await offlineAcceptance(branch,{inputs,source,scratch,commit,ref:branch,assets:config.acceptance.assets});
       const report = { ref: branch, ...verdict };
       await writeFile(join(dir,'report.json'),JSON.stringify(report));
       completed = true;
       return { run: dir, report };
     } finally {
-      try { await sandbox.remove(branch,true); }
-      finally {
-        if (completed) {
-          await rm(scratch,{recursive:true,force:true});
-          await rm(source,{recursive:true,force:true});
-        } else await rm(dir,{recursive:true,force:true});
-      }
+      if (completed) {
+        await rm(scratch,{recursive:true,force:true});
+        await rm(source,{recursive:true,force:true});
+      } else await rm(dir,{recursive:true,force:true});
     }
   },
 

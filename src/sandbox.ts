@@ -50,10 +50,10 @@ export function sandboxClient(call: Cli = cli, settings = config.sandbox,
 
   return {
     list,
-    async create(item: string, worktree: string, offline = false, readOnly: string[] = []) {
+    async create(item: string, worktree: string, offline = false, readOnly: string[] = [], writable: string[] = []) {
       const name = id(item, offline);
 
-      for (const path of [worktree, ...readOnly]) {
+      for (const path of [worktree, ...readOnly, ...writable]) {
         if (await realpath(path) !== path || path.includes(':') || path === resolve('/')) throw Error('Invalid sandbox mount');
       }
 
@@ -67,7 +67,7 @@ export function sandboxClient(call: Cli = cli, settings = config.sandbox,
 
         if (!rules.some(r => r.id === 'default-deny-all' && r.decision === 'deny') || rules.some(r => r.scope === 'global' && /^(network|http)/.test(r.resource_type) && r.decision !== 'deny')) throw Error('Worker needs an exclusive deny-all network policy');
 
-        await must(['create','--name',name,'--cpus',String(settings.cpus),'--memory',settings.memory,'--skills','off','--static-mcp','none', ...(offline ? ['--deny-network','**'] : []), settings.kit,worktree,...readOnly.map(p=>`${p}:ro`)]);
+        await must(['create','--name',name,'--cpus',String(settings.cpus),'--memory',settings.memory,'--skills','off','--static-mcp','none', ...(offline ? ['--deny-network','**'] : []), settings.kit,worktree,...writable,...readOnly.map(p=>`${p}:ro`)]);
 
         try {
           if (!offline && settings.allowlist.length) await must(['policy','allow','network','--sandbox',name,settings.allowlist.join(',')]);

@@ -185,6 +185,8 @@ The board remembers other factories you have tunnelled in, in the browser's loca
 
 The stub in `.factory/acceptance/run.sh` refuses to pass anything, so the first run stops at UAT with _"Acceptance is not configured"_. That is the design: nothing ships until you write a real one.
 
+The quickest start is `flowline setup acceptance`, after `flowline setup sandbox`. An agent writes `.factory/acceptance/stage.sh`, which downloads the toolchain, package stores and (for a web UI) a browser image into the assets directory, and a starter `run.sh` that unpacks the commit, installs offline, builds and smoke-tests it. Flowline runs `stage.sh` in a sandbox with network, then the adapter offline against your base branch, which must pass; failures go back to the agent, up to three tries. When you confirm, it writes both scripts, adds the staging hosts to `sandbox.allowlist`, sets `acceptance.assets` and moves the staged files into place. The starter adapter checks that the commit builds and runs, not what an item asked for: add those checks in its marked section. After a lockfile changes, the adapter reports stale assets as an infrastructure failure; run `flowline assets` to restage with the committed `stage.sh`, then Retry.
+
 The adapter runs in a **sandbox created with no network**, against `$PROJECT_ARCHIVE`, a git archive of the pushed commit. It therefore cannot install its toolchain the way `commands.setup` does. Stage what it needs in a directory and name it in `acceptance.assets`; the factory mounts it read-only as `$ASSETS`:
 
 ```sh
