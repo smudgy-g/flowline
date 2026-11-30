@@ -20,7 +20,13 @@ export async function projectCommands(worktree: string, commands: string[][], ch
 
       if (result.code === 124 || result.code === 137) throw Error(`${argv[0]} timed out or was killed`);
 
-      if (result.code !== 0) return {ok:false as const,gate:command.join(' '),output:result.output.slice(-6000)};
+      if (result.code !== 0) {
+        const hosts = await sandbox.blocked(item);
+        const hint = hosts.length ? `\n\nThe sandbox blocked: ${hosts.join(', ')}. If this command needs them, add those hostnames to sandbox.allowlist in .factory/config.json.` : '';
+        await log?.(hint);
+
+        return {ok:false as const,gate:command.join(' '),output:result.output.slice(-6000) + hint};
+      }
     }
 
     return {ok:true as const};
