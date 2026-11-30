@@ -55,7 +55,7 @@ const ModelChoice = z.union([Model, z.strictObject({
 const Models = z.strictObject({ planner: ModelChoice.optional(), coder: ModelChoice.optional(), review: ModelChoice.optional(), tester: ModelChoice.optional() });
 export type ModelRole = z.infer<typeof Role>;
 
-const Config = z.strictObject({
+export const Config = z.strictObject({
   /** Role-specific models. Only this section is re-read for each agent call; no board restart is needed. */
   models: Models.prefault({}),
   /** What the tracker calls this project, e.g. a GitHub `owner/name`. Defaults to the `origin` remote. */

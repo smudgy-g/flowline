@@ -27,6 +27,9 @@ function realish(file) {
   return join(realpathSync(p), rest)
 }
 
+/** All `flowline setup sandbox` may write: the script and the settings it proposes. */
+export const SETUP_FILES = ['.factory/sandbox-setup.sh', '.factory/sandbox-proposal.json']
+
 const inside = (dir, file) => file === dir || file.startsWith(`${dir}${sep}`)
 
 // Shell is deliberately unavailable: shell grammar cannot be reliably guarded by a
@@ -50,6 +53,9 @@ export function authorizeTool(worktree, role, event, readRoots = readable, tests
   }
 
   if (role === 'review' || role === 'planner') return { block: true, reason: 'Read-only role' }
+
+  if (role === 'setup' && !SETUP_FILES.includes(relative(root, toolPath(root, event.input.path))))
+    return { block: true, reason: `Setup writes only ${SETUP_FILES.join(' and ')}` }
 
   const file = toolPath(root, event.input.path)
   const local = relative(root, file)
@@ -257,7 +263,7 @@ export function coderSkills(paths, { always, areas } = coderConfig) {
 async function main() {
   const [worktree, role, prompt] = process.argv.slice(2)
 
-  if (!worktree || !['coder', 'tester', 'review', 'planner', 'check'].includes(role) || !prompt) throw new Error('Invalid Pi invocation')
+  if (!worktree || !['coder', 'tester', 'review', 'planner', 'setup', 'check'].includes(role) || !prompt) throw new Error('Invalid Pi invocation')
 
   if (existsSync(join(worktree, '.env'))) throw new Error('Worktree .env is present')
 

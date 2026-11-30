@@ -507,6 +507,39 @@ export async function prepareSandbox(item: string, worktree: string) {
   if (!setup.ok) throw Error(`${setup.gate}: ${setup.output}`);
 }
 
+/**
+ * `flowline setup sandbox`: a detached checkout of the base branch, removed afterwards. The setup agent may write only
+ * its script and proposal there (factory-pi.mjs); `untracked` lists what a try left behind besides them.
+ */
+export async function withSetupCheckout<T>(work: (dir: string, tools: {
+  ask(prompt: string): Promise<string>;
+  untracked(): Promise<string[]>;
+}) => Promise<T>): Promise<T> {
+  await run(client, "git", ["fetch", "origin", config.base]);
+  const dir = `${worktrees}setup-${Date.now()}`;
+  await run(client, "git", ["-c", "core.hooksPath=/dev/null", "worktree", "add", "--detach", dir, `origin/${config.base}`]);
+  const planner = currentModels().planner;
+
+  try {
+    return await work(dir, {
+      async ask(prompt) {
+        await checkWorktree(dir);
+        return run(installRoot, "node", [`${installRoot}/scripts/factory-pi.mjs`, dir, "setup", prompt], {
+          FACTORY_PROJECT: projectRoot,
+          ...(planner ? { FACTORY_MODEL_POLICY: JSON.stringify(planner) } : {}),
+        });
+      },
+      async untracked() {
+        const own = new Set([".factory/sandbox-setup.sh", ".factory/sandbox-proposal.json"]);
+        return (await run(dir, "git", ["status", "--porcelain", "--untracked-files=all", "-z"], {}, true))
+          .split("\0").filter(line => line.startsWith("?? ")).map(line => line.slice(3)).filter(file => !own.has(file));
+      },
+    });
+  } finally {
+    await run(client, "git", ["worktree", "remove", "--force", dir]);
+  }
+}
+
 export const realOps: Ops = {
   paused,
   claim,

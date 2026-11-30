@@ -66,7 +66,8 @@ export async function setup(baseArg?: string) {
   console.log(`
 Next:
   1. Choose tracker (local by default; set ["github"] for GitHub Issues before the first run).
-  2. Set up sandbox tools, real check/test gates and offline acceptance; the stubs cannot deliver.
+  2. Run \`flowline setup sandbox\`: an agent proposes the sandbox toolchain, check and test gates, tries them
+     in a sandbox and asks before writing. Then write offline acceptance; the stubs cannot deliver.
   3. Commit and push .factory/ to ${base}, then start the board and create a work item.
 Guide: https://github.com/smudgy-g/flowline/blob/main/docs/config.md
 Installed guide: ${join(installRoot, "docs/config.md")}`);
