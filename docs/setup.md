@@ -96,7 +96,7 @@ A kit is the image every sandbox for this project starts from. It must carry you
 The built-in `shell` kit ships bash, git, curl, make, jq, python and a Docker engine — but no language runtime. In `sbx` 0.54.1 a kit may only name an image; `sandbox.build` with a Dockerfile validates but is **not implemented**, and `sbx` silently uses `sandbox.image` instead. Until that lands there are two honest options:
 
 - **Publish an image** your team builds elsewhere, and name it in `sandbox.kit`.
-- **Install the toolchain in `commands.setup`**, allowlisting the host it comes from. This walkthrough does that: a `tools/setup.sh` in the repository fetches Node into `$HOME/node`, `sandbox.allowlist` holds `nodejs.org`, and `commands.env.PATH` puts it first. It costs a few seconds per sandbox, and an offline acceptance run must get the same toolchain from `acceptance.assets` instead, since it cannot download anything.
+- **Install the toolchain in `commands.setup`**, allowlisting the host it comes from. `flowline setup sandbox` writes this script and its settings for you and tries them in a sandbox first ([how](config.md#how-to-work-out-sandbox-setup)). This walkthrough does that: a `tools/setup.sh` in the repository fetches Node into `$HOME/node`, `sandbox.allowlist` holds `nodejs.org`, and `commands.env.PATH` puts it first. It costs a few seconds per sandbox, and an offline acceptance run must get the same toolchain from `acceptance.assets` instead, since it cannot download anything.
 
 ## 5. The configuration
 
