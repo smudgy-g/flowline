@@ -9,11 +9,12 @@ The human ran `sbx secret set anthropic` (global) partway through. No OpenAI or 
 | Question | Result |
 | --- | --- |
 | 1. Headless agent via `sbx exec` | **Partly verified.** All three CLIs are present and accept their headless flags. No model call succeeded (see 2). |
-| 2. Model key via proxy only | **Failed on this host.** Agents get the sentinel `proxy-managed`; the proxy did not swap in the stored Anthropic key. |
+| 2. Model key via proxy only | **Failed on this host**, on v0.54.1 and again on v0.55.0. Agents get the sentinel `proxy-managed`; the proxy did not swap in the stored Anthropic key. On v0.55.0 the daemon logs the stored credential as empty (see re-run). |
 | 3. Custom secret (`set-custom`) | **Verified**, with caveats: local mode rejects `--header`; substitution is in headers only; env var only if scoped before create. |
 | 4. MCP gateway to a host loopback URL | **Verified** by curl from inside the sandbox; header secret reached the host and not the sandbox. Agent-driven call not tested. |
 | 5. Tool restriction | **Recorded.** Claude Code has `--tools`/`--allowedTools`/`--disallowedTools`; the kits default to full permission bypass. |
 | 6. Timings | Single samples below. |
+| 7. `GH_TOKEN` in sandboxes | **Placeholder, not a real token** (v0.55.0 re-run): a fixed 40-character `gho_`-shaped value compiled into `sbx`, the same in every local sandbox. |
 
 ## 1. Creating an agent sandbox and running it headless
 
@@ -58,7 +59,7 @@ Not verified: a successful headless edit by any agent, its exit status, and an a
 
 One attempt to force inspection: `sbx policy allow network --sandbox fx-spike-claude api.anthropic.com --method ANY` (an HTTP rule). The log then showed `forward … l7-required` and the certificate became `O=Docker Sandboxes; CN=Docker Sandboxes Proxy CA`, but `claude -p` now failed with `401 … "x-api-key header is required"`: the proxy removed the sentinel and added nothing. Not tried: v0.55.0, `sbx secret set anthropic --sandbox <name>`, a supported OS. Whether the stored key itself is valid was not checked (that would mean reading it).
 
-Also observed: the first Claude sandbox had `GH_TOKEN` set (length 40) although `sbx secret ls` listed no GitHub secret and other kits reported `SBX_CRED_GITHUB_MODE=none`. Its value was not inspected.
+Also observed: the first Claude sandbox had `GH_TOKEN` set (length 40) although `sbx secret ls` listed no GitHub secret and other kits reported `SBX_CRED_GITHUB_MODE=none`. Its value was not inspected. The v0.55.0 re-run shows it is a fixed placeholder (see below).
 
 ## 3. Custom secret
 
@@ -114,3 +115,67 @@ In the Claude sandbox `claude mcp list` reported `mcp-gateway: http://mcp-gatewa
 ## Cleanup
 
 `sbx rm --force` removed all five sandboxes; both custom secrets were removed by placeholder; `sbx mcp rm fx-spike -f`, `sbx secret rm mcp:fx-spike:token -f` and `sbx secret rm mcp:fx-spike:token:endpoint -f` removed the registration and its secrets; the host server was stopped. Afterwards `sbx list` reported `No sandboxes found`, `sbx mcp ls` `No MCP servers registered`, `sbx secret ls` only the human's `anthropic`, and `sbx policy ls` only `default-deny-all` and `local-policy`. The human's Anthropic secret was kept.
+
+## Re-run on sbx 0.55.0 (2026-12-03)
+
+Same laptop and caveat: Omarchy is not a supported OS for Docker Sandboxes, so none of this is evidence about a supported worker. The human upgraded with mise (`~/.local/share/mise/installs/github-docker-sbx-releases/0.55.0/sbx`). The workspace this time was `~/.local/state/flowline-spike/ws` (a fresh `git init`), not `/tmp`. The global `anthropic` service secret was present (`sbx secret ls`: `(global) service anthropic (stored)`); its value was not read.
+
+### Daemon
+
+`sbx version` reported the v0.55.0 client, but the running daemon was still `Server Version: v0.54.1`, and every command failed with `Docker Sandboxes has been updated and needs to restart … cannot prompt for restart: stdin is not a terminal`. `sbx daemon restart` (which stops all running sandboxes) fixed it. **After an upgrade a non-interactive caller must run `sbx daemon restart` itself.**
+
+### 1. Key via proxy: failed again
+
+```console
+$ sbx --no-input create --name fx-spike-claude --skills off --static-mcp none --no-progress claude ~/.local/state/flowline-spike/ws
+  ✓ Created sandbox fx-spike-claude
+$ sbx --no-input exec -e CLAUDE_CODE_TMPDIR=/home/agent/tmp fx-spike-claude timeout 120 claude -p "create hello.txt containing hi" </dev/null
+exit=124   (120.5 s; no hello.txt in the workspace)
+```
+
+Inside: `SBX_CRED_ANTHROPIC_MODE=apikey`, `ANTHROPIC_API_KEY` unset (length 0), `apiKeyHelper` = `echo proxy-managed`. A `--output-format stream-json --verbose` run showed only `"error_status":401` / `"error":"authentication_failed"` retries. `sbx policy log fx-spike-claude`: `api.anthropic.com:443 forward-bypass` (15 connections), i.e. TLS not inspected, as on v0.54.1.
+
+Comparison in a `shell` kit sandbox (same workspace): `ANTHROPIC_API_KEY` unset there too, and `api.anthropic.com` is denied by default (`HTTP 403`, policy log `No matching allow rule (default deny)`).
+
+- With `sbx policy allow network --sandbox fx-spike-shell api.anthropic.com` (TCP rule): `forward-bypass`, real certificate (`O=Google Trust Services`), `HTTP 401` with `x-api-key: proxy-managed`. No substitution.
+- Adding `--method ANY` (HTTP rule): `forward … l7-required`, certificate `O=Docker Sandboxes; CN=Docker Sandboxes Proxy CA`, `HTTP 401` `"x-api-key header is required"` with or without the sentinel. The daemon log names the cause:
+
+```text
+"msg":"proxy: removing sandbox sentinel (empty credential)","vm_id":"fx-spike-shell","service":"anthropic","header":"x-api-key"
+```
+
+So on v0.55.0 the proxy does recognise the Anthropic sentinel when it inspects the traffic, but resolves the stored `anthropic` credential to **empty** and strips the header. Two things stay open: why the claude kit's own `api.anthropic.com` rule bypasses inspection (so no substitution can happen at all), and why the stored credential resolves empty (stored empty, stored in a form the proxy cannot resolve, or a defect on this unsupported host). Checking the second would mean inspecting the secret, which this spike does not do; re-storing it with `sbx secret set anthropic` and retrying is the next step for the human. `sbx secret set` on v0.55.0 also accepts `--ref` (1Password, AWS Secrets Manager) and `--command` sources.
+
+**Verdict: failed** (no successful model call on v0.55.0).
+
+### 2. Agent calling a host MCP tool: not tested
+
+Skipped because step 1 failed. The gateway-to-loopback path itself was verified on v0.54.1 (section 4).
+
+### 3. `GH_TOKEN`: a fixed placeholder
+
+| Sandbox | `GH_TOKEN` | `GITHUB_TOKEN` | `SBX_CRED_GITHUB_MODE` | starts with `gh`+letter+`_` |
+| --- | --- | --- | --- | --- |
+| claude kit | set, length 40 | unset | unset | true |
+| shell kit | set, length 40 | unset | unset | true |
+
+`sbx secret ls` listed only `anthropic`; the host shell has no `GH_TOKEN`/`GITHUB_TOKEN`, nor does the `sbx daemon start` process; `sbx settings ls` has no GitHub setting. Inside the VM `GH_TOKEN` is in PID 1's environment. Comparing SHA-256 digests only (no value printed):
+
+- the value is identical in both sandboxes (and a third claude sandbox also had length 40);
+- it does **not** equal the host's `gh auth token`;
+- it **is** the single `gh?_` + 36-character literal embedded in the `sbx` v0.55.0 binary.
+
+The kit's setup hook explains it: `# Local sandboxes always carry GH_TOKEN and say via the mode var whether a credential backs it; cloud sets GH_TOKEN only when one does and no mode var.` The hook then writes the token into the agent's auth config only when `SBX_CRED_GITHUB_MODE` is not `none`. So `GH_TOKEN` is a format-valid placeholder for the proxy to replace, not a credential; with no `github` secret stored nothing backs it. Flowline must not treat "`GH_TOKEN` is set" as "GitHub access works"; on v0.55.0 local sandboxes `SBX_CRED_GITHUB_MODE` was not set at all, so its absence has to be read as `none`.
+
+**Verdict: verified** (placeholder, not a real token).
+
+### 4. Timings (one sample each)
+
+- `sbx create … claude`, first on v0.55.0 (kit resolved): not captured (timer failed). A second claude create, warm: 6.01 s.
+- `sbx create … shell`, warm: 4.20 s.
+- `sbx exec … true` on a fresh sandbox: 0.38 s.
+- `claude -p` call: killed by `timeout 120` at 120.5 s (401 retries), so no successful-call timing.
+
+### Cleanup
+
+`sbx rm --force` removed `fx-spike-claude`, `fx-spike-claude2` and `fx-spike-shell` (with their sandbox-scoped policy rules); the workspace was deleted. No MCP registration, dummy secret or host server was created in this re-run. Afterwards `sbx list`: `No sandboxes found`; `sbx mcp ls`: `No MCP servers registered`; `sbx secret ls`: only the human's `anthropic`; `sbx policy ls`: `default-deny-all` and `local-policy`.
