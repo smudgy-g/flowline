@@ -1,0 +1,178 @@
+# Spec: agent knowledge — docs, decisions, templates and MCP
+
+Status: direction agreed 2026-12-03, not built. Builds on [ready work items](spec-ready-items.md). Build order at the end.
+
+**The developer defines the work, Flowline proves it.** The developer and their own agent write the work: items, plans, acceptance criteria, decisions. Flowline proves it: sandbox, checks, gates, a tester's check the coder never sees, approval and acceptance. Documentation is what lets agents do both well, so Flowline keeps it, serves it and improves it.
+
+**Agreed:** an MCP server lets the developer's own agent read decisions and draft or correct items, plans and acceptance definitions; decisions are ADRs in the project under `.factory/docs/adrs/`, committed like any other code; each ADR follows a template with context, decision, consequences, when to revisit it, and a superseded status; agents get templates to follow, including a PR template; a stack is a work item plus an array of work items; coding agents should run inside the item's sandbox, for any agent or at least a small selection; a primitives catalog and a friction form belong in this spec; friction becomes a fix only on a human click; friction about Flowline itself can be sent as an issue to Flowline's GitHub repository; friction covers docs, unclear items, and setup or tooling, each fixed in its own place; whether friction is about Flowline or the project is the human's choice on the card, defaulting from the kind; steps as pluggable modules are far future.
+
+**Proposed, not agreed:** every file name, tool name and setting below that the agreed list does not name; `flowline setup docs`; Door changing the lane; the first agents (Claude Code, Codex, OpenCode, with Pi kept).
+
+**Still open:** listed at the end.
+
+## Why
+
+- Agents ask the same questions again because nothing records the answers. The developer's answer to a planner question is a decision, and today it is lost after the run.
+- Agents write a new helper beside an existing one because nothing says what exists.
+- Flowline is in the way: the developer must use Pi and the board to define work, though most developers already work through their own agent.
+- Nothing learns from a run. What slowed an agent down (a missing doc, a blocked host, an unclear item) is visible only by reading logs.
+
+## 1. `.factory/docs/`: what agents know
+
+```text
+.factory/docs/
+  adrs/            decisions: 0001-short-title.md …
+  context.md       the project's terms and what they mean
+  primitives.yaml  building blocks to reuse (section 4)
+```
+
+It is in `.factory/**`, which `paths.protected` already blocks, so no task can edit it. Changes arrive only as separate commits Flowline adds after the human approves them (as the ready-items spec does for regression checks), and they are pinned from the base branch like acceptance inputs: a work item cannot change the knowledge it is judged by. Every role reads it: today as readable files, later through MCP.
+
+## 2. ADRs
+
+Template (shipped default; a project can override it, section 3):
+
+```md
+# NNNN: Short title
+
+- **Status:** accepted | superseded by NNNN
+- **Amends:** NNNN (optional)
+- **Date:** YYYY-MM-DD
+- **Revisit if:** the concrete condition that would reopen this
+
+## Context
+
+What forced the decision. Written after it was made, not as a design brief.
+
+## Decision
+
+One or two sentences. Often a **no**: what we will not build, and what existing primitive covers the need.
+
+## Consequences
+
+What stays simple, what gets harder.
+```
+
+**Where they come from.** Only from a human answer. When the planner stops with questions (ready-items spec, section 2), the answer is a decision; the planner drafts an ADR from it, shown with the plan. Approving the plan approves the ADR; Flowline commits it on delivery. An agent never records a decision the human did not make.
+
+**Keeping them alive.**
+
+- Agents read accepted ADRs; a superseded one is shown only as a pointer to its successor.
+- A plan names the ADRs it relied on. A plan that contradicts an accepted ADR, or one whose `Revisit if` looks met, stops and asks: keep it, or supersede it. A supersede writes a new ADR and updates the old one's status in the same commit.
+- Superseding is always the human's call.
+
+## 3. Templates
+
+Shipped defaults in the package; a project overrides any of them in `.factory/templates/`. One schema per template checks what an agent fills in, whether it came through MCP, the board or the tracker.
+
+| Template | Filled by | Checked by |
+| --- | --- | --- |
+| Work item | the developer and their agent | the ready-items sections and readiness check |
+| Stack | the developer and their agent, or an automatic split | the stack's own Why, Outcome and Acceptance (the whole feature, used by the final check), plus `items`: an ordered array of work items, each complete with its share of the criteria; `byHand` marks a manual one |
+| ADR | the planner, from a human answer | section 2 |
+| PR | Flowline from its records, the coder for the prose | replaces `draftPrBody` (`src/rules.ts`) |
+
+The PR template, after [Kody's](https://github.com/kody-hq/kody/blob/main/.github/pull_request_template.md):
+
+- **Intent**, **Why**, **Summary**: prose.
+- **Door:** `two-way` (cheap to reverse) or `one-way` (stored shapes, public contracts, deleted data).
+- **Cleanup:** `none`, `needed` (with what to delete) or `done`.
+- Filled by Flowline: verification (acceptance verdict and commit), sensitive files, low review notes, ADRs relied on and added, the friction summary (section 5).
+
+## 4. Primitives catalog
+
+A short list of the project's building blocks, so agents reuse rather than reinvent.
+
+```yaml
+# .factory/docs/primitives.yaml
+- name: http client
+  path: src/lib/http.ts
+  use: every outbound HTTP call; retries and auth headers are already here
+  not: browser fetches from the UI (use src/ui/api.ts)
+  adrs: [0004]
+- name: job queue
+  path: src/jobs/queue.ts
+  use: any work slower than a request
+```
+
+**How it is used.**
+
+- The planner gets it with the item and names the primitives a plan uses.
+- Reviewers get it and flag new code that duplicates a listed primitive.
+- An ADR that says "no" names the primitive that covers the need (`adrs` links back).
+
+**How it is set up.** `flowline setup docs`, the same pattern as `flowline setup sandbox`: an agent reads the repository and proposes `primitives.yaml` and `context.md`; nothing is written until the human confirms; the agent can write only those proposal files and runs nothing. A project with no catalog works as today.
+
+**How it stays current.**
+
+- A PR that adds a reusable module gets a catalog entry proposed with its plan, approved with the outcome, committed by Flowline beside any new ADR.
+- `flowline check docs` reports entries whose `path` no longer exists and ADR links that do not resolve. Cheap, no agent.
+
+## 5. Friction form
+
+What slowed the run down, collected for every item, so the docs and the setup get better.
+
+**Two sources.**
+
+1. **Measured by Flowline**, no agent involved: check and gate rounds, hosts the sandbox blocked, plan revisions, questions asked, review rounds, errors and retries, time waiting on each gate.
+2. **Reported by each agent**, as the last lines of its reply, the same way the coder already ends with `Unfinished steps:`:
+
+```text
+Friction:
+- missing-doc: no doc says which tests need the database running
+- wrong-doc: context.md calls it "order", the code calls it "basket"
+```
+
+Kinds: `missing-doc`, `wrong-doc`, `unclear-item`, `setup`, `tooling`, or `none`. At most three. Doc kinds are fixed in `.factory/docs/`, `unclear-item` in the item and its template, `setup` and `tooling` in the sandbox setup or Flowline itself. Measured signals are trusted more than reports; a report is a lead, not a fact.
+
+**Where it goes.**
+
+- The item's records (`items/<id>/friction.json` in the state directory) and its card.
+- A board view across items, grouped by kind, so the same missing doc reported five times stands out.
+- From any entry the human can turn it into a work item, an ADR, or a `context.md` or `primitives.yaml` change. Nothing is changed automatically: a fix starts only with a human click.
+
+**Factory friction** (about Flowline itself, for example a sandbox step that keeps failing) is kept apart from project friction. The human marks which it is on the card; `setup` and `tooling` default to factory friction, the rest to project friction. The human can send it as an issue to Flowline's GitHub repository: the board shows the exact issue text first, stripped of project content (paths, code, item text), and creates it with the host's `gh` login only on a click.
+
+## 6. MCP: one server, two audiences
+
+Flowline serves MCP from the board process, on loopback.
+
+| Tool | Developer's agent | Coding agent in the sandbox |
+| --- | --- | --- |
+| read docs, ADRs, primitives, templates | yes | yes |
+| check an item or stack (readiness, size, schema) | yes | — |
+| create or correct an item, stack, plan or acceptance definition | yes, through the tracker | — |
+| read its own item and approved plan | — | yes |
+| run `check` | — | yes |
+| report done, unfinished steps and friction | — | yes |
+
+Each role sees only its own tools. The tracker, approvals and other items are never offered to a coding agent.
+
+## 7. Agents inside the sandbox
+
+Coding agents run in the item's sandbox instead of on the host, so the sandbox, not a harness's tool filter, is the boundary, and the harness becomes the developer's choice.
+
+- Started by `sbx exec` with the agent's own headless mode. Candidates: Claude Code, Codex, OpenCode (the agents the gateway docs name as reading its MCP endpoint); Pi kept.
+- Model keys and project secrets come through `sbx secret` proxy injection: the sandbox sees only a placeholder. Project secrets bound per sandbox with `--sandbox fx-<item>`. Header-only: secrets sent in a request body, or used outside HTTP (a database password), still need fakes or local services.
+- Flowline's MCP reaches the agent through the sandbox's MCP gateway (`sbx mcp add … --url http://127.0.0.1:<port>/mcp`).
+- No tool allowlist per agent exists, so a read-only role (planner, reviewer) is enforced after the fact: if its worktree changed, the step fails.
+- The tester runs in its own sandbox on the base branch; its check is stored outside every worktree, so the coder still never sees it.
+
+**Spike first.** In one sandbox: `claude -p` (or `codex exec`, `opencode run`) through `sbx exec`, its key injected by the proxy, calling a Flowline MCP tool through the gateway. Docs leave three things unconfirmed: the headless flags, the gateway reaching a loopback URL, and `set-custom` (experimental).
+
+## Build order (each a shippable slice)
+
+1. **`.factory/docs/` and ADRs:** folder, ADR template, planner drafts an ADR from an answer, commit on delivery, agents read accepted ADRs.
+2. **Templates:** work item and stack schema (with ready-items slice 1), the PR template replacing `draftPrBody`, project overrides.
+3. **Friction form:** measured signals and agent reports on the card; the cross-item view; turn an entry into an item.
+4. **Primitives catalog:** `flowline setup docs`, planner and reviewer use, `flowline check docs`.
+5. **MCP for the developer's agent:** docs, templates, check and create.
+6. **Spike: agents in the sandbox** (section 7).
+7. **Agents in the sandbox:** the first non-Pi agent, the coding agent's MCP tools, proxy-injected secrets.
+
+## Open questions
+
+- Does **Door: one-way** change anything beyond the PR body (force the standard lane, mark the approval)?
+- Should `context.md` be its own file or a section of ADRs? Kody keeps terms separate; `grill-with-docs` uses `CONTEXT.md`.
+- Later, should repeated friction of one kind propose a doc fix on its own (ladder rung 13, cleanup agents)? For now, only on a click.
+- Pluggable steps: a step as a command with JSON in and out, like the tracker and acceptance adapters. Far future; meanwhile, keep each step's inputs and outputs explicit when it is touched.

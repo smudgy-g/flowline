@@ -1,0 +1,133 @@
+# Spec: ready work items, small PRs and acceptance checks for each item
+
+Status: direction agreed 2026-12-01, not built. Build order at the end.
+
+**Agreed:** work items arrive as specs and the factory does not invent requirements; about 400 changed lines per PR; automatic splitting, with a setting to change it; a separate tester writes each item's check; acceptance can be switched off, and set differently per lane; checks for each item go into the PR and keep running afterwards, but only when related code changes; two failures of the same check stop the run and ask the human; a failed final check of a stack stops and offers "add a fix PR"; acceptance levels are named "full" (the build and the item's own check), "build only" and "off"; a `flowline check <item>` command, usable by people and agents; a work-item skill, installed into a project with `flowline skills install`; when an item has an implementation plan, the planner never changes it itself: it stops and asks the human about any problem it finds; a given plan is checked by the planner in the fast lane, and by the planner plus the plan reviewers in the standard lane; the automatic review loop keeps its 2 revisions (`MAX_PLAN_REVISIONS`), but the second review only checks whether the first round's problems were fixed and raises nothing new; blocking problems and uncovered edge cases stop the run and ask the human, minor notes are shown without stopping it; an item without acceptance criteria is refused at the start; `flowline check` takes an item id or a file path; the size settings are `"pullRequests": { "maxChangedLines": 400, "split": "auto" }`, with `split` being `auto`, `ask` or `off`; during the build the real changed lines are counted after each coder round, and past 1.2 times the limit (480 lines at 400) the run stops and asks the human: split off the remaining work, or carry on; a split item becomes a stack, shipped to the base branch as one when complete; a single item has one approval before the build, a stack has its overall plan and split approved first and then each member's plan and check; a check's related code is both the files its PR changed (recorded automatically) and any paths the tester adds, shown with the check; files that rerun every check are listed in the config (`acceptance.runAllWhen`).
+
+**Still open:** the names of two settings (switching off the criteria refusal; the files the size count ignores); how a stack member's plan and check are approved; how the size is estimated before coding; whether regression checks run at the `build` level.
+
+## Why
+
+Flowline is for developers who have already thought the work through. A work item should arrive as a small spec — why, outcome, acceptance criteria, scope, and optionally an implementation plan — and the factory's job is to check it, keep each PR small, build it and judge it. Today:
+
+- An item is an Outcome and a Lane. Acceptance criteria are buried in prose, if present.
+- The planner always writes the plan, even when the developer already has one.
+- A split into several PRs is only ever proposed by plan reviewers; the human must choose it.
+- The coder writes both the code and the tests that prove it. Nothing checks the item's criteria independently: acceptance is one project-wide `run.sh` that is not told which item it is judging, so checking an item meant rewriting the adapter on the base branch and `retry --baseline`.
+- A stack's members are each accepted on their own; the whole stack never is (`src/stack.ts` header).
+
+## Principles
+
+1. **The developer defines the work; the factory never invents requirements.** An item that is not ready goes back with specific questions.
+2. **Small PRs.** About 400 changed lines per PR, enforced before and during the build. Small PRs are easier to review and quicker to merge than big ones, so work over the limit is split rather than delivered whole.
+3. **Proof of done is written by someone other than the coder.** A separate tester writes each item's check from its criteria; the coder never sees it.
+4. **Approved checks keep working.** Each one joins a regression suite of user-visible behaviour, run when related code changes.
+5. **Everything is switchable**, per project and per lane, and skipping acceptance is always visible.
+
+## 1. The work item
+
+Sections (Markdown `###` headings, as the local tracker and the GitHub forms already use):
+
+| Section | Required | Meaning |
+| --- | --- | --- |
+| Why | yes | context for planner, tester and reviewers |
+| Outcome | yes | what is true when done |
+| Acceptance | yes (configurable) | the acceptance criteria: a list of observable facts; the tester's check is written from these. The heading the docs' examples already use |
+| Out of scope | no | bounds the work and the split |
+| Implementation plan | no | numbered steps; when present the factory follows it instead of drafting one |
+| Lane | yes | `fast lane` or `standard` |
+| Acceptance mode | no | `full`, `build` or `off`; empty means the lane's default |
+
+Changes: `examples/issue-forms/factory.yml` and `factory-stack.yml`, the board's **New item** template, and `rules.ts` parsing (`formSection`). Split and stack member bodies (`splitIssue`, `memberIssue`) carry their share of the criteria.
+
+**Readiness at intake.** An item without acceptance criteria stops at intake with a comment naming what is missing. It is never guessed.
+
+### Authoring help
+
+- **Skill `work-item`** (shipped in `skills/setup/`), for any agent in the developer's terminal: interviews the developer, reads the code, writes the item in this format to `.factory/items/` or as an issue, keeping each PR within the size limit. Replaces the developer's old grill → PRD → issues chain.
+- **`flowline check <item>`**: the same readiness check the lane runs (below), on demand, before starting. Prints questions, the size estimate and a proposed split. Read-only.
+
+## 2. The planner checks; it drafts only when there is no plan
+
+With an Implementation plan present, the plan step:
+
+1. Checks the plan's claims against the code (the `goldfish-codebase-details` skill) and lists decisions it leaves to the coder (`goldfish-implementation-readiness`) and missing edge cases.
+2. Estimates the PR's changed lines (section 3).
+3. Either reports **ready**, or waits for the human with **questions**. It does not rewrite the developer's plan; the developer edits the item or answers, then Retry.
+
+Without a plan it drafts one as today, then runs the same checks. The standard lane's plan reviewers keep running in both cases.
+
+## 3. Size: about 400 changed lines per PR
+
+- `pullRequests.maxChangedLines` (default 400) counts added + removed lines, excluding ignored globs (defaults: lockfiles, snapshots, generated files such as `**/*.lock`, `**/pnpm-lock.yaml`, `**/__snapshots__/**`).
+- **Before coding:** the plan check estimates the size. Over the limit → split (below).
+- **During the build:** after each coder round, the real diff is measured. Past 1.2 × the limit (480 lines at 400), the run stops and asks: split off the remaining work, or carry on.
+
+**Splitting** (`pullRequests.split`: `auto` default, `ask`, `off`). The planner proposes vertical slices, each with its own share of the acceptance criteria. With `auto` the split is applied; with `ask` it is offered for the human to accept; with `off` the item is built whole.
+
+**A split item becomes a stack.** Its parts are the stack's members: each a small PR into the stack branch, and the stack ships to the base branch as one when it is complete. A half-built feature therefore never reaches the base branch, which may need to be deployed at any time. This reuses the stack lane (`src/stack.ts`) rather than today's split of an item into separate items aimed at the base branch.
+
+## 4. Approvals before the build
+
+- **A single item:** one approval. The card shows the checked plan, the acceptance level and the item's check: the criteria as plain-language assertions, the user-visible assumptions it makes, the trial result, and the script (expandable). Approve, send back with a note, or edit the check yourself.
+- **A stack (including a split item):** the stack's overall plan and its split into members are approved first. Each member then has its own small plan and check, approved separately. Exactly how a member's plan and check are approved (together or one after the other) is still open.
+
+## 5. Acceptance checks for each item
+
+Levels: `full` (the project adapter and the tester's check for the item), `build` (the project adapter only: build and run), `off` (no UAT; delivery straight after outcome approval, and the card and PR say "not acceptance-tested"). Defaults per lane in config; an item's `Acceptance mode` section overrides.
+
+**Writing the check.** At the `full` level the `tester` role (exists today, unused by the lane; models are already configurable for it) runs in a read-only checkout of the base branch, in parallel with planning. It sees the item's Why, Outcome and Acceptance criteria and the code on the base branch — never the plan's internals, the coder's diff or its tests. It writes:
+
+- the check: a directory with an executable `run`, written for the toolchain the acceptance assets provide (for a web UI, Playwright in the staged browser image), finding elements by role and visible text rather than by implementation;
+- `assumptions`: the user-visible facts it relies on that do not exist yet (for example "a toggle labelled Dark mode on /settings").
+
+**Trial on the base branch.** Before approval the check is run offline against the base branch. It must **fail** there (the feature does not exist yet); a check that passes is flagged "already passes on the base branch — it does not test this change", and one that cannot run is reported now, not after the build.
+
+**Pinning and secrecy.** The approved check is stored in the item's records under the state directory (outside the worktree and the repository), with its hash recorded in the run. The coder is given the approved `assumptions` as requirements, in words; never the script.
+
+**Running.** The adapter contract gains `$CHECKS`: a read-only directory of checks to run (this item's, plus the regression checks selected in section 6). The project adapter starts the app as it does now, then runs each `$CHECKS/*/run` with `APP_URL` and the unpacked project path, and folds their results into its one verdict. `flowline setup acceptance`'s starter adapter and skill are updated to do this in their marked section.
+
+**When it fails.** The verdict detail (the failing assertion's message) goes back to the coder, as today. If the **same check fails twice in a row**, the run stops and asks the human: **fix the code** (back to the coder with a note) or **fix the check** (back to the tester; the revised check is re-approved).
+
+## 6. After delivery: the regression suite
+
+When acceptance passes, the factory adds the item's check to the delivered branch as a separate commit, under `.factory/acceptance/checks/<item>/`, with a `covers` file listing the paths the item's PR changed (the tester may add more). The approved-change digest (`prepare` step) covers the coder's change only; the check commit is verified to touch nothing outside that directory. Merging the PR keeps the check; deleting the directory retires it.
+
+**Which regression checks run on a later item:**
+
+1. its own check;
+2. every merged check whose `covers` globs match a file the item changed;
+3. every merged check when the item changes a file matching `acceptance.runAllWhen` (for example lockfiles, global styles, build config);
+4. every merged check in a stack's or split's final check, and on demand with `flowline acceptance --all`.
+
+ponytail: selection by changed paths can miss indirect breakage; recording which files each check actually exercises is the upgrade if it does.
+
+## 7. Stacks and splits: a final check of the whole
+
+The criteria of a stack (including a split item, which becomes one) belong to the whole feature; each member gets its share. After the last member, a **final check** runs every criterion of the whole against the finished stack branch, plus the full regression suite. If it fails, the run stops and shows the human the failure, with a one-click **Add a fix PR** that appends a member scoped to that failure. It is not added automatically: a failure only visible in combination is worth a person's look.
+
+## Configuration
+
+```jsonc
+"pullRequests": { "maxChangedLines": 400, "split": "auto" },
+"acceptance": { "runAllWhen": ["**/pnpm-lock.yaml"] }
+```
+
+Agreed: `pullRequests` and `acceptance.runAllWhen`. Also agreed: each lane's acceptance level sits under `acceptance`, for example `"acceptance": { "fast": "build", "standard": "full" }`; refusing items without criteria is on by default and can be switched off; the size count ignores lockfiles, snapshots and generated files by default, and the project can change that list. Still open: the names of those last two settings.
+
+## Build order (each a shippable slice)
+
+1. **Item format and readiness:** the sections, forms, New item template, parsing, intake refusal without criteria, `flowline check` (criteria present only, at first).
+2. **Planner as checker:** given-plan path, codebase and readiness checks, questions instead of rewrites.
+3. **Size gate:** estimate, `pullRequests` config, auto-split into a stack with criteria for each member, the build-time count.
+4. **Acceptance levels:** `full`/`build`/`off` per lane and per item; `off` delivers without UAT and says so.
+5. **The tester's check:** writing, base-branch trial, the approval card, pinning, `$CHECKS`, two-strikes rule, starter adapter update.
+6. **Regression suite:** commit on delivery, `covers`, selection, `runAllWhen`, `flowline acceptance --all`.
+7. **Final check for stacks and splits,** with Add a fix PR.
+8. **The `work-item` authoring skill.**
+
+## Open questions
+
+- Ordered split parts each wait for the previous merge. Should a part that does not depend on an earlier one be allowed to start in parallel (the planner marks independence)?
+- How is the size estimate made: the planner's judgment from the plan, or a heuristic (files touched × typical size)? Start with the planner's estimate and the build-time guard as the backstop.
+- Regression checks run on every later item at the `build` level too, or only at `full`? Suggest: any level except `off`.

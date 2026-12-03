@@ -156,7 +156,7 @@ With the local tracker a work item is a Markdown file in your repository. Its fi
 fast lane
 ```
 
-**New item** on the board writes one for you, through whichever tracker you configured. See the [work-item examples](config.md#write-a-first-work-item) for the local and GitHub trackers. Keep `.factory/**` in `paths.protected` so a task cannot edit its own work item.
+Write it as a small spec of one reviewable PR (about 400 changed lines): add `### Why`, and optionally `### Out of scope` and a numbered `### Implementation plan`, as in the [fuller example](config.md#write-a-first-work-item). **New item** on the board writes one for you, through whichever tracker you configured. See the [work-item examples](config.md#write-a-first-work-item) for the local and GitHub trackers. Keep `.factory/**` in `paths.protected` so a task cannot edit its own work item.
 
 ## 7. Run it
 
