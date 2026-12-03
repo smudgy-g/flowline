@@ -121,7 +121,12 @@ export function createStack(ops: StackOps, members: Members) {
       const missing = readiness(issue);
 
       if (missing.length) {
-        await ops.commentOnIssue(issue.number, notReadyComment(missing));
+        const comment = notReadyComment(missing);
+
+        // Retry runs intake again: comment only when what is missing has changed.
+        if (issue.comments.at(-1)?.trim() !== comment.trim())
+          await ops.commentOnIssue(issue.number, comment);
+
         throw new Error(`Not ready: ${missing.join("; ")}`);
       }
 

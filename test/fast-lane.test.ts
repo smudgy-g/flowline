@@ -53,6 +53,7 @@ function fakeWorld() {
     /** The base branch's ADRs, and the drafts Flowline committed. */
     adrs: [] as Array<{ name: string; text: string }>,
     committedAdrs: [] as string[][],
+    comments: [] as string[],
   };
 
   const clean =
@@ -66,7 +67,7 @@ function fakeWorld() {
       body: world.issueBody,
       url: "u",
       author: "adam",
-      comments: [],
+      comments: [...world.comments],
     }),
     claim: async (n) => {
       world.claims.push(Number(n));
@@ -133,6 +134,7 @@ function fakeWorld() {
     },
     commentOnIssue: async (n, text) => {
       calls.push(`comment #${n} ${text}`);
+      world.comments.push(text);
     },
     record: async (_worktree, title) => {
       world.history.push(title);
@@ -250,6 +252,13 @@ test("an item without acceptance criteria stops at intake with a comment naming 
   assert.equal(v.waiting?.kind, "error");
   assert.match(v.waiting!.message, /### Why: missing/);
   assert.equal(calls.filter((c) => c.startsWith("comment #8 Not ready")).length, 1);
+
+  // Retry with nothing changed does not repeat the comment; a different gap gets a new one.
+  await resume(createFactory(ops, db), v.runId, { retry: true });
+  assert.equal(calls.filter((c) => c.startsWith("comment #8 Not ready")).length, 1);
+  world.issueBody = `### Why\n\nSlack outages.\n\n${world.issueBody}`;
+  await resume(createFactory(ops, db), v.runId, { retry: true });
+  assert.equal(calls.filter((c) => c.startsWith("comment #8 Not ready")).length, 2);
   assert.match(calls.find((c) => c.startsWith("comment #8"))!, /- ### Acceptance: no criteria/);
   assert.ok(!calls.some((c) => c.startsWith("provision")));
 });
