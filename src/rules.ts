@@ -1,6 +1,7 @@
 // Pure rules of the fast lane: naming, path policy, prompts, review parsing, UAT verdicts and the PR body.
 // Everything here is side-effect free so it can be tested without git, Pi or GitHub.
 import { createHash } from "node:crypto";
+import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 
 export type Issue = {
@@ -92,7 +93,12 @@ export function planPrompt(
   issue: Issue,
   revise?: { draft?: Plan; notes: string; findings?: string },
   scope?: string,
-  knowledge: { adrs: string; answers: string[]; template: string } = {
+  knowledge: {
+    adrs: string;
+    answers: string[];
+    template: string;
+    docs?: string;
+  } = {
     adrs: "",
     answers: [],
     template: "",
@@ -104,6 +110,7 @@ export function planPrompt(
     `## Issue\n${issue.body}`,
     knowledge.adrs &&
       `${knowledge.adrs}\n\nName the ADRs this plan relies on in reliedOn, by number.`,
+    knowledge.docs,
     scope &&
       `## This PR is only part of the issue\nThe issue was split into several PRs. Plan only this part; the other parts are separate PRs, so leave them out (name them under \`Not changed:\`).\n${scope}`,
     revise?.draft &&
@@ -140,6 +147,8 @@ export function parsePlan(text: string): {
   questions: string[];
   reliedOn: string[];
   adrs: string[];
+  usesPrimitives: string[];
+  newPrimitives: Primitive[];
 } | null {
   const block = [...text.matchAll(/```json\s*([\s\S]*?)```/g)].at(-1)?.[1];
 
@@ -149,9 +158,15 @@ export function parsePlan(text: string): {
       : [];
 
   try {
-    const { summary, tests, questions, reliedOn, adrs } = JSON.parse(
-      block ?? "",
-    );
+    const {
+      summary,
+      tests,
+      questions,
+      reliedOn,
+      adrs,
+      usesPrimitives,
+      newPrimitives,
+    } = JSON.parse(block ?? "");
 
     if (typeof summary !== "string" || !summary.trim()) return null;
 
@@ -165,6 +180,10 @@ export function parsePlan(text: string): {
       adrs: strings(adrs)
         .map((a) => a.trim())
         .filter((a) => /^# NNNN: \S/.test(a)),
+      usesPrimitives: strings(usesPrimitives),
+      newPrimitives: (Array.isArray(newPrimitives) ? newPrimitives : [])
+        .map((p) => Primitive.safeParse(p))
+        .flatMap((p) => (p.success ? [p.data] : [])),
     };
   } catch {
     return null;
@@ -211,13 +230,13 @@ export function coderPrompt(
   feedback: string,
   decisions: string[] = [],
   step?: { index: number; total: number; text: string },
-  adrs = "",
+  knowledge = "",
 ): string {
   return [
     `Implement the approved plan for work item ${issue.number}: ${issue.title}`,
     `## Plan\n${plan.summary}\n\n## Tests to add or change\n${plan.tests}`,
     decisionsText(decisions),
-    adrs,
+    knowledge,
     feedback && `## Fix this first\n${feedback}`,
     `## Issue\n${issue.body}`,
     step
@@ -251,6 +270,105 @@ export function adrSection(adrs: AdrFile[]): string {
   });
 
   return `## The project's decisions (ADRs in ${ADR_DIR} on the base branch)\nFollow the accepted ones; a superseded one is listed only to point at its successor.\n\n${entries.join("\n\n")}`;
+}
+
+/** The project's building blocks and its terms (docs/spec-agent-knowledge.md, section 4). */
+export const PRIMITIVES_PATH = ".factory/docs/primitives.yaml";
+export const CONTEXT_PATH = ".factory/docs/context.md";
+
+const text = z.string().trim().min(1);
+
+/** One catalog entry. ADR numbers stay strings: the catalog is read with YAML's failsafe schema, so `0004` stays 0004. */
+export const Primitive = z.object({
+  name: text,
+  path: text,
+  use: text,
+  not: text.optional(),
+  adrs: z.array(text).optional(),
+});
+export type Primitive = z.infer<typeof Primitive>;
+
+/** The catalog's entries, or what is wrong with it. An empty file is an empty catalog. */
+export function parsePrimitives(yaml: string): Primitive[] | { error: string } {
+  try {
+    const parsed = z
+      .array(Primitive)
+      .safeParse(parseYaml(yaml, { schema: "failsafe" }) ?? []);
+
+    return parsed.success
+      ? parsed.data
+      : {
+          error: parsed.error.issues
+            .map((i) => `${i.path.join(".")}: ${i.message}`)
+            .join("\n"),
+        };
+  } catch (error) {
+    return { error: (error as Error).message };
+  }
+}
+
+/** What each role is told to do with the catalog. */
+export const PRIMITIVES_USE = {
+  plan: 'Name the primitives this plan uses in the json block\'s usesPrimitives, by name. If the plan adds a reusable module the rest of the project should use too, propose its catalog entry in newPrimitives, in the catalog\'s shape ({"name","path","use","not"?,"adrs"?}); approving the plan approves it. Most plans add none: then newPrimitives is [].',
+  code: "Reuse a listed primitive rather than writing a new one.",
+  review:
+    "New code that duplicates a listed primitive is a finding naming the primitive to use instead; its severity is your call.",
+};
+
+/**
+ * The base branch's context.md and primitives catalog as prompt sections, `use` saying what to do with the catalog;
+ * "" for each that is missing.
+ */
+export function docsSection(
+  { context = "", primitives = "" }: { context?: string; primitives?: string },
+  use: string,
+): string {
+  return [
+    context.trim() &&
+      `## The project's terms (${CONTEXT_PATH} on the base branch)\n${context.trim()}`,
+    primitives.trim() &&
+      `## The project's building blocks (${PRIMITIVES_PATH} on the base branch)\n${use}\n\n\`\`\`yaml\n${primitives.trim()}\n\`\`\``,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/**
+ * `flowline check docs`: catalog entries whose path is gone, and catalog ADR links and superseded-by links that do
+ * not resolve. [] when all is well.
+ */
+export function docsFindings(
+  primitives: string,
+  adrs: AdrFile[],
+  exists: (path: string) => boolean,
+): string[] {
+  const numbers = new Set(
+    adrs.map(({ name }) => Number(/^(\d+)-/.exec(name)?.[1] ?? NaN)),
+  );
+
+  const resolves = (n: string) => numbers.has(Number(n));
+  const catalog = parsePrimitives(primitives);
+
+  if (!Array.isArray(catalog))
+    return [`${PRIMITIVES_PATH} is invalid: ${catalog.error}`];
+
+  return [
+    ...catalog.flatMap((p) => [
+      ...(exists(p.path) ? [] : [`${p.name}: ${p.path} does not exist`]),
+      ...(p.adrs ?? [])
+        .filter((n) => !resolves(n))
+        .map((n) => `${p.name}: ADR ${n} does not exist`),
+    ]),
+    ...adrs.flatMap(({ name, text }) => {
+      const to = /superseded by\W*(\d+)/i.exec(
+        /^\W*Status:\W*(.+)$/im.exec(text)?.[1] ?? "",
+      )?.[1];
+
+      return to && !resolves(to)
+        ? [`${name}: superseded by ${to}, which does not exist`]
+        : [];
+    }),
+  ];
 }
 
 /**
@@ -291,7 +409,7 @@ export function reviewPrompt(
   plan: Plan,
   decisions: string[] = [],
   skill?: string,
-  adrs = "",
+  knowledge = "",
 ): string {
   return [
     skill
@@ -303,7 +421,7 @@ export function reviewPrompt(
     `The tests it lists:\n${plan.tests}`,
     decisionsText(decisions) &&
       `${decisionsText(decisions)}\nWhere a decision changes the plan, judge the change against the decision; following it is never a finding.`,
-    adrs,
+    knowledge,
     !skill &&
       "Also check completeness: each plan step or listed test that the change does not implement is a high finding naming the step.",
     !skill &&

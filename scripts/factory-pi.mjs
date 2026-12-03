@@ -27,9 +27,14 @@ function realish(file) {
   return join(realpathSync(p), rest)
 }
 
-/** All `flowline setup sandbox|acceptance` may write: the scripts and the settings they propose. */
+/** All `flowline setup sandbox|acceptance|docs` may write: the scripts, settings and docs they propose. */
 export const SETUP_FILES = ['.factory/sandbox-setup.sh', '.factory/sandbox-proposal.json',
-  '.factory/acceptance/stage.sh', '.factory/acceptance/run.sh', '.factory/acceptance-proposal.json']
+  '.factory/acceptance/stage.sh', '.factory/acceptance/run.sh', '.factory/acceptance-proposal.json',
+  '.factory/docs/primitives.yaml', '.factory/docs/context.md']
+
+// One setup step writes only its own files (FACTORY_SETUP_FILES), never more than SETUP_FILES.
+const setupScope = JSON.parse(process.env.FACTORY_SETUP_FILES ?? 'null')
+const setupFiles = SETUP_FILES.filter(f => !setupScope || setupScope.includes(f))
 
 const inside = (dir, file) => file === dir || file.startsWith(`${dir}${sep}`)
 
@@ -39,7 +44,7 @@ const inside = (dir, file) => file === dir || file.startsWith(`${dir}${sep}`)
 // VM's logins, the factory's UAT specs, or other tasks.
 // `codemode` runs a script whose tool calls come back through this guard one by one (Pi's nested tool calls),
 // and it can call only the role's own tools.
-export function authorizeTool(worktree, role, event, readRoots = readable, tests = testPaths) {
+export function authorizeTool(worktree, role, event, readRoots = readable, tests = testPaths, setup = setupFiles) {
   if (event.toolName === 'codemode') return undefined
 
   if (event.toolName === 'bash' || !['read', 'grep', 'find', 'ls', 'edit', 'write'].includes(event.toolName))
@@ -55,8 +60,8 @@ export function authorizeTool(worktree, role, event, readRoots = readable, tests
 
   if (role === 'review' || role === 'planner') return { block: true, reason: 'Read-only role' }
 
-  if (role === 'setup' && !SETUP_FILES.includes(relative(root, toolPath(root, event.input.path))))
-    return { block: true, reason: `Setup writes only ${SETUP_FILES.join(' and ')}` }
+  if (role === 'setup' && !setup.includes(relative(root, toolPath(root, event.input.path))))
+    return { block: true, reason: `Setup writes only ${setup.join(' and ')}` }
 
   const file = toolPath(root, event.input.path)
   const local = relative(root, file)

@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import './workflow-profile.ts';
-import { merge, mergeAcceptance, stage, tryProposal } from '../src/sandbox-setup.ts';
+import { projectRoot, stateRoot } from '../src/config.ts';
+import { merge, mergeAcceptance, setupDocs, stage, tryProposal } from '../src/sandbox-setup.ts';
 
 const profile = {
   base: 'main', paths: { tests: ['test/**'] },
@@ -69,4 +74,46 @@ test('staging runs stage.sh with network and the assets directory mounted writab
   assert.equal(await stage('/w/assets-1', '/state/cache/assets-x', profile, client), '');
   assert.deepEqual(calls, [['remove', 'assets-1'], ['create', 'assets-1', '/w/assets-1', false, [], ['/state/cache/assets-x']],
     ['bash .factory/acceptance/stage.sh', '/state/cache/assets-x'], ['remove', 'assets-1']]);
+});
+
+test('setup docs: the agent may write only the two docs, a bad catalog is retried, and nothing is written until you agree', async (t) => {
+  const catalog = '- name: http client\n  path: src/lib/http.ts\n  use: every outbound call\n';
+  const config = await readFile(join(projectRoot, '.factory/config.json'), 'utf8');
+  const prompts: string[] = [];
+  const scopes: string[][] = [];
+  let replies: string[] = [];
+
+  // A fake setup checkout: each agent call writes its catalog reply, context.md and a stray file.
+  const checkout = (async (work: any, files: string[] = []) => {
+    scopes.push(files);
+    const dir = await mkdtemp(join(tmpdir(), 'docs-setup-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    await mkdir(join(dir, '.factory/docs'), { recursive: true });
+
+    return work(dir, {
+      ask: async (prompt: string) => {
+        prompts.push(prompt);
+        await writeFile(join(dir, '.factory/docs/primitives.yaml'), replies.shift()!);
+        await writeFile(join(dir, '.factory/docs/context.md'), '- basket: an order\n');
+        await writeFile(join(dir, 'stray.ts'), 'never copied');
+        return '';
+      },
+      untracked: async () => [],
+      archive: async () => '',
+    });
+  }) as any;
+
+  replies = ['- name: no use\n', catalog];
+  await setupDocs({ checkout, confirm: async () => false });
+  assert.deepEqual(scopes[0], ['.factory/docs/primitives.yaml', '.factory/docs/context.md'], 'the agent may write only these');
+  assert.match(prompts[1], /Your last proposal failed:[\s\S]*primitives\.yaml is invalid/);
+  assert.ok(!existsSync(join(projectRoot, '.factory/docs')), 'declined: nothing written');
+  assert.equal(await readFile(join(stateRoot, 'docs-setup/.factory/docs/primitives.yaml'), 'utf8'), catalog, 'kept under the state dir');
+
+  replies = [catalog];
+  await setupDocs({ checkout, confirm: async () => true });
+  assert.equal(await readFile(join(projectRoot, '.factory/docs/primitives.yaml'), 'utf8'), catalog);
+  assert.equal(await readFile(join(projectRoot, '.factory/docs/context.md'), 'utf8'), '- basket: an order\n');
+  assert.ok(!existsSync(join(projectRoot, 'stray.ts')));
+  assert.equal(await readFile(join(projectRoot, '.factory/config.json'), 'utf8'), config, 'config.json untouched');
 });

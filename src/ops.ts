@@ -15,6 +15,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
+import { parseDocument, type Document } from "yaml";
 import { z } from "zod";
 import { basename, dirname, join, matchesGlob } from "node:path";
 import { promisify } from "node:util";
@@ -34,7 +35,9 @@ import type { StackOps } from "./stack.ts";
 import {
   addFriction,
   ADR_DIR,
+  CONTEXT_PATH,
   numberAdrs,
+  PRIMITIVES_PATH,
   sha256,
   type Friction,
   type Issue,
@@ -711,8 +714,9 @@ export async function offlineAcceptance(
 }
 
 /**
- * `flowline setup sandbox|acceptance`: a detached checkout of the base branch, removed afterwards. The setup agent may
- * write only its scripts and proposals there (factory-pi.mjs); `untracked` lists what else a try left behind.
+ * `flowline setup sandbox|acceptance|docs`: a detached checkout of the base branch, removed afterwards. The setup
+ * agent may write only `files` there (within factory-pi.mjs's SETUP_FILES); `untracked` lists what else a try left
+ * behind.
  */
 export async function withSetupCheckout<T>(
   work: (
@@ -724,6 +728,7 @@ export async function withSetupCheckout<T>(
       archive(file: string): Promise<string>;
     },
   ) => Promise<T>,
+  files: string[] = [],
 ): Promise<T> {
   await run(client, "git", ["fetch", "origin", config.base]);
   const dir = `${worktrees}setup-${Date.now()}`;
@@ -748,6 +753,7 @@ export async function withSetupCheckout<T>(
           [`${installRoot}/scripts/factory-pi.mjs`, dir, "setup", prompt],
           {
             FACTORY_PROJECT: projectRoot,
+            FACTORY_SETUP_FILES: JSON.stringify(files),
             ...(planner
               ? { FACTORY_MODEL_POLICY: JSON.stringify(planner) }
               : {}),
@@ -988,10 +994,12 @@ export const realOps: Ops = {
       adrTemplate: await show(".factory/templates/adr.md").catch(() =>
         readFile(`${installRoot}/templates/adr.md`, "utf8"),
       ),
+      primitives: await show(PRIMITIVES_PATH).catch(() => ""),
+      context: await show(CONTEXT_PATH).catch(() => ""),
     };
   },
 
-  async commitAdrs(worktree, drafts) {
+  async commitAdrs(worktree, drafts, primitives = []) {
     await checkWorktree(worktree);
     const branch = await run(worktree, "git", ["branch", "--show-current"]);
     const base = await baseOf(worktree);
@@ -1026,11 +1034,32 @@ export const realOps: Ops = {
     for (const file of files)
       await writeFile(`${worktree}/${file.path}`, file.text);
 
-    await run(worktree, "git", ["add", "--", ...files.map((f) => f.path)]);
+    // Approved catalog entries are appended to the branch's catalog, its comments and layout kept.
+    if (primitives.length) {
+      const catalog: Document = parseDocument(
+        await readFile(`${worktree}/${PRIMITIVES_PATH}`, "utf8").catch(
+          () => "",
+        ),
+        { schema: "failsafe" },
+      );
+
+      catalog.contents ??= catalog.createNode([]);
+
+      for (const entry of primitives) catalog.add(catalog.createNode(entry));
+
+      await writeFile(`${worktree}/${PRIMITIVES_PATH}`, catalog.toString());
+    }
+
+    await run(worktree, "git", [
+      "add",
+      "--",
+      ...files.map((f) => f.path),
+      ...(primitives.length ? [PRIMITIVES_PATH] : []),
+    ]);
     await run(worktree, "git", [
       "commit",
       "-m",
-      "docs: record the decisions approved with this change",
+      "docs: record the decisions and building blocks approved with this change",
     ]);
 
     try {
@@ -1038,9 +1067,13 @@ export const realOps: Ops = {
         await run(worktree, "git", ["diff", "--name-only", "HEAD^", "HEAD"])
       ).split("\n");
 
-      if (touched.some((f) => !f.startsWith(`${ADR_DIR}/`)))
+      if (
+        touched.some(
+          (f) => !f.startsWith(`${ADR_DIR}/`) && f !== PRIMITIVES_PATH,
+        )
+      )
         throw new Error(
-          `The ADR commit touched more than ADRs: ${touched.join(", ")}`,
+          `The ADR commit touched more than ADRs and the catalog: ${touched.join(", ")}`,
         );
 
       await run(worktree, "git", ["push", "origin", branch]);

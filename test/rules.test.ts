@@ -8,7 +8,10 @@ import {
   parseFriction,
   readiness,
   adrSection,
+  docsFindings,
+  docsSection,
   numberAdrs,
+  parsePrimitives,
   parsePlan,
   laneOf,
   memberIssue,
@@ -252,6 +255,53 @@ test("the planner's reply carries the ADRs it relied on and its drafts; a draft 
 
   assert.deepEqual(parsed?.reliedOn, ["0002"]);
   assert.deepEqual(parsed?.adrs, ["# NNNN: No queue"]);
+});
+
+test("the primitives catalog: name, path and use required, ADR numbers kept as written; bad YAML says why", () => {
+  assert.deepEqual(
+    parsePrimitives("- name: http client\n  path: src/lib/http.ts\n  use: every outbound call\n  not: the UI\n  adrs: [0004]\n"),
+    [{ name: "http client", path: "src/lib/http.ts", use: "every outbound call", not: "the UI", adrs: ["0004"] }],
+  );
+  assert.deepEqual(parsePrimitives(""), [], "an empty catalog");
+  assert.match((parsePrimitives("- name: x\n  path: y\n") as { error: string }).error, /0\.use/);
+  assert.match((parsePrimitives("name: x") as { error: string }).error, /array/);
+  assert.ok("error" in (parsePrimitives("- [unclosed") as object));
+});
+
+test("docs as prompt sections: context.md and the catalog with what to do with it; missing files add nothing", () => {
+  const text = docsSection({ context: "- basket: an order\n", primitives: "- name: q\n" }, "Reuse them.");
+  assert.match(text, /## The project's terms \(\.factory\/docs\/context\.md on the base branch\)\n- basket: an order/);
+  assert.match(text, /## The project's building blocks .*\nReuse them\.\n\n```yaml\n- name: q\n```/);
+  assert.equal(docsSection({ context: "", primitives: "  " }, "Reuse them."), "");
+  assert.equal(docsSection({}, "Reuse them."), "");
+});
+
+test("the planner's reply names the primitives it uses and proposes valid catalog entries only", () => {
+  const parsed = parsePlan(
+    '```json\n{"summary":"s","tests":"t","usesPrimitives":["job queue"],"newPrimitives":[{"name":"n","path":"p","use":"u"},{"name":"n"},"x"]}\n```',
+  );
+
+  assert.deepEqual(parsed?.usesPrimitives, ["job queue"]);
+  assert.deepEqual(parsed?.newPrimitives, [{ name: "n", path: "p", use: "u" }]);
+  assert.deepEqual(parsePlan('```json\n{"summary":"s","tests":"t"}\n```')?.newPrimitives, []);
+});
+
+test("check docs: catalog paths that are gone, and catalog and superseded-by ADR links that do not resolve", () => {
+  const adrs = [
+    { name: "0001-no-queue.md", text: "# 0001: No queue\n\n- **Status:** superseded by 0002\n" },
+    { name: "0002-queue.md", text: "# 0002: Queue\n\n- **Status:** superseded by 0009\n" },
+    { name: "0003-cron.md", text: "# 0003: Cron\n\n- **Status:** accepted\n" },
+  ];
+
+  const catalog = "- name: queue\n  path: src/queue.ts\n  use: u\n  adrs: [0002, 7]\n- name: gone\n  path: src/gone.ts\n  use: u\n";
+
+  assert.deepEqual(docsFindings(catalog, adrs, (p) => p === "src/queue.ts"), [
+    "queue: ADR 7 does not exist",
+    "gone: src/gone.ts does not exist",
+    "0002-queue.md: superseded by 0009, which does not exist",
+  ]);
+  assert.deepEqual(docsFindings("", [], () => false), [], "no catalog, no ADRs: nothing to report");
+  assert.match(docsFindings("- name: x", [], () => true)[0], /primitives\.yaml is invalid/);
 });
 
 test("friction: known kinds from the reply's last Friction block, at most three; none or no block is nothing", () => {

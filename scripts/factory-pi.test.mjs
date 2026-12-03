@@ -82,6 +82,10 @@ test('Pi tool guard restricts writes, symlinks, shell, and review roles', () => 
     assert.equal(authorizeTool(root, 'setup', call('read', 'package.json')), undefined)
     assert.match(authorizeTool(root, 'setup', call('write', '.factory/config.json'))?.reason, /Setup writes only/)
     assert.match(authorizeTool(root, 'setup', call('edit', 'package.json'))?.reason, /Setup writes only/)
+    const docs = ['.factory/docs/primitives.yaml', '.factory/docs/context.md']
+    assert.equal(authorizeTool(root, 'setup', call('write', '.factory/docs/context.md'), [], [], docs), undefined)
+    assert.match(authorizeTool(root, 'setup', call('write', '.factory/sandbox-setup.sh'), [], [], docs)?.reason, /Setup writes only/)
+    assert.match(authorizeTool(root, 'setup', call('write', 'src/lib/http.ts'), [], [], docs)?.reason, /Setup writes only/)
     assert.match(authorizeTool(root, 'coder', call('edit', '.agents/artefacts/factory/history.md'))?.reason, /history is read-only/)
     assert.match(authorizeTool(root, 'coder', call('write', '.agents/artefacts/factory'))?.reason, /history is read-only/)
     assert.match(authorizeTool(root, 'coder', call('edit', '.agents/artefacts/stack/design.md'))?.reason, /history is read-only/)

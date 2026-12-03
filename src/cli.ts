@@ -5,11 +5,13 @@
 //   flowline setup                        prepare this repository: .factory/config.json and an adapter stub
 //   flowline setup sandbox                an agent proposes the sandbox setup; tried in a sandbox, written if you agree
 //   flowline setup acceptance             the same for offline acceptance: a staging script and a starter adapter
+//   flowline setup docs                   an agent proposes .factory/docs/primitives.yaml and context.md; written if you agree
 //   flowline assets                       restage acceptance assets with the committed stage.sh (after a lockfile change)
 //   flowline board                        foreground board (Ctrl-C stops it)
 //   flowline board start|stop             background board for this repo, with its own port
 //   flowline model <role> <provider/model>  switch planner/coder/review/tester, even while the board runs
 //   flowline check <item|file>            is a work item ready to start? names what is missing (read-only)
+//   flowline check docs                   catalog paths and ADR links in .factory/docs/ that no longer resolve
 //   flowline start <item>                 start a run for a work item
 //   flowline status [<item>]              list runs, or show what one is waiting for
 //   flowline inspect <item> [--diff]      the item's worktree, sandbox and changed files; --diff prints the diff
@@ -26,7 +28,8 @@
 //   flowline pause <item|all>             stop the run (or every run) before its next step
 //   flowline resume <item|all>            lift the pause; paused runs carry on from where they stopped
 import { existsSync } from "node:fs";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import type { RunView } from "./runs.ts";
@@ -93,7 +96,7 @@ async function usage() {
     source
       .split("\n")
       .filter((l) => l.startsWith("//"))
-      .slice(0, 26)
+      .slice(0, 28)
       .join("\n")
       .replaceAll("// ", "")
       .replace(/^\/\//gm, ""),
@@ -125,6 +128,9 @@ async function main() {
 
   if (command === "setup" && issueArg === "acceptance")
     return (await import("./sandbox-setup.ts")).setupAcceptance();
+
+  if (command === "setup" && issueArg === "docs")
+    return (await import("./sandbox-setup.ts")).setupDocs();
 
   if (command === "assets")
     return (await import("./sandbox-setup.ts")).restage();
@@ -169,6 +175,37 @@ async function main() {
     const { url } = await (await import("./server.ts")).startBoard();
     const { config, projectRoot } = await import("./config.ts");
     return console.log(`${config.repo} · ${projectRoot}\n${url}`);
+  }
+
+  if (command === "check" && issueArg === "docs") {
+    const { ADR_DIR, PRIMITIVES_PATH, docsFindings } =
+      await import("./rules.ts");
+
+    const { projectRoot } = await import("./config.ts");
+    const at = (path: string) => join(projectRoot, path);
+
+    const adrs = await Promise.all(
+      (await readdir(at(ADR_DIR)).catch(() => []))
+        .filter((name) => name.endsWith(".md"))
+        .map(async (name) => ({
+          name,
+          text: await readFile(at(join(ADR_DIR, name)), "utf8"),
+        })),
+    );
+
+    const found = docsFindings(
+      await readFile(at(PRIMITIVES_PATH), "utf8").catch(() => ""),
+      adrs,
+      (path) => existsSync(at(path)),
+    );
+
+    if (found.length) process.exitCode = 1;
+
+    return console.log(
+      found.length
+        ? `.factory/docs has broken links:\n${found.map((f) => `  - ${f}`).join("\n")}`
+        : ".factory/docs: every catalog path and ADR link resolves",
+    );
   }
 
   if (command === "check") {

@@ -13,6 +13,7 @@ import { config } from "./config.ts";
 import { ItemId } from "./tracker.ts";
 import {
   adrSection,
+  docsSection,
   blockingFindings,
   breakdownPrompt,
   coderPrompt,
@@ -37,6 +38,8 @@ import {
   tagged,
   MAX_PLAN_REVISIONS,
   PLAN_REVIEWERS,
+  Primitive,
+  PRIMITIVES_USE,
   type AdrFile,
   type FrictionDelta,
   type Lane,
@@ -93,12 +96,24 @@ export type Ops = {
   /** A stack member split into more PRs: the stack inserts `parts` after it when it finishes. */
   recordSplit(base: string, member: string, parts: string[]): Promise<void>;
   /**
-   * The project's ADRs and ADR template at a base-branch commit, pinned like the acceptance inputs: a task can't
-   * change the knowledge it is judged by. No ADR folder: none.
+   * The project's ADRs, ADR template, primitives catalog and context.md at a base-branch commit, pinned like the
+   * acceptance inputs: a task can't change the knowledge it is judged by. A missing file or folder: "" or none.
    */
-  knowledge(at: string): Promise<{ adrs: AdrFile[]; adrTemplate: string }>;
-  /** Commits approved ADR drafts alone on the pushed branch, numbered after the base branch's, and pushes; returns the head. */
-  commitAdrs(worktree: string, drafts: string[]): Promise<string>;
+  knowledge(at: string): Promise<{
+    adrs: AdrFile[];
+    adrTemplate: string;
+    primitives?: string;
+    context?: string;
+  }>;
+  /**
+   * Commits approved ADR drafts (numbered after the base branch's) and catalog entries alone on the pushed branch,
+   * and pushes; returns the head.
+   */
+  commitAdrs(
+    worktree: string,
+    drafts: string[],
+    primitives?: Primitive[],
+  ): Promise<string>;
   /** Adds an entry to the work item's written history (in its worktree). */
   record(worktree: string, title: string, body?: string): Promise<void>;
   /** Adds measured or reported friction to the work item's records (`friction.json`). */
@@ -162,6 +177,8 @@ export const LaneState = z.object({
   answers: z.array(z.string()).optional(),
   /** ADR drafts approved with a plan, committed by Flowline when the change is delivered. */
   adrs: z.array(z.string()).optional(),
+  /** Catalog entries approved with a plan, committed with the ADRs. */
+  primitives: z.array(Primitive).optional(),
   /** The commit that added them, once pushed. */
   adrCommit: z.string().optional(),
   /** The coder's last reply: why it stopped, what it skipped. Shown on the card. */
@@ -312,7 +329,11 @@ const draftText = (d: NonNullable<ReturnType<typeof parsePlan>>) =>
     d.questions.length &&
       `Open questions:\n${d.questions.map((q) => `- ${q}`).join("\n")}`,
     d.reliedOn.length && `Relied on ADRs: ${d.reliedOn.join(", ")}`,
+    d.usesPrimitives.length &&
+      `Uses primitives: ${d.usesPrimitives.join(", ")}`,
     d.adrs.length && `Drafted ADRs:\n\n${d.adrs.join("\n\n")}`,
+    d.newPrimitives.length &&
+      `Proposed catalog entries:\n${JSON.stringify(d.newPrimitives, null, 2)}`,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -379,6 +400,14 @@ export function createFastLane(ops: Ops) {
     } catch {
       // ponytail: a lost measurement goes unnoticed; log it if friction numbers ever look short.
     }
+  };
+
+  /** The base branch's ADRs, terms and catalog as prompt sections, `use` saying what to do with the catalog. */
+  const knowledgeText = async (at: string, use: string) => {
+    const known = await ops.knowledge(at);
+    return [adrSection(known.adrs), docsSection(known, use)]
+      .filter(Boolean)
+      .join("\n\n");
   };
 
   /** One agent call; what the agent says slowed it down goes into the item's friction. */
@@ -499,8 +528,11 @@ export function createFastLane(ops: Ops) {
         if (resumeData.baseline)
           state = await moveBaseline(state, resumeData.baseline);
 
-        // Approving the plan approves the ADRs drafted from the human's answers with it.
+        // Approving the plan approves the ADRs drafted from the human's answers with it, and its catalog entries.
         const adrs = (suspendData.adrs as string[] | undefined) ?? [];
+
+        const primitives =
+          (suspendData.newPrimitives as Primitive[] | undefined) ?? [];
 
         await ops.record(
           state.worktree,
@@ -511,6 +543,8 @@ export function createFastLane(ops: Ops) {
             planText(suspendData.plan as Plan),
             adrs.length &&
               `ADRs to commit on delivery:\n\n${adrs.join("\n\n")}`,
+            primitives.length &&
+              `Catalog entries to commit on delivery:\n${JSON.stringify(primitives, null, 2)}`,
           ]
             .filter(Boolean)
             .join("\n\n"),
@@ -523,6 +557,7 @@ export function createFastLane(ops: Ops) {
           stepsDone: 0,
           answers: [],
           adrs: [...(state.adrs ?? []), ...adrs],
+          primitives: [...(state.primitives ?? []), ...primitives],
         });
         return { ok: true, approved: false };
       }
@@ -615,12 +650,13 @@ export function createFastLane(ops: Ops) {
           ? (suspendData.plan as Plan)
           : state.plan;
 
-      const { adrs, adrTemplate } = await ops.knowledge(state.baseline);
+      const known = await ops.knowledge(state.baseline);
 
       const knowledge = {
-        adrs: adrSection(adrs),
+        adrs: adrSection(known.adrs),
         answers: state.answers ?? [],
-        template: adrTemplate,
+        template: known.adrTemplate,
+        docs: docsSection(known, PRIMITIVES_USE.plan),
       };
 
       // An agent never records a decision the human did not make: no answer, no ADR.
@@ -730,6 +766,8 @@ export function createFastLane(ops: Ops) {
         questions: drafted.questions,
         reliedOn: drafted.reliedOn,
         adrs: drafted.adrs,
+        usesPrimitives: drafted.usesPrimitives,
+        newPrimitives: drafted.newPrimitives,
         ...(reviews && {
           findings: reviews.findings,
           proposedPrs: reviews.proposed,
@@ -811,7 +849,10 @@ export function createFastLane(ops: Ops) {
         return { ok: true, approved: false };
       }
 
-      const adrs = adrSection((await ops.knowledge(state.baseline)).adrs);
+      const knowledge = await knowledgeText(
+        state.baseline,
+        PRIMITIVES_USE.code,
+      );
 
       // An approved plan's steps go to the coder one call each (saved as they go), then one whole-plan call with any
       // feedback. Once given, later rounds are just that last call.
@@ -858,7 +899,7 @@ export function createFastLane(ops: Ops) {
             "",
             state.decisions,
             { index, total: steps.length, text: steps[index] },
-            adrs,
+            knowledge,
           ),
         );
 
@@ -893,7 +934,7 @@ export function createFastLane(ops: Ops) {
             state.feedback,
             state.decisions,
             undefined,
-            adrs,
+            knowledge,
           ),
         );
 
@@ -1018,7 +1059,10 @@ export function createFastLane(ops: Ops) {
 
       const call = (prompt: string) => ask(state, "review", prompt);
 
-      const adrs = adrSection((await ops.knowledge(state.baseline)).adrs);
+      const knowledge = await knowledgeText(
+        state.baseline,
+        PRIMITIVES_USE.review,
+      );
 
       // Standard: four more reviewers alongside the main one. Their findings are kept while the main one's wait for
       // `flowline findings`, so answering that doesn't run them again.
@@ -1035,7 +1079,7 @@ export function createFastLane(ops: Ops) {
                     state.plan!,
                     state.decisions,
                     skill,
-                    adrs,
+                    knowledge,
                   ),
                 call,
               );
@@ -1051,7 +1095,7 @@ export function createFastLane(ops: Ops) {
             state.plan!,
             state.decisions,
             undefined,
-            adrs,
+            knowledge,
           ),
         );
         findings =
@@ -1271,16 +1315,28 @@ export function createFastLane(ops: Ops) {
       // ponytail: a crash between the push and this save leaves the branch "moved"; adopt a head whose only change is
       // ADRs if that ever happens.
       const adrs = state.adrs ?? [];
+      const primitives = state.primitives ?? [];
 
-      if (adrs.length && !state.adrCommit && !state.prUrl) {
+      if (
+        (adrs.length || primitives.length) &&
+        !state.adrCommit &&
+        !state.prUrl
+      ) {
         state = {
           ...state,
-          adrCommit: await ops.commitAdrs(state.worktree, adrs),
+          adrCommit: await ops.commitAdrs(state.worktree, adrs, primitives),
         };
         await setState(state);
         await ops.record(
           state.worktree,
-          `Committed ${adrs.length} approved ADR${adrs.length > 1 ? "s" : ""}`,
+          `Committed ${[
+            adrs.length &&
+              `${adrs.length} approved ADR${adrs.length > 1 ? "s" : ""}`,
+            primitives.length &&
+              `${primitives.length} catalog entr${primitives.length > 1 ? "ies" : "y"}`,
+          ]
+            .filter(Boolean)
+            .join(" and ")}`,
           state.adrCommit,
         );
       }
