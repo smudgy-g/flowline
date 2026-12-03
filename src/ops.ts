@@ -1,7 +1,7 @@
 // The fast lane's real side effects, ported from extensions/behaviors/agent_task.ts, uat.ts and uat_integrity.ts.
 // Pi gets no shell: everything that touches git, the network or approvals happens here.
 import { execFile } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import {
   appendFile,
@@ -390,6 +390,7 @@ async function inspect(worktree: string) {
   return {
     files,
     sensitive: files.filter((file) => matches(file, config.paths.sensitive)),
+    deleted: files.filter((file) => !existsSync(join(worktree, file))),
   };
 }
 
