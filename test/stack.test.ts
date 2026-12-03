@@ -115,7 +115,7 @@ test('stack: design gate, sub-issues once, by-hand member, members in order on t
 
 test('stack: a body without a PR list, or another lane, stops at intake', async () => {
   const { stackOps, ops } = fakes()
-  stackOps.readIssue = async number => ({ number, title: 'T', body: '### PRs in order\n\n1. A\n\n### Lane\n\nslow lane', url: 'u', author: 'adam', comments: [] })
+  stackOps.readIssue = async number => ({ number, title: 'T', body: '### PRs in order\n\n#### A\n\n### Lane\n\nslow lane', url: 'u', author: 'adam', comments: [] })
   const db = `file:${join(mkdtempSync(join(tmpdir(), 'fx-')), 'factory.db')}`
   const comments: string[] = []
 

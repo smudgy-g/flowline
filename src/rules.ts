@@ -523,7 +523,7 @@ export type WorkItem = z.infer<typeof WorkItem>;
 
 /**
  * A stack member: its own sections under its `####` heading in `PRs in order`; any it omits but Acceptance are the
- * stack's (memberIssue). A member from an old numbered line, or a proposed PR, has only its title.
+ * stack's (memberIssue). A proposed PR member has only its title.
  */
 export const StackMember = WorkItem.partial().extend({
   title: z.string(),
@@ -687,7 +687,7 @@ export function formSection(body: string, name: string, level = 3): string {
 
 /**
  * The stack form's "PRs in order": a `####` heading per PR, its title ("(by hand)" marking one the factory must not
- * do) over its own `#####` sections. A stack started before members had sections has one numbered line per PR.
+ * do) over its own `#####` sections.
  */
 export function parseStack(body: string): {
   members: StackMember[];
@@ -695,21 +695,15 @@ export function parseStack(body: string): {
 } {
   const section = formSection(body, SECTIONS.items);
 
-  const members = /^#### /m.test(section)
-    ? section
-        .split(/^#### /m)
-        .slice(1)
-        .map((chunk) => {
-          const [heading, ...rest] = chunk.split("\n");
-          const own = parseWorkItem({ title: "", body: rest.join("\n") }, 5);
-          // Unchecked until readiness parses the stack.
-          return { ...given(own), ...memberOf(heading) } as StackMember;
-        })
-    : section
-        .split("\n")
-        .map((l) => /^\s*\d+[.)]\s+(.+)$/.exec(l)?.[1].trim())
-        .filter((t): t is string => !!t)
-        .map(memberOf);
+  const members = section
+    .split(/^#### /m)
+    .slice(1)
+    .map((chunk) => {
+      const [heading, ...rest] = chunk.split("\n");
+      const own = parseWorkItem({ title: "", body: rest.join("\n") }, 5);
+      // Unchecked until readiness parses the stack.
+      return { ...given(own), ...memberOf(heading) } as StackMember;
+    });
 
   return {
     members,

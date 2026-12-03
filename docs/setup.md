@@ -8,7 +8,7 @@ Three directories matter:
 | --- | --- |
 | the installed package | the factory's code, skills and tracker adapters |
 | `.factory/` in your repo | config, the acceptance adapter, work items with the local tracker, and decisions (`docs/adrs/`) |
-| `~/.local/state/flowline/<project>/` | the run database, logs and records for this checkout; existing installations continue using `~/.local/state/frankenstein/` |
+| `~/.local/state/flowline/<project>/` | the run database, logs and records for this checkout |
 
 ## 1. Prepare a machine for sandboxes (once per host)
 
@@ -135,7 +135,7 @@ If the setup prompts are unfamiliar, start with the [field-by-field config and w
 }
 ```
 
-`setup`, `autofix`, `check` and `gates` are **lists of commands**, each command an argv array — `[["npm", "test"]]`, never `["npm", "test"]` and never a shell string. Start `maxConcurrent` at 1: a 2 GiB sandbox on a 4 GiB machine leaves no room for a second. Task worktrees default to `~/.local/state/flowline/<project>/worktrees/`, outside the repository. If a project has active worktrees in the old sibling directory, it continues using that directory until they are cleaned up; an explicit `worktrees` setting is unchanged.
+`setup`, `autofix`, `check` and `gates` are **lists of commands**, each command an argv array — `[["npm", "test"]]`, never `["npm", "test"]` and never a shell string. Start `maxConcurrent` at 1: a 2 GiB sandbox on a 4 GiB machine leaves no room for a second. Task worktrees default to `~/.local/state/flowline/<project>/worktrees/`, outside the repository.
 
 Everything else has a default: `base` is your current branch at setup, `tracker` is the local one, and skills are the factory's `core` pack.
 
@@ -247,7 +247,7 @@ Every one of these came up during a real setup.
 | `node: command not found` inside a sandbox | The kit has no Node | Step 4: install it in `setup`, or publish an image that has it |
 | `tar … xz: Cannot exec` inside a sandbox | The kit has no `xz` | Fetch the `.tar.gz` build |
 | `Work item X already has a run` | A run exists, including a failed one | `flowline status X`, then `retry`; clean up to start over |
-| `This state belongs to <repo> via <tracker>` | The state directory was built against a different repo or tracker | Inspect the state directory (including the legacy `frankenstein/` location) before clearing it; this deletes runs |
+| `This state belongs to <repo> via <tracker>` | The state directory was built against a different repo or tracker | Inspect the state directory before clearing it; this deletes runs |
 | Nothing listed, title shows "Work item" | The item file has no `# ` heading | Add one |
 | `Can't reach the <name> factory` banner | A peer factory remembered from an earlier session | Open `/board?peers=` to forget it |
 | `Acceptance adapter failed (2): Acceptance is not configured` | The shipped stub, which never passes | Step 8 |

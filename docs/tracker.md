@@ -28,7 +28,7 @@ The factory runs `<command> <verb> [args…]` from the project root with that `e
 | `deliver` | `branch` `base` | `{ "title", "body" }` | `{ "url" }` — opens or updates the proposal, idempotent |
 | `delivered` | `url` | — | `{ "state": "open" \| "accepted" \| "rejected" }` |
 
-`id` is a string the adapter chooses and the factory only echoes, matching `[A-Za-z0-9._-]{1,64}` so it is safe in a branch name, a path and a run id. The factory derives the work item name, branch, worktree and sandbox from it, so an id must stay stable for the life of an item. Opaque ids are the point: `AUTH-14`, `health-endpoint` and `312` cannot be mistaken for each other, where bare numbers from two trackers would collide. The factory records its repo and tracker in `mastra/.data/owner.json` on first start and refuses to start against a different pair, so stale worktrees and sandboxes can never be matched to another tracker's ids.
+`id` is a string the adapter chooses and the factory only echoes, matching `[A-Za-z0-9._-]{1,64}` so it is safe in a branch name, a path and a run id. The factory derives the work item name, branch, worktree and sandbox from it, so an id must stay stable for the life of an item. Opaque ids are the point: `AUTH-14`, `health-endpoint` and `312` cannot be mistaken for each other, where bare numbers from two trackers would collide. The factory records its repo and tracker in `owner.json` in its state directory on first start and refuses to start against a different pair, so stale worktrees and sandboxes can never be matched to another tracker's ids.
 
 Only `read` output reaches an agent, and only after the adapter has filtered by author: trust stays the adapter's job, because only it knows who its authors are.
 
