@@ -64,7 +64,7 @@ To use a different provider, sign in via `pi auth login <provider>` and set the 
 
 ### Git over SSH from the board
 
-A terminal `git push` can ask for an SSH-key passphrase. The board cannot: its git commands fail promptly when no unlocked key is available rather than repeatedly prompting. In the terminal from which you start the board:
+A terminal `git push` can ask for an SSH-key passphrase. Flowline cannot: its git commands (the board's, and `flowline setup`'s) run without a terminal and fail promptly when no unlocked key is available rather than repeatedly prompting. The error then ends with a line saying so. In the terminal from which you start the board:
 
 ```sh
 ssh-add ~/.ssh/id_personal      # enter the passphrase once, locally; use your own key path
@@ -81,7 +81,11 @@ cd ~/code/your-project
 flowline setup
 ```
 
-It writes `.factory/config.json`, `.factory/items/`, an acceptance stub and `.factory/.gitignore`, then reports what your machine is still missing. It never touches anything outside `.factory/`, and never overwrites what is already there. The nested ignore file excludes only `assets/` (downloaded acceptance inputs that are rebuilt locally) and `claims/` (temporary work-item locks that must not be shared across clones). An existing `.factory/.gitignore` is left alone: add those two patterns yourself if they are absent. If your assets live elsewhere, ignore that path in your project's own `.gitignore`.
+It writes `.factory/config.json`, `.factory/items/`, an acceptance stub and `.factory/.gitignore`, then reports what your machine is still missing, with ✓ or ✗ per check. One check is that git reaches `origin/<base>` the way Flowline runs it, without a terminal (`git ls-remote --heads origin <base>`); when it cannot, the ✗ says why (for example a key that needs its passphrase, [see Git over SSH](#git-over-ssh-from-the-board)).
+
+Then, if `origin/<base>` is reachable, it offers the steps that need an agent, in order, each a yes/no question: `flowline setup sandbox`, `flowline setup acceptance`, `flowline setup docs`. A step already done shows ✓ and is not offered: sandbox when `commands.setup` is set and every `.sh` script it names exists, acceptance when `.factory/acceptance/run.sh` is no longer the shipped stub, docs when `.factory/docs/primitives.yaml` exists. A step that you decline at its write question, or that finds no working proposal, ends the chain, since the next one builds on it. Each step is still its own command, and running `flowline setup` again picks up where it stopped. It ends with a **Next** list: the files under `.factory/` to commit and push, any step still to do, and `flowline board start`. `flowline setup --yes` runs every pending step without asking and writes each working proposal, for scripts and agents; without a terminal and without `--yes`, nothing is asked and nothing is offered.
+
+Each step shows its proposal as a summary rather than whole files: the commands, `PATH`, allowlisted hosts and files to be written for sandbox and acceptance, and the catalog entries (name → path) and `context.md` headings with their term counts for docs. Then choose **Write**, **View full proposal** (opened in `$PAGER` when set) or **Cancel**. The full proposal stays under `~/.local/state/flowline/<project>/<step>-setup/` either way. It never touches anything outside `.factory/`, and never overwrites what is already there. The nested ignore file excludes only `assets/` (downloaded acceptance inputs that are rebuilt locally) and `claims/` (temporary work-item locks that must not be shared across clones). An existing `.factory/.gitignore` is left alone: add those two patterns yourself if they are absent. If your assets live elsewhere, ignore that path in your project's own `.gitignore`.
 
 **Do not ignore `.factory/` itself.** Version the config, acceptance adapter, setup scripts, work items and the nested ignore file. For the local tracker, `.factory/items/*.closed` records completed items; delivery notes under `.factory/delivered/` can be kept for an audit trail, but review them before committing since they may contain machine-local paths.
 
@@ -257,3 +261,5 @@ Every one of these came up during a real setup.
 | `Sandbox: missing` on a card | The sandbox was removed under a running item | **Recreate sandbox** on the card, then **Retry** |
 | `plan failed … 429 rate_limit_error` | The selected provider is throttling the account, not necessarily an expired login | Wait, change accounts with `pi auth login`, or `flowline model planner provider/model`; then **Retry** |
 | SSH key passphrase prompts, or `Permission denied (publickey)` from a board run | The board process has no unlocked key in its SSH agent | `ssh-add` before `flowline board start`; test `git ls-remote origin HEAD` in the same shell |
+| `Permission denied (publickey)` from `flowline setup` or a step, with "Flowline runs git without a terminal" | Flowline's git never prompts, so a key with a passphrase (or an ssh config alias using one) is refused when the ssh-agent does not hold it | `ssh-add ~/.ssh/<key>` in that shell, then run it again ([Git over SSH](#git-over-ssh-from-the-board)) |
+| `Host key verification failed` from `flowline setup` | The server's SSH host key is not in `known_hosts`, and Flowline cannot ask you to accept it | Run `git ls-remote origin` once in a terminal and accept it |

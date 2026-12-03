@@ -4,6 +4,8 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
+import { runSteps, type Step } from '../src/setup.ts';
+import { assumeYes } from '../src/ui.ts';
 
 const cli = resolve(import.meta.dirname, '../src/cli.ts');
 
@@ -23,12 +25,14 @@ test('setup ignores only local assets and claims, without overwriting existing i
   await writeFile(join(bin, 'npm'), `#!/bin/sh\necho '${global}'\n`);
   await chmod(join(bin, 'npm'), 0o755);
 
-  const setup = () => execFileSync(process.execPath, [cli, 'setup'], {
-    cwd: root, encoding: 'utf8', env: { ...process.env, HOME: root, PI_MANAGED_INSTALL_ROOT: '', PATH: `${bin}:${process.env.PATH}` },
+  const setup = (env: Record<string, string> = {}) => execFileSync(process.execPath, [cli, 'setup'], {
+    cwd: root, encoding: 'utf8', env: { ...process.env, HOME: root, PI_MANAGED_INSTALL_ROOT: '', PATH: `${bin}:${process.env.PATH}`, ...env },
   });
 
   const output = setup();
-  assert.match(output, /Next:\n  1\. Choose tracker/);
+  assert.match(output, /✗ origin\/main is reachable without a prompt\nfatal: 'origin' does not appear/);
+  assert.match(output, /Not offering setup sandbox, acceptance and docs/);
+  assert.match(output, /\nNext\nCommit and push to main \(runs read origin\/main\):\n  \.factory\/\.gitignore\n  \.factory\/acceptance\/run\.sh\n  \.factory\/config\.json\nflowline setup sandbox\nflowline setup acceptance\nflowline setup docs\nflowline board start\n/);
   assert.match(output, /Guide: https:\/\/github\.com\/smudgy-g\/flowline\/blob\/main\/docs\/config\.md/);
   assert.match(output, /Installed guide: .*docs\/config\.md/);
   assert.deepEqual(JSON.parse(await readFile(join(root, '.factory/config.json'), 'utf8')).tracker, { command: ['local'] });
@@ -50,4 +54,40 @@ test('setup ignores only local assets and claims, without overwriting existing i
   await writeFile(ignore, '# custom rules\nassets/\nclaims/\n');
   assert.match(setup(), /leaving it alone/);
   assert.equal(await readFile(ignore, 'utf8'), '# custom rules\nassets/\nclaims/\n');
+
+  // A key that needs a passphrase: ssh in batch mode is refused, and setup says why.
+  git('remote', 'add', 'origin', 'git@github.com-personal:owner/repo.git');
+  await writeFile(join(bin, 'ssh'), '#!/bin/sh\necho "git@ssh.github.com: Permission denied (publickey)." >&2\nexit 255\n');
+  await chmod(join(bin, 'ssh'), 0o755);
+  const denied = setup({ GIT_SSH_COMMAND: join(bin, 'ssh') });
+  assert.match(denied, /✗ origin\/main is reachable without a prompt\ngit@ssh\.github\.com: Permission denied \(publickey\)\.\nFlowline runs git without a terminal, so it cannot ask for an SSH key's passphrase\. Load the key into your ssh-agent \(`ssh-add ~\/\.ssh\/<key>`\), then retry\./);
+  assert.match(denied, /Not offering setup sandbox/);
+});
+
+test('setup offers each step not done, in order, stops after one that is still not done, and --yes asks nothing', async () => {
+  const calls: string[] = [];
+  const done = new Set(['acceptance']);
+
+  const step = (name: string, works = true): Step => ({
+    name, done: () => done.has(name),
+    run: async () => { calls.push(`run ${name}`);
+
+ if (works) done.add(name); },
+  });
+
+  const ask = (answers: boolean[]) => async (question: string) => { calls.push(question); return answers.shift()!; };
+
+  await runSteps([step('sandbox'), step('acceptance'), step('docs')], ask([false, true]));
+  assert.deepEqual(calls, ['Run `flowline setup sandbox` now?', 'Run `flowline setup docs` now?', 'run docs'], 'done is skipped, no is skipped');
+
+  calls.length = 0;
+  done.clear();
+  await runSteps([step('sandbox', false), step('acceptance'), step('docs')], ask([true]));
+  assert.deepEqual(calls, ['Run `flowline setup sandbox` now?', 'run sandbox'], 'a step still not done ends the chain');
+
+  calls.length = 0;
+  done.clear();
+  assumeYes();
+  await runSteps([step('sandbox'), step('acceptance'), step('docs')]);
+  assert.deepEqual(calls, ['run sandbox', 'run acceptance', 'run docs']);
 });

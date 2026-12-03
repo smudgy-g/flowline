@@ -14,7 +14,7 @@ Install it once on a host with Docker Sandboxes, Node and Pi ([host setup](docs/
 ```sh
 npm i -g flowline
 cd ~/code/your-project
-flowline setup        # writes .factory/, and says what your machine is still missing
+flowline setup        # writes .factory/, checks your machine and origin, then offers the three steps below
 flowline setup sandbox  # an agent proposes the sandbox toolchain and checks, tried in a sandbox before writing
 flowline setup acceptance  # the same for offline acceptance: staged assets and a starter adapter
 flowline setup docs   # an agent proposes the primitives catalog and context.md that every agent reads
