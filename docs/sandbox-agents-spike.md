@@ -16,7 +16,9 @@ The human ran `sbx secret set anthropic` (global) partway through. No OpenAI or 
 | 6. Timings | Single samples below. |
 | 7. `GH_TOKEN` in sandboxes | **Placeholder, not a real token** (v0.55.0 re-run): a fixed 40-character `gho_`-shaped value compiled into `sbx`, the same in every local sandbox. |
 | 8. Claude subscription via custom secret | **Failed** (v0.55.0, see the 2026-12-03 section): the placeholder and OAuth mode are in place, but in a claude-kit sandbox the proxy strips `Authorization` and `x-api-key` from inspected `api.anthropic.com` traffic. A shell-kit sandbox passes them; not tested with the real token. |
-| 9. Claude subscription via `sbx` `/login` | **Verified** (v0.55.0, last section): after `/login` in one sandbox, the global `anthropic` secret is `oauth configured` and a fresh claude-kit sandbox runs `claude -p` headless with it. |
+| 9. Claude subscription via `sbx` `/login` | **Verified** (v0.55.0, 2026-12-03 `/login` section): after `/login` in one sandbox, the global `anthropic` secret is `oauth configured` and a fresh claude-kit sandbox runs `claude -p` headless with it. |
+| 10. Credentials file in the sandbox | **Placeholder** (v0.55.0, last section): `accessToken` and `refreshToken` are 26-character `sk-ant-oat`/`sk-ant-ort`-shaped literals compiled into `sbx`, identical in every sandbox. The proxy holds the real credential. |
+| 11. Blocking claude.ai connectors | **Verified** (v0.55.0, last section): `--strict-mcp-config --mcp-config <gateway file>` leaves only `mcp-gateway`, and the host `ping` still works. `ENABLE_CLAUDEAI_MCP_SERVERS=false` and `--settings '{"disableClaudeAiConnectors":true}'` also drop the connectors. |
 
 ## 1. Creating an agent sandbox and running it headless
 
@@ -354,3 +356,74 @@ The agent called `ToolSearch` for `mcp__mcp-gateway__ping`, then `mcp__mcp-gatew
 ### Cleanup
 
 `sbx rm --force` removed `fx-spike-sub` and `fx-spike-mcp`; `sbx mcp rm fx-spike -f` removed the registration; the host server was stopped and the workspace deleted. Afterwards `sbx list` showed only the human's `fx-login`; `sbx mcp ls`: `No MCP servers registered`; `sbx secret ls`: only `(global) service anthropic (oauth configured)`; `sbx policy ls`: `default-deny-all`, `local-policy` and one `kit` policy (from `fx-login`). Removing `fx-login` was not tried. The secret is global, and the earlier finding that `sbx rm` deletes secrets was only about custom secrets scoped to that sandbox, so removing `fx-login` should leave it in place; checking `sbx secret ls` afterwards confirms it.
+
+## Connectors and the credentials file (2026-12-03)
+
+Same laptop and caveat: Omarchy is not a supported OS for Docker Sandboxes, so none of this is evidence about a supported worker. `sbx version v0.55.0` (mise). `sbx secret ls` showed only the human's `(global) service anthropic (oauth configured)`; `fx-login` no longer existed. The workspace was a fresh `git init` in `~/.local/state/flowline-spike/ws`. The host `ping` server from section 4 ran on `127.0.0.1:47124/mcp` (no auth header), registered with `sbx mcp add fx-spike --url http://127.0.0.1:47124/mcp --skip-ssrf-check`. Two sandboxes were created the same way:
+
+```console
+$ sbx --no-input create --name fx-spike-c1 --skills off --static-mcp fx-spike --no-progress claude ~/.local/state/flowline-spike/ws
+```
+
+### 1. The credentials file holds placeholders
+
+Only sizes, key names, value types and lengths, prefix booleans and digest comparisons were taken; no value was printed, and the host's own `~/.claude/.credentials.json` was not read.
+
+| Key (`~/.claude/.credentials.json`) | Type | Length | Prefix |
+| --- | --- | --- | --- |
+| `claudeAiOauth.accessToken` | string | 26 | starts with `sk-ant-oat`: true; `proxy-managed`, `sbx-`, `sbx-cs-`: false |
+| `claudeAiOauth.refreshToken` | string | 26 | starts with `sk-ant-ort`: true; `proxy-managed`, `sbx-`, `sbx-cs-`: false |
+| `claudeAiOauth.expiresAt` | number |  |  |
+| `claudeAiOauth.scopes` | array of 7 strings | 12 to 27 |  |
+
+- Both sandboxes: file size 286 bytes, same keys. SHA-256 of the whole file, of `accessToken` and of `refreshToken`: **equal** between `fx-spike-c1` and `fx-spike-c2`.
+- A real Claude OAuth access token is far longer than 26 characters. The `sbx` v0.55.0 binary contains exactly one 26-character `sk-ant-oat…` literal and one 26-character `sk-ant-ort…` literal; their digests **equal** the sandbox's `accessToken` and `refreshToken`.
+
+So, like `GH_TOKEN`, these are format-valid placeholders compiled into `sbx`, and the inspected `api.anthropic.com` traffic (`forward`, not `forward-bypass`) is where the proxy swaps in the stored subscription. **Verdict: the real long-lived credential (access and refresh token) stays with the proxy on the host; the sandbox only holds placeholders.** A process in the sandbox can still _use_ the subscription through the proxy, but cannot take the token out. The fixed `expiresAt` also means Claude Code inside never has to refresh; whether that holds past the placeholder's expiry date was not checked (its value was not read).
+
+### 2. Blocking claude.ai connectors
+
+Prompt in every run: `List the names of the MCP tools you have, one per line, and call none of them. Do not call any tool at all.` Command: `sbx --no-input exec -e CLAUDE_CODE_TMPDIR=/home/agent/tmp <sandbox> -- timeout 180 claude --dangerously-skip-permissions -p "$P" --output-format stream-json --verbose [flags] </dev/null`, each a separate call. Results are from the `system`/`init` event. No connector tool was called in any run.
+
+| Run | `mcp_servers` (source) | MCP tools | All tools | Exit, wall |
+| --- | --- | --- | --- | --- |
+| Baseline (kit defaults) | `mcp-gateway` (user), `claude.ai Claude Docs` (claudeai) | 8 `mcp__claude_ai_Claude_Docs__*` + `code-mode`, `mcp-exec`, `ping` | 40 | 0, 6.19 s |
+| (a) `--strict-mcp-config --mcp-config '{"mcpServers":{}}'` | none | none | 25 | 0, 3.66 s |
+| (b) `--strict-mcp-config --mcp-config gw.json` | `mcp-gateway` (dynamic) | `code-mode`, `mcp-exec`, `ping` | 31 | 0, 2.35 s |
+| (c1) `-e ENABLE_CLAUDEAI_MCP_SERVERS=false` | `mcp-gateway` (user) | `code-mode`, `mcp-exec`, `ping` | 31 | 0, 2.66 s |
+| (c2) `--settings '{"disableClaudeAiConnectors":true}'` | `mcp-gateway` (user) | `code-mode`, `mcp-exec`, `ping` | 31 | 0, 2.56 s |
+
+`gw.json` sat in the workspace and copies the kit's own entry from `~/.claude.json`:
+
+```json
+{
+  "mcpServers": {
+    "mcp-gateway": {
+      "type": "http",
+      "url": "http://mcp-gateway.docker.internal/mcp",
+      "headers": { "Authorization": "Bearer proxy-managed" }
+    }
+  }
+}
+```
+
+Neither (c) option appears in `claude --help` (Claude Code 2.1.335 in the kit). Both names come from the binary's strings, whose message reads `Automatic loading of claude.ai connectors is disabled in this Claude Code session (disableClaudeAiConnectors setting or ENABLE_CLAUDEAI_MCP_SERVERS env var)`; the runs above confirm both work. `--strict-mcp-config` is documented in `--help` and, as (a) shows, also drops the account's connectors.
+
+**`ping` under (b).** In `fx-spike-c2`, with `--strict-mcp-config --mcp-config gw.json` and the prompt to call `ping` and nothing else: `ToolSearch`, then `mcp__mcp-gateway__ping`; result `pong-from-host`, exit 0, 3 turns, 5.49 s wall (including the auto-stopped sandbox starting). The host log showed the gateway's POSTs. `sbx policy log fx-spike-c2` (only strict runs) had no `mcp-proxy.anthropic.com` connection at all; `fx-spike-c1` had one, from the baseline run.
+
+**Verdict: verified.** The minimal reliable way for Flowline to run Claude Code with only its own MCP server is `--strict-mcp-config --mcp-config <file>` naming only the gateway, with the server attached to the sandbox by `--static-mcp`:
+
+```console
+$ sbx --no-input exec <sandbox> -- timeout <n> claude --dangerously-skip-permissions -p "<prompt>" --output-format stream-json --verbose --strict-mcp-config --mcp-config <file with only mcp-gateway> </dev/null
+```
+
+It is a documented flag, it does not depend on the kit's `~/.claude.json`, and the connectors are never fetched. Adding `ENABLE_CLAUDEAI_MCP_SERVERS=false` is a cheap second guard but is undocumented. The gateway still adds its own `code-mode` and `mcp-exec` next to Flowline's tools; hiding those (for example with `--disallowedTools`) was not tested. The config file should live outside the target's worktree in practice; the spike kept it in the workspace for convenience.
+
+### 3. Timings (one sample each)
+
+- `sbx create … claude`, warm: 3.90 s (the first two creates were not timed: `bc` is not installed). `sbx exec … true` on a fresh sandbox: 0.20 s.
+- Tool-listing runs: 6.19 s baseline, 2.35 to 3.66 s with connectors blocked. `ping` run: 5.49 s wall, 2.62 s reported by Claude Code.
+
+### Cleanup
+
+`sbx rm --force` removed `fx-spike-c1`, `fx-spike-c2` and `fx-spike-c3`; `sbx mcp rm fx-spike -f` removed the registration; the host server was stopped and the workspace deleted. Afterwards `sbx list`: `No sandboxes found`; `sbx mcp ls`: `No MCP servers registered`; `sbx secret ls`: only `(global) service anthropic (oauth configured)`; `sbx policy ls`: `default-deny-all` and `local-policy`.
