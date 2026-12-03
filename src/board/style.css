@@ -382,6 +382,21 @@ ul.files li {
   gap: 10px;
   flex-wrap: wrap;
 }
+ul.friction {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+ul.friction li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.friction-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 4px;
+}
 .tag {
   font:
     11px "Space Grotesk",

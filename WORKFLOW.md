@@ -9,6 +9,8 @@
 
 Each card shows its sandbox state (running, stopped, missing). An error wait offers **Recreate sandbox**, which rebuilds the sandbox and reruns setup without touching the worktree; orphaned `fx-*` sandboxes are pruned at startup.
 
+Each card also shows its **friction**: what Flowline measured (check rounds and failures, hosts the sandbox blocked, plan revisions, planner questions, send-backs, review rounds, errors, retries, minutes waiting at each of your gates) and what the planner, coder and reviewers reported at the end of their replies (`missing-doc`, `wrong-doc`, `unclear-item`, `setup`, `tooling`). **Friction** in the sidebar lists every item's reports by kind, so repeats stand out. Nothing is fixed on its own: mark an entry as the project's or Flowline's (`setup` and `tooling` start as Flowline's), turn it into a **New item** through the tracker, or, for Flowline's, **Send to Flowline…**, which shows the exact issue text without your paths, code or item text, and creates it on `smudgy-g/flowline` with your `gh` login when you click.
+
 ## Rules worth knowing
 
 - **Factory worktrees have no `.env`.** The factory refuses to run with one present. To look at a running app, use `flowline preview <item>`; to browse the code, `flowline inspect <item>`. Neither runs project code on your host.

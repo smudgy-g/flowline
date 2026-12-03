@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Ops } from "../src/fast-lane.ts";
-import { parseUnfinished, type UatReport } from "../src/rules.ts";
+import { addFriction, parseUnfinished, type Friction, type UatReport } from "../src/rules.ts";
 import { card } from "../src/board.ts";
 import { createFactory, resume, runIdFor, start, view } from "../src/runs.ts";
 
@@ -54,6 +54,7 @@ function fakeWorld() {
     adrs: [] as Array<{ name: string; text: string }>,
     committedAdrs: [] as string[][],
     comments: [] as string[],
+    friction: null as Friction | null,
   };
 
   const clean =
@@ -138,6 +139,9 @@ function fakeWorld() {
     },
     record: async (_worktree, title) => {
       world.history.push(title);
+    },
+    friction: async (_worktree, delta) => {
+      world.friction = addFriction(world.friction, delta);
     },
     checkSkills: async (_wt, skills) => {
       calls.push(`skills ${skills.length}`);
@@ -761,4 +765,44 @@ test("the base branch's ADRs reach the planner, coder and reviewer, a superseded
     assert.match(prompt, /- 0001: No queue: superseded by 0002\./, role);
     assert.doesNotMatch(prompt, /Use cron/, role);
   }
+});
+
+test("friction: the lane counts checks, blocked hosts, send-backs, reviews and gate waits; agents' reports are kept", async () => {
+  const { ops, world } = fakeWorld();
+  ops.runGates = async () =>
+    world.gateFailures-- > 0
+      ? { ok: false, gate: "typecheck", output: "TS2322", blocked: ["registry.npmjs.org"] }
+      : { ok: true };
+  world.plannerReply =
+    '```json\n{"summary":"Fail fast.","tests":"inquiry returns 200","questions":["Retry later? Default: no."]}\n```\nFriction:\n- unclear-item: the item never says how long a reply may take';
+  world.coderReplies = ["done\nUnfinished steps: none\n\nFriction:\n- missing-doc: no doc says which tests need the database\n- vibes: dropped\n- setup: go mod download is slow"];
+  world.reviewReplies = [
+    '```json\n{"findings":[]}\n```\nFriction: none',
+    '```json\n{"findings":[]}\n```\nFriction:\n- missing-doc: no doc says which tests need the database',
+  ];
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+  const id = runIdFor("31");
+
+  let v = await start(fx(), "31");
+  assert.equal(v.waiting?.kind, "plan-approval");
+  assert.equal(typeof v.waiting?.waitingSince, "number");
+  v = await resume(fx(), id, { approve: true });
+  assert.equal(v.waiting?.kind, "outcome-approval");
+  await resume(fx(), id, { reject: "Keep the old timeout" });
+
+  const m = world.friction!.measured;
+  assert.equal(m.checkRounds, 3);
+  assert.equal(m.checkFailures, 1);
+  assert.deepEqual(m.blockedHosts, ["registry.npmjs.org"]);
+  assert.equal(m.questions, 1);
+  assert.equal(m.sendBacks, 1);
+  assert.equal(m.reviewRounds, 2);
+  assert.equal(m.planRevisions, 0);
+  assert.deepEqual(Object.keys(m.waits).sort(), ["outcome-approval", "plan-approval"]);
+  assert.deepEqual(
+    world.friction!.reported.map((e) => `${e.role} ${e.kind}`),
+    ["planner unclear-item", "coder missing-doc", "coder setup"],
+    "unknown kinds dropped, a repeat kept once",
+  );
 });

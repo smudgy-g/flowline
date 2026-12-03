@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  addFriction,
+  flowlineIssue,
+  frictionItem,
+  frictionScope,
+  parseFriction,
+  readiness,
   adrSection,
   numberAdrs,
   parsePlan,
@@ -246,4 +252,66 @@ test("the planner's reply carries the ADRs it relied on and its drafts; a draft 
 
   assert.deepEqual(parsed?.reliedOn, ["0002"]);
   assert.deepEqual(parsed?.adrs, ["# NNNN: No queue"]);
+});
+
+test("friction: known kinds from the reply's last Friction block, at most three; none or no block is nothing", () => {
+  assert.deepEqual(
+    parseFriction(
+      "Done.\nFriction:\n- missing-doc: no doc says which tests need the database\n- typo: dropped\n- **wrong-doc**: bold kind\n- `setup`: slow install\n- tooling: a\n- unclear-item: fourth\n\nthe end",
+    ),
+    [
+      { kind: "missing-doc", text: "no doc says which tests need the database" },
+      { kind: "wrong-doc", text: "bold kind" },
+      { kind: "setup", text: "slow install" },
+    ],
+  );
+  assert.deepEqual(parseFriction("Friction: none"), []);
+  assert.deepEqual(parseFriction("Friction:\n- none: nothing"), []);
+  assert.deepEqual(parseFriction("no block at all"), []);
+});
+
+test("friction: setup and tooling are Flowline's until the human says otherwise; a repeat is kept once", () => {
+  const e = (kind: "setup" | "tooling" | "missing-doc" | "wrong-doc" | "unclear-item") => ({ role: "coder" as const, kind, text: "x" });
+  assert.deepEqual(
+    (["setup", "tooling", "missing-doc", "wrong-doc", "unclear-item"] as const).map((k) => frictionScope(e(k))),
+    ["factory", "factory", "project", "project", "project"],
+  );
+  assert.equal(frictionScope({ ...e("setup"), scope: "project" }), "project");
+
+  const f = addFriction(addFriction(null, { checkRounds: 1, blockedHosts: ["a"], waits: { "plan-approval": 60000 }, reported: [e("setup")] }), {
+    checkRounds: 1,
+    blockedHosts: ["a", "b"],
+    waits: { "plan-approval": 60000 },
+    reported: [e("setup")],
+  });
+
+  assert.equal(f.measured.checkRounds, 2);
+  assert.deepEqual(f.measured.blockedHosts, ["a", "b"]);
+  assert.deepEqual(f.measured.waits, { "plan-approval": 120000 });
+  assert.equal(f.reported.length, 1);
+});
+
+test("friction: the issue for Flowline carries kind, role and numbers, never paths, code, quotes or hosts", () => {
+  const measured = addFriction(null, { checkRounds: 3, checkFailures: 2, blockedHosts: ["internal.corp.example"], retries: 1 }).measured;
+
+  const { title, body } = flowlineIssue(
+    { role: "coder", kind: "setup", text: 'sbx exec failed in src/db/seed.ts running `pnpm db:seed` for "Acme orders"; see context.md' },
+    measured,
+  );
+
+  assert.equal(title, "Friction: setup reported by the coder");
+  assert.match(body, /\*\*Kind:\*\* setup/);
+  assert.match(body, /3 check rounds, 2 failed/);
+  assert.match(body, /1 host blocked by the sandbox/);
+  assert.match(body, /1 retry/);
+  assert.match(body, /sbx exec failed in \[path\] running \[code\] for \[quoted\]; see \[path\]/);
+
+  for (const leak of ["src/db", "seed.ts", "pnpm", "Acme", "context.md", "internal.corp"]) assert.doesNotMatch(body, new RegExp(leak));
+});
+
+test("friction: a work item from an entry is the New item template with Why filled in", () => {
+  const { title, body } = frictionItem({ role: "planner", kind: "missing-doc", text: "no doc says which tests need the database" }, "12-orders");
+  assert.equal(title, "Fix missing-doc: no doc says which tests need the database");
+  assert.match(body, /### Why\n\nno doc says which tests need the database\n\nReported by the planner on 12-orders as missing-doc friction\./);
+  assert.ok(readiness({ title, body }).length, "the readiness check still asks for the rest");
 });

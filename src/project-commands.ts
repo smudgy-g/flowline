@@ -53,6 +53,7 @@ export async function projectCommands(
           ok: false as const,
           gate: command.join(" "),
           output: result.output.slice(-6000) + hint,
+          blocked: hosts,
         };
       }
     }

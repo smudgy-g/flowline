@@ -94,3 +94,19 @@ export async function openLocalPr(
 
   return url;
 }
+
+/** Flowline's own repository, where factory friction goes as an issue. */
+export const FLOWLINE_REPO = "smudgy-g/flowline";
+
+/** Creates an issue on Flowline's repository with the host's `gh` login: only from the board, on a click. */
+export const openFlowlineIssue = (title: string, body: string, runGh = gh) =>
+  runGh([
+    "issue",
+    "create",
+    "--repo",
+    FLOWLINE_REPO,
+    "--title",
+    title,
+    "--body",
+    body,
+  ]);
