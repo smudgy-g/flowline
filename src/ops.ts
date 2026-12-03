@@ -1034,7 +1034,10 @@ export const realOps: Ops = {
     for (const file of files)
       await writeFile(`${worktree}/${file.path}`, file.text);
 
-    // Approved catalog entries are appended to the branch's catalog, its comments and layout kept.
+    // Approved catalog entries are appended to the branch's catalog, its comments and layout kept; a name the
+    // catalog already lists is skipped.
+    let added = 0;
+
     if (primitives.length) {
       const catalog: Document = parseDocument(
         await readFile(`${worktree}/${PRIMITIVES_PATH}`, "utf8").catch(
@@ -1045,16 +1048,36 @@ export const realOps: Ops = {
 
       catalog.contents ??= catalog.createNode([]);
 
-      for (const entry of primitives) catalog.add(catalog.createNode(entry));
+      const listed = new Set(
+        ((catalog.toJS() ?? []) as { name?: string }[]).map((e) =>
+          String(e?.name ?? "")
+            .trim()
+            .toLowerCase(),
+        ),
+      );
 
-      await writeFile(`${worktree}/${PRIMITIVES_PATH}`, catalog.toString());
+      for (const entry of primitives) {
+        const name = entry.name.trim().toLowerCase();
+
+        if (listed.has(name)) continue;
+
+        listed.add(name);
+        catalog.add(catalog.createNode(entry));
+        added++;
+      }
+
+      if (added)
+        await writeFile(`${worktree}/${PRIMITIVES_PATH}`, catalog.toString());
     }
+
+    if (!files.length && !added)
+      return run(worktree, "git", ["rev-parse", "HEAD"]);
 
     await run(worktree, "git", [
       "add",
       "--",
       ...files.map((f) => f.path),
-      ...(primitives.length ? [PRIMITIVES_PATH] : []),
+      ...(added ? [PRIMITIVES_PATH] : []),
     ]);
     await run(worktree, "git", [
       "commit",

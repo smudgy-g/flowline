@@ -97,4 +97,9 @@ test("ADRs are read from the base branch and committed alone, numbered on from t
   const text = await readFile(join(worktree, ".factory/docs/adrs/0005-retry-slack-by-hand.md"), "utf8");
   assert.match(text, /^# 0005: Retry Slack by hand\n/);
   assert.match(text, /\*\*Date:\*\* \d{4}-\d{2}-\d{2}\n/);
+
+  // A name the catalog already lists is not added again; with nothing new, there is no commit.
+  const same = await realOps.commitAdrs(worktree, [], [{ name: "Slack client", path: "src/slack.ts", use: "again" }]);
+  assert.equal(same, head, "no commit for a duplicate entry");
+  assert.equal((await readFile(join(worktree, ".factory/docs/primitives.yaml"), "utf8")).match(/name: slack client/gi)?.length, 1);
 });
