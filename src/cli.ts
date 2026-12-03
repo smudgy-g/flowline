@@ -2,7 +2,8 @@
 // flowline: run the factory on the repository you are standing in. Each command runs a work item's lane
 // until it next waits for someone.
 //
-//   flowline setup                        prepare this repository: .factory/config.json and an adapter stub
+//   flowline setup [--yes]                prepare this repository: .factory/, machine checks, then offers each
+//                                         setup step below not yet done (--yes runs them and writes, no questions)
 //   flowline setup sandbox                an agent proposes the sandbox setup; tried in a sandbox, written if you agree
 //   flowline setup acceptance             the same for offline acceptance: a staging script and a starter adapter
 //   flowline setup docs                   an agent proposes .factory/docs/primitives.yaml and context.md; written if you agree
@@ -96,7 +97,7 @@ async function usage() {
     source
       .split("\n")
       .filter((l) => l.startsWith("//"))
-      .slice(0, 28)
+      .slice(0, 29)
       .join("\n")
       .replaceAll("// ", "")
       .replace(/^\/\//gm, ""),
@@ -116,6 +117,7 @@ async function main() {
       base: { type: "string" },
       diff: { type: "boolean" },
       port: { type: "string" },
+      yes: { type: "boolean" },
     },
   });
 
@@ -123,6 +125,8 @@ async function main() {
 
   // `setup` is the one command that runs before a project is configured, so nothing that reads the config may be
   // imported until after it: every import below is deferred for that reason.
+  if (command === "setup" && values.yes) (await import("./ui.ts")).assumeYes();
+
   if (command === "setup" && issueArg === "sandbox")
     return (await import("./sandbox-setup.ts")).setupSandbox();
 
