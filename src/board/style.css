@@ -28,7 +28,8 @@ body {
   background: var(--bg);
   color: var(--text);
   font:
-    14px/1.45 system-ui,
+    14px/1.45 "Space Grotesk",
+    system-ui,
     sans-serif;
   display: flex;
   flex-direction: column;
@@ -43,6 +44,11 @@ header {
   padding: 14px 20px;
   border-bottom: 1px solid var(--line);
   flex-wrap: wrap;
+}
+header .logo {
+  width: 24px;
+  height: 24px;
+  margin-right: -4px;
 }
 header h1 {
   margin: 0;
@@ -377,7 +383,9 @@ ul.files li {
   flex-wrap: wrap;
 }
 .tag {
-  font: 11px system-ui;
+  font:
+    11px "Space Grotesk",
+    system-ui;
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--amber-bg);

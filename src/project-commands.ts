@@ -1,36 +1,70 @@
-import { basename, matchesGlob } from 'node:path';
-import { config } from './config.ts';
-import { sandbox } from './sandbox.ts';
+import { basename, matchesGlob } from "node:path";
+import { config } from "./config.ts";
+import { sandbox } from "./sandbox.ts";
 
 // Quiesce the writable mount before the host reads it, including on a failed install/check.
-export async function projectCommands(worktree: string, commands: string[][], changed: string[] = [], log?: (text: string)=>Promise<unknown>) {
+export async function projectCommands(
+  worktree: string,
+  commands: string[][],
+  changed: string[] = [],
+  log?: (text: string) => Promise<unknown>,
+) {
   const item = basename(worktree);
-  const codeFiles = changed.filter(f=>config.commands.changedCode.some(g=>matchesGlob(f,g)));
+
+  const codeFiles = changed.filter((f) =>
+    config.commands.changedCode.some((g) => matchesGlob(f, g)),
+  );
+
   let started = false;
 
   try {
     for (const command of commands) {
-      if (command.includes('{changedCode}') && !codeFiles.length) continue;
+      if (command.includes("{changedCode}") && !codeFiles.length) continue;
 
-      const argv = command.flatMap(a=>a === '{changedCode}' ? codeFiles : [a]);
-      await log?.(`\n=== ${new Date().toISOString()} · ${JSON.stringify(argv)}\n`);
+      const argv = command.flatMap((a) =>
+        a === "{changedCode}" ? codeFiles : [a],
+      );
+
+      await log?.(
+        `\n=== ${new Date().toISOString()} · ${JSON.stringify(argv)}\n`,
+      );
       started = true;
-      const result = await sandbox.exec(item, argv, {env:config.commands.env,timeoutMinutes:40});
+
+      const result = await sandbox.exec(item, argv, {
+        env: config.commands.env,
+        timeoutMinutes: 40,
+      });
+
       await log?.(result.output);
 
-      if (result.code === 124 || result.code === 137) throw Error(`${argv[0]} timed out or was killed`);
+      if (result.code === 124 || result.code === 137)
+        throw Error(`${argv[0]} timed out or was killed`);
 
       if (result.code !== 0) {
         const hosts = await sandbox.blocked(item);
-        const hint = hosts.length ? `\n\nThe sandbox blocked: ${hosts.join(', ')}. If this command needs them, add those hostnames to sandbox.allowlist in .factory/config.json.` : '';
+
+        const hint = hosts.length
+          ? `\n\nThe sandbox blocked: ${hosts.join(", ")}. If this command needs them, add those hostnames to sandbox.allowlist in .factory/config.json.`
+          : "";
+
         await log?.(hint);
 
-        return {ok:false as const,gate:command.join(' '),output:result.output.slice(-6000) + hint};
+        return {
+          ok: false as const,
+          gate: command.join(" "),
+          output: result.output.slice(-6000) + hint,
+        };
       }
     }
 
-    return {ok:true as const};
+    return { ok: true as const };
   } finally {
-    if (started && (await sandbox.list()).some(s=>s.name === `fx-${item}` && s.status !== 'stopped')) await sandbox.stop(item);
+    if (
+      started &&
+      (await sandbox.list()).some(
+        (s) => s.name === `fx-${item}` && s.status !== "stopped",
+      )
+    )
+      await sandbox.stop(item);
   }
 }

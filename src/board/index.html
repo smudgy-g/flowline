@@ -3,17 +3,27 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="/board/icon/flowline-mark-simple-black.svg" />
     <link
       rel="icon"
-      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧟‍♂️</text></svg>"
+      href="/board/icon/flowline-mark-simple-white.svg"
+      media="(prefers-color-scheme: dark)"
     />
-    <title>{{repo}} · Factory board</title>
+    <title>{{repo}} · Flowline</title>
     <!-- The board (board.ts serves it and its data). Studio, for looking inside a run, is at /. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap"
+    />
     <link rel="stylesheet" href="/board/style.css" />
   </head>
   <body>
     <header>
-      <h1>Factory board</h1>
+      <img class="logo" src="/board/icon/flowline-mark-white.svg" alt="" />
+
+      <h1>Flowline</h1>
       <span>{{repo}} → <code>{{base}}</code></span>
       <span id="factories" class="muted"></span>
       <span id="counts"></span>

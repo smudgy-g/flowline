@@ -15,8 +15,18 @@ const warn = (text: string) => console.log(`  ! ${text}`);
 const template = (base: string) => ({
   base,
   tracker: { command: ["local"] },
-  paths: { tests: ["test/**", "tests/**", "**/*.test.*", "**/*.spec.*"], protected: [".factory/**"], sensitive: [] },
-  sandbox: { kit: "shell", cpus: 2, memory: "2g", allowlist: [], maxConcurrent: 1 },
+  paths: {
+    tests: ["test/**", "tests/**", "**/*.test.*", "**/*.spec.*"],
+    protected: [".factory/**"],
+    sensitive: [],
+  },
+  sandbox: {
+    kit: "shell",
+    cpus: 2,
+    memory: "2g",
+    allowlist: [],
+    maxConcurrent: 1,
+  },
   commands: {
     changedCode: ["**/*"],
     setup: [] as string[][],
@@ -45,9 +55,15 @@ export async function setup(baseArg?: string) {
 
   const ignore = join(dir, ".gitignore");
 
-  if (existsSync(ignore)) warn(".factory/.gitignore exists; leaving it alone (ignore assets/ and claims/ if needed)");
+  if (existsSync(ignore))
+    warn(
+      ".factory/.gitignore exists; leaving it alone (ignore assets/ and claims/ if needed)",
+    );
   else {
-    await writeFile(ignore, "# Downloaded acceptance toolchains and caches (rebuild locally).\nassets/\n# Local work-item locks (never share across clones).\nclaims/\n");
+    await writeFile(
+      ignore,
+      "# Downloaded acceptance toolchains and caches (rebuild locally).\nassets/\n# Local work-item locks (never share across clones).\nclaims/\n",
+    );
     ok(".factory/.gitignore (local assets and claims only)");
   }
 
@@ -55,7 +71,8 @@ export async function setup(baseArg?: string) {
   await mkdir(join(dir, "acceptance"), { recursive: true });
   const adapter = join(dir, "acceptance/run.sh");
 
-  if (existsSync(adapter)) warn(".factory/acceptance/run.sh exists; leaving it alone");
+  if (existsSync(adapter))
+    warn(".factory/acceptance/run.sh exists; leaving it alone");
   else {
     await copyFile(join(installRoot, "templates/acceptance/run.sh"), adapter);
     ok(".factory/acceptance/run.sh (a stub that refuses to pass)");
@@ -76,41 +93,93 @@ Installed guide: ${join(installRoot, "docs/config.md")}`);
 
 function gitRoot() {
   try {
-    return execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
+    return execFileSync("git", ["rev-parse", "--show-toplevel"], {
+      encoding: "utf8",
+    }).trim();
   } catch {
-    throw new Error("Not inside a git repository: the factory works on a checkout with an origin remote.");
+    throw new Error(
+      "Not inside a git repository: the factory works on a checkout with an origin remote.",
+    );
   }
 }
 
 const quiet = (cmd: string, args: string[], cwd: string) =>
-  execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  execFileSync(cmd, args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  }).trim();
 
 function currentBranch(root: string) {
-  try { return quiet("git", ["branch", "--show-current"], root) || undefined; } catch { return undefined; }
+  try {
+    return quiet("git", ["branch", "--show-current"], root) || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** What a run will need, reported now rather than as a failure halfway through a lane. */
 function checks(root: string): Array<[string, () => boolean]> {
   const has = (cmd: string, args: string[], cwd = root) => {
-    try { quiet(cmd, args, cwd); return true; } catch { return false; }
+    try {
+      quiet(cmd, args, cwd);
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const globalPi = () => {
-    try { return existsSync(join(quiet("npm", ["root", "-g"], root), "@earendil-works/pi-coding-agent/dist/index.js")); }
-    catch { return false; }
+    try {
+      return existsSync(
+        join(
+          quiet("npm", ["root", "-g"], root),
+          "@earendil-works/pi-coding-agent/dist/index.js",
+        ),
+      );
+    } catch {
+      return false;
+    }
   };
 
   return [
-    ["git origin remote (the factory pushes task branches to it)", () => has("git", ["remote", "get-url", "origin"])],
-    ["sbx is installed (every project command runs in a sandbox)", () => has("sbx", ["--version"])],
-    ["sbx has a deny-all network policy", () => {
-      try {
-        const rules = JSON.parse(quiet("sbx", ["--no-input", "policy", "ls", "--json"], root)).rules ?? [];
-        return rules.some((r: { id: string; decision: string }) => r.id === "default-deny-all" && r.decision === "deny");
-      } catch { return false; }
-    }],
-    ["pi is installed (the agents run on it)", () =>
-      (!process.env.PI_MANAGED_INSTALL_ROOT && globalPi()) ||
-      existsSync(join(process.env.PI_MANAGED_INSTALL_ROOT || join(process.env.HOME ?? "", ".pi/agent/install"), "current-version"))],
+    [
+      "git origin remote (the factory pushes task branches to it)",
+      () => has("git", ["remote", "get-url", "origin"]),
+    ],
+    [
+      "sbx is installed (every project command runs in a sandbox)",
+      () => has("sbx", ["--version"]),
+    ],
+    [
+      "sbx has a deny-all network policy",
+      () => {
+        try {
+          const rules =
+            JSON.parse(
+              quiet("sbx", ["--no-input", "policy", "ls", "--json"], root),
+            ).rules ?? [];
+
+          return rules.some(
+            (r: { id: string; decision: string }) =>
+              r.id === "default-deny-all" && r.decision === "deny",
+          );
+        } catch {
+          return false;
+        }
+      },
+    ],
+    [
+      "pi is installed (the agents run on it)",
+      () =>
+        (!process.env.PI_MANAGED_INSTALL_ROOT && globalPi()) ||
+        existsSync(
+          join(
+            process.env.PI_MANAGED_INSTALL_ROOT ||
+              join(process.env.HOME ?? "", ".pi/agent/install"),
+            "current-version",
+          ),
+        ),
+    ],
   ];
 }

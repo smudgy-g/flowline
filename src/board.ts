@@ -445,6 +445,22 @@ export function boardRoutes(factory: () => Factory) {
         }),
     }),
 
+    // Logo files in src/board/, served unchanged so a new export is a drop-in replacement.
+    registerApiRoute("/board/icon/:name", {
+      method: "GET",
+      requiresAuth: false,
+      handler: async (c) => {
+        const name = c.req.param("name");
+
+        if (!/^[\w-]+\.svg$/.test(name)) return c.text("not found", 404);
+
+        const svg = await readFile(new URL(`./board/${name}`, import.meta.url), "utf8").catch(() => null);
+        return svg === null
+          ? c.text("not found", 404)
+          : c.text(svg, 200, { "Content-Type": "image/svg+xml" });
+      },
+    }),
+
     registerApiRoute("/board/app.js", {
       method: "GET",
       requiresAuth: false,
