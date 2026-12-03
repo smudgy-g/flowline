@@ -92,11 +92,18 @@ export function planPrompt(
   issue: Issue,
   revise?: { draft?: Plan; notes: string; findings?: string },
   scope?: string,
+  knowledge: { adrs: string; answers: string[]; template: string } = {
+    adrs: "",
+    answers: [],
+    template: "",
+  },
 ): string {
   return [
     `Write the implementation plan for work item ${issue.number}: ${issue.title}`,
     "Read-only. First read AGENTS.md, CONTEXT.md and docs/ where relevant, any stack design in .agents/artefacts/stack/, and the code the issue touches; trace the real flow. Then plan the narrowest change that meets the issue.",
     `## Issue\n${issue.body}`,
+    knowledge.adrs &&
+      `${knowledge.adrs}\n\nName the ADRs this plan relies on in reliedOn, by number.`,
     scope &&
       `## This PR is only part of the issue\nThe issue was split into several PRs. Plan only this part; the other parts are separate PRs, so leave them out (name them under \`Not changed:\`).\n${scope}`,
     revise?.draft &&
@@ -113,20 +120,37 @@ export function planPrompt(
       "Respect the issue's Out of scope. Never grow scope; put extras in `Not changed:`.",
       "- The coder can only edit files in this worktree. It can't run commands, read git history, or see UAT runs or their logs, and UAT journeys are human-owned and outside the worktree. Never plan a step that asks it to investigate a run, compare branches, or change a journey. After a UAT failure, read the failed journey (it is in the failure) against the code. If the journey no longer matches what the issue asks for (say it skips a field the issue makes required), plan no code for it; put it in questions with the exact journey change the human must make.",
     ].join("\n"),
-    'End your reply with exactly one ```json block: {"summary":"...","tests":"...","questions":["..."]}',
+    knowledge.answers.length &&
+      [
+        "## Record the human's decisions as ADRs",
+        "These answers are the human's. For each one that settles a lasting question about the project (not a one-off correction to this plan), draft one ADR in adrs, following the template below exactly. Status: accepted. Keep `NNNN` and `YYYY-MM-DD` as written: Flowline fills them in when it commits the ADR. Write the Context after the Decision, from the answer and the code; a Decision is often a no that names what already covers the need. Record only what the human decided, never a choice of your own. Most answers need no ADR; then adrs is [].",
+        knowledge.answers.map((a) => `- ${a}`).join("\n"),
+        `Template:\n${knowledge.template}`,
+      ].join("\n\n"),
+    'End your reply with exactly one ```json block: {"summary":"...","tests":"...","questions":["..."],"reliedOn":["0001"],"adrs":["# NNNN: ..."]} (reliedOn and adrs empty when there are none).',
   ]
     .filter(Boolean)
     .join("\n\n");
 }
 
 /** The plan from the planner's last ```json block, or null when it has none or it is unusable. */
-export function parsePlan(
-  text: string,
-): { plan: Plan; questions: string[] } | null {
+export function parsePlan(text: string): {
+  plan: Plan;
+  questions: string[];
+  reliedOn: string[];
+  adrs: string[];
+} | null {
   const block = [...text.matchAll(/```json\s*([\s\S]*?)```/g)].at(-1)?.[1];
 
+  const strings = (list: unknown) =>
+    Array.isArray(list)
+      ? list.filter((q): q is string => typeof q === "string" && !!q.trim())
+      : [];
+
   try {
-    const { summary, tests, questions } = JSON.parse(block ?? "");
+    const { summary, tests, questions, reliedOn, adrs } = JSON.parse(
+      block ?? "",
+    );
 
     if (typeof summary !== "string" || !summary.trim()) return null;
 
@@ -134,9 +158,12 @@ export function parsePlan(
 
     return {
       plan: { summary: summary.trim(), tests: tests.trim() },
-      questions: Array.isArray(questions)
-        ? questions.filter((q) => typeof q === "string" && q.trim())
-        : [],
+      questions: strings(questions),
+      reliedOn: strings(reliedOn),
+      // An ADR draft keeps the template's `# NNNN: Title` heading, so Flowline can number it.
+      adrs: strings(adrs)
+        .map((a) => a.trim())
+        .filter((a) => /^# NNNN: \S/.test(a)),
     };
   } catch {
     return null;
@@ -183,11 +210,13 @@ export function coderPrompt(
   feedback: string,
   decisions: string[] = [],
   step?: { index: number; total: number; text: string },
+  adrs = "",
 ): string {
   return [
     `Implement the approved plan for work item ${issue.number}: ${issue.title}`,
     `## Plan\n${plan.summary}\n\n## Tests to add or change\n${plan.tests}`,
     decisionsText(decisions),
+    adrs,
     feedback && `## Fix this first\n${feedback}`,
     `## Issue\n${issue.body}`,
     step
@@ -196,6 +225,56 @@ export function coderPrompt(
   ]
     .filter(Boolean)
     .join("\n\n");
+}
+
+/** Where a project keeps its decisions (docs/spec-agent-knowledge.md): `NNNN-short-title.md`, one per ADR. */
+export const ADR_DIR = ".factory/docs/adrs";
+
+export type AdrFile = { name: string; text: string };
+
+/**
+ * The base branch's ADRs as a prompt section: an accepted one in full, a superseded one only as a line pointing at its
+ * successor. "" when there are none.
+ */
+export function adrSection(adrs: AdrFile[]): string {
+  if (!adrs.length) return "";
+
+  const entries = adrs.map(({ name, text }) => {
+    const status = /^\W*Status:\W*(.+)$/im.exec(text)?.[1].trim() ?? "";
+    const title = /^#\s+(.+)$/m.exec(text)?.[1].trim() ?? name;
+
+    return /^superseded/i.test(status)
+      ? `- ${title}: ${status}.`
+      : text.trim();
+  });
+
+  return `## The project's decisions (ADRs in ${ADR_DIR} on the base branch)\nFollow the accepted ones; a superseded one is listed only to point at its successor.\n\n${entries.join("\n\n")}`;
+}
+
+/**
+ * Approved ADR drafts as files numbered on from `taken` (the ADR file names already on the base branch), with the
+ * template's NNNN and date filled in.
+ */
+export function numberAdrs(
+  drafts: string[],
+  taken: string[],
+  date: string,
+): { path: string; text: string }[] {
+  let next =
+    Math.max(0, ...taken.map((n) => Number(/^(\d+)-/.exec(n)?.[1] ?? 0))) + 1;
+
+  return drafts.map((draft) => {
+    const number = String(next++).padStart(4, "0");
+    const text = `${draft.replace("NNNN", number).replace("YYYY-MM-DD", date).trim()}\n`;
+
+    const slug = (/^#\s*\d+:\s*(.+)$/m.exec(text)?.[1] ?? "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .slice(0, 50)
+      .replace(/^-+|-+$/g, "");
+
+    return { path: `${ADR_DIR}/${number}-${slug || "decision"}.md`, text };
+  });
 }
 
 /** The human's decisions since the plan was approved, as a prompt section; empty when there are none. */
@@ -210,6 +289,7 @@ export function reviewPrompt(
   plan: Plan,
   decisions: string[] = [],
   skill?: string,
+  adrs = "",
 ): string {
   return [
     skill
@@ -221,6 +301,7 @@ export function reviewPrompt(
     `The tests it lists:\n${plan.tests}`,
     decisionsText(decisions) &&
       `${decisionsText(decisions)}\nWhere a decision changes the plan, judge the change against the decision; following it is never a finding.`,
+    adrs,
     !skill &&
       "Also check completeness: each plan step or listed test that the change does not implement is a high finding naming the step.",
     !skill &&
@@ -537,12 +618,14 @@ export function planReviewPrompt(
   questions: string[],
   skill: string,
   scope?: string,
+  adrs = "",
 ): string {
   return [
     `Review the drafted plan for work item ${issue.number}: ${issue.title} with /skill:${skill}, before any code is written.`,
     "Read-only. Read the code the plan touches before judging it.",
     `## Issue\n${issue.body}`,
     scope && `## This PR covers only this part of the issue\n${scope}`,
+    adrs,
     `## The plan\n${plan.summary}\n\nTests:\n${plan.tests}`,
     questions.length &&
       `## Its open questions (each with the default it chose)\n${questions.map((q) => `- ${q}`).join("\n")}`,

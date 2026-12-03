@@ -50,6 +50,9 @@ function fakeWorld() {
     /** Called after each coder call (a test pauses from here). */
     afterCoder: () => {},
     baselines: [] as string[],
+    /** The base branch's ADRs, and the drafts Flowline committed. */
+    adrs: [] as Array<{ name: string; text: string }>,
+    committedAdrs: [] as string[][],
   };
 
   const clean =
@@ -140,6 +143,13 @@ function fakeWorld() {
     createIssue: async (title) => {
       world.issues.push(title);
       return String(2000 + world.issues.length);
+    },
+    knowledge: async () => ({ adrs: world.adrs, adrTemplate: "# NNNN: Short title" }),
+    commitAdrs: async (_wt, drafts) => {
+      calls.push("adrs");
+      world.committedAdrs.push(drafts);
+      world.pushed = `adr${calls.length}`;
+      return world.pushed;
     },
     recordSplit: async (base, member, parts) => {
       world.splits.push(`${base} #${member}: ${parts.join(" | ")}`);
@@ -675,4 +685,71 @@ test("split at plan approval: this run keeps the first part; the rest become iss
   await resume(fx(), runIdFor("1503"), { split: ["Read offers", "Review offers"] });
   assert.deepEqual(world.splits, ["stack/1400-offers #1503: Review offers"]);
   assert.equal(world.issues.length, 2);
+});
+
+test("an ADR is drafted only from the human's answer, approved with the plan, and committed alone after acceptance", async () => {
+  const { ops, calls, world } = fakeWorld();
+  world.gateFailures = 0;
+  world.uatResults = ["passed"];
+  const draft = "# NNNN: Retry Slack by hand\n\n## Decision\n\nNo automatic retry.";
+  world.plannerReply =
+    "```json\n" + JSON.stringify({ summary: "1. Fail fast.\n2. Log it.", tests: "t", reliedOn: ["0002"], adrs: [draft] }) + "\n```";
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+  const id = runIdFor("14");
+
+  // No answer from the human yet: whatever the planner drafts is not a decision.
+  let v = await start(fx(), "14");
+  assert.deepEqual(v.waiting?.adrs, []);
+  assert.deepEqual(v.waiting?.reliedOn, ["0002"]);
+  assert.doesNotMatch(world.prompts.at(-1)!, /Record the human's decisions/);
+
+  v = await resume(fx(), id, { reject: "Never retry Slack automatically" });
+  assert.match(world.prompts.at(-1)!, /Record the human's decisions as ADRs[\s\S]*- Never retry Slack automatically[\s\S]*Template:\n# NNNN: Short title/);
+  assert.deepEqual(v.waiting?.adrs, [draft], "shown with the plan");
+
+  v = await resume(fx(), id, { approve: true });
+  assert.equal(v.waiting?.kind, "outcome-approval");
+  v = await resume(fx(), id, { approve: true });
+  assert.equal(v.status, "success");
+  assert.deepEqual(world.committedAdrs, [[draft]]);
+  assert.deepEqual(calls.slice(-4, -1), ["uat passed", "adrs", "pr"], "after the tested change, before the PR");
+});
+
+test("a plain approval records no ADR", async () => {
+  const { ops, calls, world } = fakeWorld();
+  world.gateFailures = 0;
+  world.uatResults = ["passed"];
+  world.plannerReply = "```json\n" + JSON.stringify({ summary: "s", tests: "t", adrs: ["# NNNN: Invented"] }) + "\n```";
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+  const id = runIdFor("15");
+
+  await start(fx(), "15");
+  await resume(fx(), id, { approve: true });
+  const v = await resume(fx(), id, { approve: true });
+  assert.equal(v.status, "success");
+  assert.ok(!calls.includes("adrs"));
+});
+
+test("the base branch's ADRs reach the planner, coder and reviewer, a superseded one as a pointer", async () => {
+  const { ops, world } = fakeWorld();
+  world.gateFailures = 0;
+  world.adrs = [
+    { name: "0001-no-queue.md", text: "# 0001: No queue\n\n- **Status:** superseded by 0002\n\nUse cron." },
+    { name: "0002-a-queue.md", text: "# 0002: A queue\n\n- **Status:** accepted\n\nUse the job queue." },
+  ];
+  world.plannerReply = "```json\n" + JSON.stringify({ summary: "s", tests: "t" }) + "\n```";
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+
+  await start(fx(), "16");
+  await resume(fx(), runIdFor("16"), { approve: true });
+
+  for (const role of ["planner", "coder", "review"]) {
+    const prompt = world.prompts.find((p) => p.startsWith(`${role}: `))!;
+    assert.match(prompt, /Use the job queue\./, role);
+    assert.match(prompt, /- 0001: No queue: superseded by 0002\./, role);
+    assert.doesNotMatch(prompt, /Use cron/, role);
+  }
 });

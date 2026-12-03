@@ -7,7 +7,7 @@ Three directories matter:
 |  |  |
 | --- | --- |
 | the installed package | the factory's code, skills and tracker adapters |
-| `.factory/` in your repo | config, the acceptance adapter, and work items with the local tracker |
+| `.factory/` in your repo | config, the acceptance adapter, work items with the local tracker, and decisions (`docs/adrs/`) |
 | `~/.local/state/flowline/<project>/` | the run database, logs and records for this checkout; existing installations continue using `~/.local/state/frankenstein/` |
 
 ## 1. Prepare a machine for sandboxes (once per host)
@@ -84,6 +84,8 @@ flowline setup
 It writes `.factory/config.json`, `.factory/items/`, an acceptance stub and `.factory/.gitignore`, then reports what your machine is still missing. It never touches anything outside `.factory/`, and never overwrites what is already there. The nested ignore file excludes only `assets/` (downloaded acceptance inputs that are rebuilt locally) and `claims/` (temporary work-item locks that must not be shared across clones). An existing `.factory/.gitignore` is left alone: add those two patterns yourself if they are absent. If your assets live elsewhere, ignore that path in your project's own `.gitignore`.
 
 **Do not ignore `.factory/` itself.** Version the config, acceptance adapter, setup scripts, work items and the nested ignore file. For the local tracker, `.factory/items/*.closed` records completed items; delivery notes under `.factory/delivered/` can be kept for an audit trail, but review them before committing since they may contain machine-local paths.
+
+**Decisions are ADRs in `.factory/docs/adrs/`** (`0001-short-title.md`, from the package's `templates/adr.md` or your own `.factory/templates/adr.md`). Planner, coder and reviewers read the accepted ones from the base branch; a superseded one shows only as a pointer to its successor. Flowline adds them itself: when you answer the planner (send a plan back, or a decision on Retry or a sent-back change that reaches a replan), it drafts an ADR shown with the plan, approving the plan approves it, and on delivery Flowline commits it to the branch in a commit of its own. A plain approval records nothing. No folder: nothing changes.
 
 Your repository needs an `origin` remote: the factory pushes each task branch to it, and acceptance tests the **pushed** commit. `origin` may be a bare repository on the same machine — nothing here needs a forge.
 
