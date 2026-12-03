@@ -11,7 +11,7 @@ import { card } from '../src/board.ts'
 import { memberIssue } from '../src/rules.ts'
 import { createFactory, laneState, resume, runIdFor, stackState, startStack, view } from '../src/runs.ts'
 
-const parentBody = '### Why\n\nSuppliers retype offers.\n\n### Outcome\n\nImport offers\n\n### Acceptance\n\n- An uploaded PDF lists its offers.\n\n### PRs in order\n\n1. Database (by hand)\n2. Read offers\n3. Review them\n\n### Lane\n\nfast lane'
+const parentBody = '### Why\n\nSuppliers retype offers.\n\n### Outcome\n\nImport offers\n\n### Acceptance\n\n- An uploaded PDF lists its offers.\n\n### PRs in order\n\n#### Database (by hand)\n\n#### Read offers\n\n##### Acceptance\n\n- A PDF lists its offers.\n\n#### Review them\n\n##### Acceptance\n\n- Each offer can be accepted.\n\n### Lane\n\nfast lane'
 
 function fakes() {
   const calls: string[] = []
@@ -41,7 +41,7 @@ function fakes() {
   }
 
   // Fast-lane members only need to reach their first wait (the plan).
-  const ops = { readIssue: async (number: number) => ({ number, title: 'member', body: memberIssue({ parent: { number: '1423', title: 'Import offers', body: parentBody, url: 'u', author: 'adam', comments: [] }, branch: 'stack/x', design: 'd', index: 0, total: 1, member: { title: 'member', byHand: false } }).body, url: 'u', author: 'adam', comments: [] }), claim: async () => {}, branchExists: async () => false, uatBaseline: async () => 'f'.repeat(40), provision: async (branch: string) => `/wt/${branch}`, runPi: async () => 'no plan', knowledge: async () => ({ adrs: [], adrTemplate: '' }), record: async () => {} } as unknown as Ops
+  const ops = { readIssue: async (number: number) => ({ number, title: 'member', body: memberIssue({ parent: { number: '1423', title: 'Import offers', body: parentBody, url: 'u', author: 'adam', comments: [] }, branch: 'stack/x', design: 'd', index: 0, total: 1, member: { title: 'member', byHand: false, acceptance: ['It works.'] } }).body, url: 'u', author: 'adam', comments: [] }), claim: async () => {}, branchExists: async () => false, uatBaseline: async () => 'f'.repeat(40), provision: async (branch: string) => `/wt/${branch}`, runPi: async () => 'no plan', knowledge: async () => ({ adrs: [], adrTemplate: '' }), record: async () => {} } as unknown as Ops
   return { calls, history, designs, open, stackOps, ops, splits, setReviewer: (f: (prompt: string) => string) => { reviewReply = f } }
 }
 
@@ -149,7 +149,8 @@ test('standard stack: design reviewed, proposed PR list approved, a member split
   v = await resume(fx(), id, { reject: 'drop the database PR' })
   v = await resume(fx(), id, { design: 'Tables X and Y, existing' })
   v = await resume(fx(), id, { approve: true, useProposed: true })
-  assert.ok(calls.includes('#1423 PRs in order: 1. Read offers / 2. Review them'))
+  // The parent's list keeps each kept member's own criteria.
+  assert.ok(calls.includes("#1423 PRs in order: #### Read offers /  / ##### Acceptance /  / - A PDF lists its offers. /  / #### Review them /  / ##### Acceptance /  / - Each offer can be accepted."))
   assert.deepEqual(calls.filter(c => c.startsWith('sub ')), ['sub #1424 of #1423: 1/2 Read offers', 'sub #1425 of #1423: 2/2 Review them'])
   assert.equal(v.waiting?.number, "1424")
   assert.equal((await laneState(fx(), runIdFor("1424")))?.base, 'stack/1423-import-offers')
@@ -162,7 +163,7 @@ test('standard stack: design reviewed, proposed PR list approved, a member split
     'sub #1426 of #1423: 2/4 Read offers: background job after #1424',
     'sub #1427 of #1423: 3/4 Read offers: retries after #1426',
   ])
-  assert.ok(calls.includes('#1423 PRs in order: 1. Read offers / 2. Read offers: background job / 3. Read offers: retries / 4. Review them'))
+  assert.ok(calls.includes("#1423 PRs in order: #### Read offers /  / ##### Acceptance /  / - A PDF lists its offers. /  / #### Read offers: background job /  / #### Read offers: retries /  / #### Review them /  / ##### Acceptance /  / - Each offer can be accepted."))
   assert.ok(calls.includes('retitle #1425: 4/4 Review them'))
   assert.equal(v.waiting?.number, "1426")
   // A retry inserts nothing twice.

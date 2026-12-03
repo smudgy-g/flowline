@@ -31,7 +31,8 @@ body:
     id: members
     attributes:
       label: PRs in order
-      description: One numbered line per PR. Mark manual members (by hand).
+      description: A "####" heading per PR, in order, over its own "#####" sections. Acceptance is required for each; any other section it leaves out is the stack's. Mark manual members (by hand).
+      value: "#### First PR\n##### Acceptance\n- "
     validations:
       required: true
   - type: dropdown

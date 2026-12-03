@@ -550,7 +550,7 @@ function newItem(stack) {
 <h2>${stack ? "A feature as several changes" : "One outcome to deliver"}</h2></div>
 <button class="close" onclick="closeCard()">×</button></div>
     <div class="content">
-<div class="why">Say why, the outcome, and the observable facts that show it is done. Out of scope and an implementation plan are optional.${stack ? " List the changes in order under <code>PRs in order</code>; mark any you will do yourself <code>(by hand)</code>." : ""}</div>
+<div class="why">Say why, the outcome, and the observable facts that show it is done. Out of scope and an implementation plan are optional.${stack ? " Under <code>PRs in order</code>, give each change, in order, a <code>####</code> heading over its own <code>#####</code> sections: Acceptance is required, any other it leaves out is the stack's. Mark any you will do yourself <code>(by hand)</code>." : ""}</div>
 <label class="field">Title<input id="new-title" placeholder="One line saying what changes" autocomplete="off"></label>
 <label class="field">Description<textarea id="new-body" rows="18" spellcheck="false">${esc(TEMPLATE(stack))}</textarea></label>
 <div id="new-error" class="why red" style="display:none"></div>

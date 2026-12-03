@@ -68,7 +68,7 @@ Shipped defaults in the package; a project overrides any of them in `.factory/te
 | Template | Filled by | Checked by |
 | --- | --- | --- |
 | Work item | the developer and their agent | the ready-items sections and readiness check |
-| Stack | the developer and their agent, or an automatic split | the stack's own Why, Outcome and Acceptance (the whole feature, used by the final check), plus `items`: an ordered array of work items, each complete with its share of the criteria; `byHand` marks a manual one |
+| Stack | the developer and their agent, or an automatic split | the stack's own Why, Outcome and Acceptance (the whole feature, used by the final check), plus `items`: an ordered array of work items, each a `####` heading over its own `#####` sections with its own criteria (any other section it omits is the stack's); `byHand` marks a manual one |
 | ADR | the planner, from a human answer | section 2 |
 | PR | Flowline from its records, the coder for the prose | replaces `draftPrBody` (`src/rules.ts`) |
 

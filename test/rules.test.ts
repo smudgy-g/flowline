@@ -146,43 +146,70 @@ test("a work item's sections parse into the schema; readiness names exactly what
   ]);
 });
 
-test("stacks: today's PRs in order list still parses, as members with only a title, and readiness covers the stack", async () => {
+test("stacks: each member is a work item under its own heading; readiness names a member without criteria", async () => {
   const { readiness, Stack, parseWorkItem, parseStack, isStack } = await import("../src/rules.ts");
 
-  const old = "### Outcome\n\nImport offers\n\n### PRs in order\n\n1. Database (by hand)\n2. Read offers\n\n### Lane\n\nfast lane";
-  assert.ok(isStack(old));
-  assert.deepEqual(readiness({ title: "T", body: old }), [
-    "### Why: missing: why this work is needed",
-    "### Acceptance: no criteria: list the observable facts that show it is done, one `- ` line each",
+  const stack =
+    "### Why\n\nW\n\n### Outcome\n\nCheckout\n\n### Acceptance\n\n- Anyone can buy\n\n### PRs in order\n\n" +
+    "#### Guest checkout API\n##### Outcome\nPOST /checkout accepts an order with no account.\n##### Acceptance\n- A guest can pay without creating an account\n##### Out of scope\nSaved cards.\n\n" +
+    "#### Saved cards UI\n##### Acceptance\n- A signed-in user sees their saved cards at payment\n\n" +
+    "#### Confirmation email (by hand)\n\n### Lane\n\nfast lane";
+
+  assert.ok(isStack(stack));
+  assert.deepEqual(readiness({ title: "T", body: stack }), []);
+  assert.deepEqual(Stack.parse({ ...parseWorkItem({ title: "T", body: stack }), items: parseStack(stack).members }).items, [
+    { title: "Guest checkout API", byHand: false, outcome: "POST /checkout accepts an order with no account.", acceptance: ["A guest can pay without creating an account"], outOfScope: "Saved cards." },
+    { title: "Saved cards UI", byHand: false, acceptance: ["A signed-in user sees their saved cards at payment"] },
+    { title: "Confirmation email", byHand: true },
   ]);
 
-  const ready = `### Why\n\nW\n\n### Acceptance\n\n- An uploaded PDF lists its offers.\n\n${old}`;
-  assert.deepEqual(readiness({ title: "T", body: ready }), []);
-  assert.deepEqual(Stack.parse({ ...parseWorkItem({ title: "T", body: ready }), items: parseStack(ready).members }).items, [
+  // A member that is not by hand needs its own criteria; the stack's do not count for it.
+  assert.deepEqual(readiness({ title: "T", body: stack.replace("##### Acceptance\n- A signed-in user sees their saved cards at payment\n", "") }), [
+    'PR 2 "Saved cards UI": ##### Acceptance: no criteria',
+  ]);
+
+  // A stack started with numbered lines still parses, as members with only a title.
+  const old = "### Outcome\n\nImport offers\n\n### PRs in order\n\n1. Database (by hand)\n2. Read offers\n\n### Lane\n\nfast lane";
+  assert.deepEqual(parseStack(old).members, [
     { title: "Database", byHand: true },
     { title: "Read offers", byHand: false },
   ]);
-  assert.deepEqual(readiness({ title: "T", body: ready.replace(/1\. Database[^\n]*\n2\. Read offers/, "") }), [
-    "### PRs in order: no PRs: one numbered line per PR, `(by hand)` on any you do yourself",
+  assert.deepEqual(readiness({ title: "T", body: old }), [
+    "### Why: missing: why this work is needed",
+    "### Acceptance: no criteria: list the observable facts that show it is done, one `- ` line each",
+    'PR 2 "Read offers": ##### Acceptance: no criteria',
+  ]);
+  assert.deepEqual(readiness({ title: "T", body: "### Why\n\nW\n\n### Outcome\n\nO\n\n### Acceptance\n\n- A\n\n### PRs in order\n\n\n\n### Lane\n\nfast lane" }), [
+    "### PRs in order: no PRs: one `####` heading per PR, `(by hand)` on any you do yourself",
   ]);
 });
 
-test("members and split parts carry their share of the criteria, so they pass their own intake", async () => {
-  const { readiness, splitIssue, itemTemplate } = await import("../src/rules.ts");
+test("a member's sub-issue carries its own criteria and sections and the stack's Why and Lane; split parts share the parent's", async () => {
+  const { readiness, splitIssue, itemTemplate, parseWorkItem } = await import("../src/rules.ts");
 
-  const parent = { number: "1", title: "T", body: "### Why\n\nW\n\n### Outcome\n\nO\n\n### Acceptance\n\n- A PDF lists its offers.\n\n### Lane\n\nfast lane", url: "", author: "", comments: [] };
-  const member = memberIssue({ parent, branch: "stack/x", design: "d", index: 0, total: 2, member: { title: "Read offers", byHand: false } });
-  assert.match(member.body, /### Acceptance\n\nThis part's share of the criteria of #1[^\n]*\n\n- A PDF lists its offers\./);
-  assert.deepEqual(readiness(member), []);
-  assert.match(memberIssue({ parent, branch: "stack/x", design: "d", index: 0, total: 1, member: { title: "A", byHand: false, acceptance: ["Own fact"] } }).body, /### Acceptance\n\n- Own fact\n/);
+  const parent = { number: "1", title: "T", body: "### Why\n\nW\n\n### Outcome\n\nO\n\n### Acceptance\n\n- A PDF lists its offers.\n\n### Out of scope\n\nEmail.\n\n### Lane\n\nstandard", url: "", author: "", comments: [] };
+  const args = { parent, branch: "stack/x", design: "d", index: 1, total: 2, lane: "standard" as const };
+  const own = memberIssue({ ...args, member: { title: "Read offers", byHand: false, outcome: "Offers are read.", acceptance: ["Own fact"], implementationPlan: "1. Parse." } });
+  assert.equal(own.title, "2/2 Read offers");
+  assert.deepEqual(readiness(own), []);
+  const item = parseWorkItem(own);
+  assert.deepEqual(item.acceptance, ["Own fact"]);
+  assert.match(item.outcome, /^Offers are read\.\n\nPR 2 of 2 in the stack #1/);
+  assert.deepEqual([item.why, item.outOfScope, item.implementationPlan, item.lane], ["W", "Email.", "1. Parse.", "standard"]);
+
+  // Without its own criteria a member gets none of the stack's: it stops at its own intake.
+  const bare = memberIssue({ ...args, member: { title: "Read offers", byHand: false } });
+  assert.doesNotMatch(bare.body, /Acceptance|A PDF lists/);
+  assert.match(readiness(bare).join("\n"), /### Acceptance: no criteria/);
+
   assert.deepEqual(readiness(splitIssue(parent, "Retry later: queue", "standard")), []);
-
   // A parent with no criteria (started before they were required) gives its parts none: they stop at intake.
   assert.doesNotMatch(splitIssue({ ...parent, body: "### Outcome\n\nO" }, "P", "fast").body, /Acceptance/);
 
   // The New item template is the sections intake checks, still to be filled in.
   assert.deepEqual(readiness({ title: "T", body: itemTemplate(false) }).map((m) => m.split(":")[0]), ["### Why", "### Outcome", "### Acceptance"]);
-  assert.match(itemTemplate(true), /### PRs in order\n\n1. \n/);
+  assert.match(itemTemplate(true), /### PRs in order\n\n#### First PR\n\n##### Acceptance\n\n- \n/);
+  assert.deepEqual(readiness({ title: "T", body: itemTemplate(true) }).at(-1), 'PR 1 "First PR": ##### Acceptance: no criteria');
 });
 
 test("agents get accepted ADRs in full and a superseded one only as a pointer to its successor", () => {
