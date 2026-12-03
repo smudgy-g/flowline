@@ -105,7 +105,7 @@ A short list of the project's building blocks, so agents reuse rather than reinv
 
 **How it stays current.**
 
-- A PR that adds a reusable module gets a catalog entry proposed with its plan, approved with the outcome, committed by Flowline beside any new ADR.
+- A PR that adds a reusable module gets a catalog entry proposed with its plan and confirmed with the outcome: at the outcome gate each proposed entry is checked against the change (its `path` exists and is added or modified on the task branch), approving the outcome keeps the entries that pass, and Flowline commits those beside any new ADR. An entry whose path is not in the change is dropped and noted in the item's history; a sent-back outcome keeps the proposals and checks them again at the next gate.
 - `flowline check docs` reports entries whose `path` no longer exists and ADR links that do not resolve. Cheap, no agent.
 
 ## 5. Friction form

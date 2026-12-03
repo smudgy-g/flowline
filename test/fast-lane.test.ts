@@ -23,6 +23,8 @@ function fakeWorld() {
 
   const world = {
     files: ["server/a.ts"],
+    /** Changed files the change deletes. */
+    deleted: [] as string[],
     digest: "d1",
     gateFailures: 1,
     uatResults: ["client", "passed"] as Array<
@@ -105,7 +107,7 @@ function fakeWorld() {
           ? (world.plannerReplies.shift() ?? world.plannerReply)
           : (world.coderReplies.shift() ?? "done");
     },
-    inspect: async () => ({ files: world.files, sensitive: [] }),
+    inspect: async () => ({ files: world.files, sensitive: [], deleted: world.deleted }),
     fingerprint: async () => world.digest,
     runGates: async () =>
       world.gateFailures-- > 0
@@ -799,9 +801,10 @@ test("the catalog and context.md reach the planner, coder and reviewer; a missin
   assert.doesNotMatch(bare.world.prompts.join("\n"), /building blocks|project's terms|usesPrimitives/);
 });
 
-test("a catalog entry proposed with the plan is shown, approved with it, and committed with the ADRs after acceptance", async () => {
+test("a catalog entry proposed with the plan is shown, confirmed with the outcome, and committed with the ADRs after acceptance", async () => {
   const { ops, calls, world } = fakeWorld();
   world.gateFailures = 0;
+  world.files = ["src/slack.ts"];
   world.uatResults = ["passed"];
   world.primitives = "- name: job queue\n  path: src/jobs/queue.ts\n  use: slow work\n";
   const entry = { name: "slack client", path: "src/slack.ts", use: "every Slack call; fails fast" };
@@ -815,12 +818,53 @@ test("a catalog entry proposed with the plan is shown, approved with it, and com
   assert.deepEqual(v.waiting?.usesPrimitives, ["job queue"]);
   assert.deepEqual(v.waiting?.newPrimitives, [entry], "an entry missing a required field is dropped");
   v = await resume(fx(), id, { approve: true });
+  assert.deepEqual(v.waiting?.catalog, [{ entry }]);
   v = await resume(fx(), id, { approve: true });
   assert.equal(v.status, "success");
   assert.deepEqual(world.committedAdrs, [[]]);
   assert.deepEqual(world.committedPrimitives, [[entry]]);
   assert.deepEqual(calls.slice(-4, -1), ["uat passed", "adrs", "pr"]);
   assert.ok(world.history.includes("Committed 1 catalog entry"));
+});
+
+test("a proposed catalog entry whose path is not in the change is dropped at the outcome; a send-back checks again", async () => {
+  const { ops, world } = fakeWorld();
+  world.gateFailures = 0;
+  world.uatResults = ["passed"];
+  const slack = { name: "slack client", path: "src/slack.ts", use: "every Slack call" };
+  const cache = { name: "cache", path: "src/lib/cache.ts", use: "memoised lookups" };
+  const queue = { name: "job queue", path: "src/jobs/", use: "slow work" };
+  world.plannerReply =
+    "```json\n" + JSON.stringify({ summary: "s", tests: "t", newPrimitives: [slack, cache, queue] }) + "\n```";
+  world.files = ["server/a.ts", "src/lib/cache.ts"];
+  world.deleted = ["src/lib/cache.ts"];
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+  const id = runIdFor("20");
+
+  await start(fx(), "20");
+  let v = await resume(fx(), id, { approve: true });
+  assert.deepEqual(v.waiting?.catalog, [
+    { entry: slack, dropped: "src/slack.ts is not in the change" },
+    { entry: cache, dropped: "src/lib/cache.ts is deleted by the change" },
+    { entry: queue, dropped: "src/jobs/ is not in the change" },
+  ]);
+
+  // Sent back: the proposals stay and are checked again against the next round's change.
+  world.files = ["server/a.ts", "src/jobs/queue.ts", "src/slack.ts"];
+  world.deleted = [];
+  v = await resume(fx(), id, { reject: "add the Slack client" });
+  assert.equal(v.waiting?.kind, "outcome-approval");
+  assert.deepEqual(v.waiting?.catalog, [
+    { entry: slack },
+    { entry: cache, dropped: "src/lib/cache.ts is not in the change" },
+    { entry: queue },
+  ]);
+
+  v = await resume(fx(), id, { approve: true });
+  assert.equal(v.status, "success");
+  assert.deepEqual(world.committedPrimitives, [[slack, queue]]);
+  assert.ok(world.history.includes("Dropped 1 proposed catalog entry"));
 });
 
 test("friction: the lane counts checks, blocked hosts, send-backs, reviews and gate waits; agents' reports are kept", async () => {

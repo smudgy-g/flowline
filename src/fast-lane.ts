@@ -72,8 +72,10 @@ export type Ops = {
     role: "coder" | "review" | "planner",
     prompt: string,
   ): Promise<string>;
-  /** Formats changed files and refuses migrations; returns the changed files. */
-  inspect(worktree: string): Promise<{ files: string[]; sensitive: string[] }>;
+  /** Formats changed files and refuses migrations; returns the changed files, and which of them the change deletes. */
+  inspect(
+    worktree: string,
+  ): Promise<{ files: string[]; sensitive: string[]; deleted: string[] }>;
   fingerprint(worktree: string): Promise<string>;
   runGates(
     worktree: string,
@@ -121,6 +123,31 @@ export type Ops = {
 };
 
 export const MAX_BUILD_CYCLES = 6;
+
+/**
+ * Each proposed catalog entry against the change: kept when its path (a file, or a folder holding one) is added or
+ * modified on the task branch; otherwise `dropped` says why.
+ */
+export function checkCatalog(
+  proposed: Primitive[],
+  files: string[],
+  deleted: string[],
+): Array<{ entry: Primitive; dropped?: string }> {
+  return proposed.map((entry) => {
+    const path = entry.path.replace(/^\.\//, "").replace(/\/+$/, "");
+
+    const inChange = files.some(
+      (f) => !deleted.includes(f) && (f === path || f.startsWith(`${path}/`)),
+    );
+
+    return inChange
+      ? { entry }
+      : {
+          entry,
+          dropped: `${entry.path} ${deleted.includes(path) ? "is deleted by" : "is not in"} the change`,
+        };
+  });
+}
 
 /** What a task builds on: the configured base, or a stack's branch. Checked, since it becomes a git argument. */
 export const Base = z
@@ -177,7 +204,9 @@ export const LaneState = z.object({
   answers: z.array(z.string()).optional(),
   /** ADR drafts approved with a plan, committed by Flowline when the change is delivered. */
   adrs: z.array(z.string()).optional(),
-  /** Catalog entries approved with a plan, committed with the ADRs. */
+  /** Catalog entries proposed with an approved plan, checked against the change at the next outcome gate. */
+  proposedPrimitives: z.array(Primitive).optional(),
+  /** Catalog entries confirmed with the outcome (their path is in the change), committed with the ADRs. */
   primitives: z.array(Primitive).optional(),
   /** The commit that added them, once pushed. */
   adrCommit: z.string().optional(),
@@ -528,7 +557,8 @@ export function createFastLane(ops: Ops) {
         if (resumeData.baseline)
           state = await moveBaseline(state, resumeData.baseline);
 
-        // Approving the plan approves the ADRs drafted from the human's answers with it, and its catalog entries.
+        // Approving the plan approves the ADRs drafted from the human's answers with it; its catalog entries stay
+        // proposed until the outcome confirms them against the change.
         const adrs = (suspendData.adrs as string[] | undefined) ?? [];
 
         const primitives =
@@ -544,7 +574,7 @@ export function createFastLane(ops: Ops) {
             adrs.length &&
               `ADRs to commit on delivery:\n\n${adrs.join("\n\n")}`,
             primitives.length &&
-              `Catalog entries to commit on delivery:\n${JSON.stringify(primitives, null, 2)}`,
+              `Catalog entries proposed, checked against the change when you approve the outcome:\n${JSON.stringify(primitives, null, 2)}`,
           ]
             .filter(Boolean)
             .join("\n\n"),
@@ -557,7 +587,10 @@ export function createFastLane(ops: Ops) {
           stepsDone: 0,
           answers: [],
           adrs: [...(state.adrs ?? []), ...adrs],
-          primitives: [...(state.primitives ?? []), ...primitives],
+          proposedPrimitives: [
+            ...(state.proposedPrimitives ?? []),
+            ...primitives,
+          ],
         });
         return { ok: true, approved: false };
       }
@@ -1182,8 +1215,14 @@ export function createFastLane(ops: Ops) {
         return { ok: false, approved: false };
       }
 
-      const { files, sensitive } = await ops.inspect(state.worktree);
+      const { files, sensitive, deleted } = await ops.inspect(state.worktree);
       const digest = await ops.fingerprint(state.worktree);
+
+      const catalog = checkCatalog(
+        state.proposedPrimitives ?? [],
+        files,
+        deleted,
+      );
 
       if (digest !== state.testedDigest)
         return suspend({
@@ -1205,7 +1244,24 @@ export function createFastLane(ops: Ops) {
             `Files: ${files.join(", ")}`,
           );
 
-          await setState({ ...state, approvedDigest: digest });
+          const dropped = catalog.filter((c) => c.dropped);
+
+          if (dropped.length)
+            await ops.record(
+              state.worktree,
+              `Dropped ${dropped.length} proposed catalog entr${dropped.length > 1 ? "ies" : "y"}`,
+              dropped.map((c) => `${c.entry.name}: ${c.dropped}`).join("\n"),
+            );
+
+          await setState({
+            ...state,
+            approvedDigest: digest,
+            proposedPrimitives: [],
+            primitives: [
+              ...(state.primitives ?? []),
+              ...catalog.filter((c) => !c.dropped).map((c) => c.entry),
+            ],
+          });
           return { ok: true, approved: true };
         }
         // Someone edited the worktree while the gate waited: ask again.
@@ -1219,6 +1275,7 @@ export function createFastLane(ops: Ops) {
         files,
         sensitive,
         lowNotes: state.lowNotes,
+        catalog,
       });
     },
   );
