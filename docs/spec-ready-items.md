@@ -1,6 +1,6 @@
 # Spec: ready work items, small PRs and acceptance checks for each item
 
-Status: direction agreed 2026-12-01, not built. Build order at the end.
+Status: direction agreed 2026-12-01; build-order slice 1 built (stacks use full work items as members). Build order at the end.
 
 **Agreed:** work items arrive as specs and the factory does not invent requirements; about 400 changed lines per PR; automatic splitting, with a setting to change it; a separate tester writes each item's check; acceptance can be switched off, and set differently per lane; checks for each item go into the PR and keep running afterwards, but only when related code changes; two failures of the same check stop the run and ask the human; a failed final check of a stack stops and offers "add a fix PR"; acceptance levels are named "full" (the build and the item's own check), "build only" and "off"; a `flowline check <item>` command, usable by people and agents; a work-item skill, installed into a project with `flowline skills install`; when an item has an implementation plan, the planner never changes it itself: it stops and asks the human about any problem it finds; a given plan is checked by the planner in the fast lane, and by the planner plus the plan reviewers in the standard lane; the automatic review loop keeps its 2 revisions (`MAX_PLAN_REVISIONS`), but the second review only checks whether the first round's problems were fixed and raises nothing new; blocking problems and uncovered edge cases stop the run and ask the human, minor notes are shown without stopping it; an item without acceptance criteria is refused at the start, always: no setting to switch the refusal off until a project needs one (decided 2026-12-03); `flowline check` takes an item id or a file path; the size settings are `"pullRequests": { "maxChangedLines": 400, "split": "auto" }`, with `split` being `auto`, `ask` or `off`; during the build the real changed lines are counted after each coder round, and past 1.2 times the limit (480 lines at 400) the run stops and asks the human: split off the remaining work, or carry on; a split item becomes a stack, shipped to the base branch as one when complete; a single item has one approval before the build, a stack has its overall plan and split approved first and then each member's plan and check; a check's related code is both the files its PR changed (recorded automatically) and any paths the tester adds, shown with the check; files that rerun every check are listed in the config (`acceptance.runAllWhen`).
 
@@ -117,7 +117,7 @@ Agreed: `pullRequests` and `acceptance.runAllWhen`. Also agreed: each lane's acc
 
 ## Build order (each a shippable slice)
 
-1. **Item format and readiness:** the sections, forms, New item template, parsing, intake refusal without criteria, `flowline check` (criteria present only, at first).
+1. **Built. Item format and readiness:** the sections, forms, New item template, parsing, intake refusal without criteria, `flowline check` (criteria present only, at first).
 2. **Planner as checker:** given-plan path, codebase and readiness checks, questions instead of rewrites.
 3. **Size gate:** estimate, `pullRequests` config, auto-split into a stack with criteria for each member, the build-time count.
 4. **Acceptance levels:** `full`/`build`/`off` per lane and per item; `off` delivers without UAT and says so.
