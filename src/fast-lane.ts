@@ -12,6 +12,7 @@ import { z } from "zod";
 import { config } from "./config.ts";
 import { ItemId } from "./tracker.ts";
 import {
+  adrSection,
   blockingFindings,
   breakdownPrompt,
   coderPrompt,
@@ -35,6 +36,7 @@ import {
   tagged,
   MAX_PLAN_REVISIONS,
   PLAN_REVIEWERS,
+  type AdrFile,
   type Lane,
   type Finding,
   type Issue,
@@ -85,6 +87,13 @@ export type Ops = {
   createIssue(title: string, body: string): Promise<string>;
   /** A stack member split into more PRs: the stack inserts `parts` after it when it finishes. */
   recordSplit(base: string, member: string, parts: string[]): Promise<void>;
+  /**
+   * The project's ADRs and ADR template at a base-branch commit, pinned like the acceptance inputs: a task can't
+   * change the knowledge it is judged by. No ADR folder: none.
+   */
+  knowledge(at: string): Promise<{ adrs: AdrFile[]; adrTemplate: string }>;
+  /** Commits approved ADR drafts alone on the pushed branch, numbered after the base branch's, and pushes; returns the head. */
+  commitAdrs(worktree: string, drafts: string[]): Promise<string>;
   /** Adds an entry to the work item's written history (in its worktree). */
   record(worktree: string, title: string, body?: string): Promise<void>;
 };
@@ -142,6 +151,12 @@ export const LaneState = z.object({
    * go to every later coder and reviewer, so a reviewer checking against the plan can't undo them.
    */
   decisions: z.array(z.string()).optional(),
+  /** The human's answers (send-backs, decisions) not yet behind an approved plan: the only source of ADR drafts. */
+  answers: z.array(z.string()).optional(),
+  /** ADR drafts approved with a plan, committed by Flowline when the change is delivered. */
+  adrs: z.array(z.string()).optional(),
+  /** The commit that added them, once pushed. */
+  adrCommit: z.string().optional(),
   /** The coder's last reply: why it stopped, what it skipped. Shown on the card. */
   coderReply: z.string().optional(),
   /** The approved plan's steps, one coder call each: its own numbered ones, or the planner's split of it. */
@@ -283,6 +298,18 @@ export function guardedStep<
 
 const planText = (plan: Plan) => `${plan.summary}\n\nTests:\n${plan.tests}`;
 
+/** A planner's draft for the history: the plan, its open questions, the ADRs it relied on and the ones it drafted. */
+const draftText = (d: NonNullable<ReturnType<typeof parsePlan>>) =>
+  [
+    planText(d.plan),
+    d.questions.length &&
+      `Open questions:\n${d.questions.map((q) => `- ${q}`).join("\n")}`,
+    d.reliedOn.length && `Relied on ADRs: ${d.reliedOn.join(", ")}`,
+    d.adrs.length && `Drafted ADRs:\n\n${d.adrs.join("\n\n")}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
 export type Reviews = {
   findings: Finding[];
   /** Reviewers whose reply had no parseable findings, even when asked again: recorded and skipped. */
@@ -391,12 +418,21 @@ export function createFastLane(ops: Ops) {
         if (resumeData.baseline)
           state = await moveBaseline(state, resumeData.baseline);
 
+        // Approving the plan approves the ADRs drafted from the human's answers with it.
+        const adrs = (suspendData.adrs as string[] | undefined) ?? [];
+
         await ops.record(
           state.worktree,
           state.plan
             ? "You approved a revised plan"
             : `You approved the plan for ${state.issue!.number}: ${state.issue!.title}`,
-          planText(suspendData.plan as Plan),
+          [
+            planText(suspendData.plan as Plan),
+            adrs.length &&
+              `ADRs to commit on delivery:\n\n${adrs.join("\n\n")}`,
+          ]
+            .filter(Boolean)
+            .join("\n\n"),
         );
 
         await setState({
@@ -404,6 +440,8 @@ export function createFastLane(ops: Ops) {
           plan: suspendData.plan as Plan,
           steps: undefined,
           stepsDone: 0,
+          answers: [],
+          adrs: [...(state.adrs ?? []), ...adrs],
         });
         return { ok: true, approved: false };
       }
@@ -422,6 +460,11 @@ export function createFastLane(ops: Ops) {
           "You sent the plan back",
           resumeData.reject,
         );
+        state = {
+          ...state,
+          answers: [...(state.answers ?? []), resumeData.reject],
+        };
+        await setState(state);
       }
 
       // A split: this run keeps the first part and the plan is redrafted for it alone. The other parts become
@@ -490,14 +533,29 @@ export function createFastLane(ops: Ops) {
           ? (suspendData.plan as Plan)
           : state.plan;
 
-      let drafted = parsePlan(
-        await ops.runPi(
-          state.worktree,
-          "planner",
-          planPrompt(
-            state.issue!,
-            why || previous ? { draft: previous, notes: why } : undefined,
-            state.scope,
+      const { adrs, adrTemplate } = await ops.knowledge(state.baseline);
+
+      const knowledge = {
+        adrs: adrSection(adrs),
+        answers: state.answers ?? [],
+        template: adrTemplate,
+      };
+
+      // An agent never records a decision the human did not make: no answer, no ADR.
+      const fromHuman = (d: ReturnType<typeof parsePlan>) =>
+        d && (knowledge.answers.length ? d : { ...d, adrs: [] });
+
+      let drafted = fromHuman(
+        parsePlan(
+          await ops.runPi(
+            state.worktree,
+            "planner",
+            planPrompt(
+              state.issue!,
+              why || previous ? { draft: previous, notes: why } : undefined,
+              state.scope,
+              knowledge,
+            ),
           ),
         ),
       );
@@ -513,13 +571,7 @@ export function createFastLane(ops: Ops) {
       await ops.record(
         state.worktree,
         "The planner drafted a plan",
-        [
-          planText(drafted.plan),
-          drafted.questions.length &&
-            `Open questions:\n${drafted.questions.map((q) => `- ${q}`).join("\n")}`,
-        ]
-          .filter(Boolean)
-          .join("\n\n"),
+        draftText(drafted),
       );
 
       // Standard: reviewers check every draft; what they find goes back to the planner up to MAX_PLAN_REVISIONS
@@ -539,6 +591,7 @@ export function createFastLane(ops: Ops) {
                 current.questions,
                 skill,
                 state.scope,
+                knowledge.adrs,
               ),
             (prompt) => ops.runPi(state.worktree, "review", prompt),
           );
@@ -551,18 +604,21 @@ export function createFastLane(ops: Ops) {
 
           if (!open.length || revision >= MAX_PLAN_REVISIONS) break;
 
-          const revised = parsePlan(
-            await ops.runPi(
-              state.worktree,
-              "planner",
-              planPrompt(
-                state.issue!,
-                {
-                  draft: current.plan,
-                  notes: why,
-                  findings: describeFindings(open),
-                },
-                state.scope,
+          const revised = fromHuman(
+            parsePlan(
+              await ops.runPi(
+                state.worktree,
+                "planner",
+                planPrompt(
+                  state.issue!,
+                  {
+                    draft: current.plan,
+                    notes: why,
+                    findings: describeFindings(open),
+                  },
+                  state.scope,
+                  knowledge,
+                ),
               ),
             ),
           );
@@ -573,13 +629,7 @@ export function createFastLane(ops: Ops) {
           await ops.record(
             state.worktree,
             `The planner revised the plan (revision ${revision + 1})`,
-            [
-              planText(revised.plan),
-              revised.questions.length &&
-                `Open questions:\n${revised.questions.map((q) => `- ${q}`).join("\n")}`,
-            ]
-              .filter(Boolean)
-              .join("\n\n"),
+            draftText(revised),
           );
         }
       }
@@ -590,6 +640,8 @@ export function createFastLane(ops: Ops) {
           "Human: read the plan, then approve (or send it back with what to change).",
         plan: drafted.plan,
         questions: drafted.questions,
+        reliedOn: drafted.reliedOn,
+        adrs: drafted.adrs,
         ...(reviews && {
           findings: reviews.findings,
           proposedPrs: reviews.proposed,
@@ -654,6 +706,7 @@ export function createFastLane(ops: Ops) {
         state = {
           ...state,
           decisions: [...(state.decisions ?? []), note],
+          answers: [...(state.answers ?? []), note],
           feedback: [note, state.feedback].filter(Boolean).join("\n\n"),
         };
       }
@@ -669,6 +722,8 @@ export function createFastLane(ops: Ops) {
         await setState({ ...state, cycles, feedback: "" });
         return { ok: true, approved: false };
       }
+
+      const adrs = adrSection((await ops.knowledge(state.baseline)).adrs);
 
       // An approved plan's steps go to the coder one call each (saved as they go), then one whole-plan call with any
       // feedback. Once given, later rounds are just that last call.
@@ -709,11 +764,14 @@ export function createFastLane(ops: Ops) {
         const stepReply = await ops.runPi(
           state.worktree,
           "coder",
-          coderPrompt(state.issue!, state.plan!, "", state.decisions, {
-            index,
-            total: steps.length,
-            text: steps[index],
-          }),
+          coderPrompt(
+            state.issue!,
+            state.plan!,
+            "",
+            state.decisions,
+            { index, total: steps.length, text: steps[index] },
+            adrs,
+          ),
         );
 
         replies.push(`Step ${index + 1}${again ? " again" : ""}: ${stepReply}`);
@@ -746,6 +804,8 @@ export function createFastLane(ops: Ops) {
             state.plan!,
             state.feedback,
             state.decisions,
+            undefined,
+            adrs,
           ),
         );
 
@@ -865,6 +925,8 @@ export function createFastLane(ops: Ops) {
       const call = (prompt: string) =>
         ops.runPi(state.worktree, "review", prompt);
 
+      const adrs = adrSection((await ops.knowledge(state.baseline)).adrs);
+
       // Standard: four more reviewers alongside the main one. Their findings are kept while the main one's wait for
       // `flowline findings`, so answering that doesn't run them again.
       const extras: Promise<Reviews> =
@@ -880,6 +942,7 @@ export function createFastLane(ops: Ops) {
                     state.plan!,
                     state.decisions,
                     skill,
+                    adrs,
                   ),
                 call,
               );
@@ -890,7 +953,13 @@ export function createFastLane(ops: Ops) {
 
       if (!findings) {
         reply = await call(
-          reviewPrompt(`origin/${state.base}`, state.plan!, state.decisions),
+          reviewPrompt(
+            `origin/${state.base}`,
+            state.plan!,
+            state.decisions,
+            undefined,
+            adrs,
+          ),
         );
         findings =
           parseFindings(reply) ??
@@ -967,6 +1036,7 @@ export function createFastLane(ops: Ops) {
         await setState({
           ...state,
           decisions: [...(state.decisions ?? []), resumeData.reject],
+          answers: [...(state.answers ?? []), resumeData.reject],
           cycles: 0,
           feedback: `Outcome rejected by the human: ${resumeData.reject}`,
         });
@@ -1096,8 +1166,29 @@ export function createFastLane(ops: Ops) {
     Delivery,
     z.object({ prUrl: z.string() }),
     async ({ state, setState }) => {
-      if ((await ops.pushedHead(state.worktree)) !== state.pushedSha)
+      if (
+        (await ops.pushedHead(state.worktree)) !==
+        (state.adrCommit || state.pushedSha)
+      )
         throw new Error("Task branch moved since UAT");
+
+      // Approved ADRs go on last, in a commit of their own: what was tested and approved stays the coder's change.
+      // ponytail: a crash between the push and this save leaves the branch "moved"; adopt a head whose only change is
+      // ADRs if that ever happens.
+      const adrs = state.adrs ?? [];
+
+      if (adrs.length && !state.adrCommit && !state.prUrl) {
+        state = {
+          ...state,
+          adrCommit: await ops.commitAdrs(state.worktree, adrs),
+        };
+        await setState(state);
+        await ops.record(
+          state.worktree,
+          `Committed ${adrs.length} approved ADR${adrs.length > 1 ? "s" : ""}`,
+          state.adrCommit,
+        );
+      }
 
       const body = draftPrBody({
         issue: state.issue!,

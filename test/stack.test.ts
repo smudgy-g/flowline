@@ -41,7 +41,7 @@ function fakes() {
   }
 
   // Fast-lane members only need to reach their first wait (the plan).
-  const ops = { readIssue: async (number: number) => ({ number, title: 'member', body: memberIssue({ parent: { number: '1423', title: 'Import offers', body: parentBody, url: 'u', author: 'adam', comments: [] }, branch: 'stack/x', design: 'd', index: 0, total: 1, member: { title: 'member', byHand: false } }).body, url: 'u', author: 'adam', comments: [] }), claim: async () => {}, branchExists: async () => false, uatBaseline: async () => 'f'.repeat(40), provision: async (branch: string) => `/wt/${branch}`, runPi: async () => 'no plan', record: async () => {} } as unknown as Ops
+  const ops = { readIssue: async (number: number) => ({ number, title: 'member', body: memberIssue({ parent: { number: '1423', title: 'Import offers', body: parentBody, url: 'u', author: 'adam', comments: [] }, branch: 'stack/x', design: 'd', index: 0, total: 1, member: { title: 'member', byHand: false } }).body, url: 'u', author: 'adam', comments: [] }), claim: async () => {}, branchExists: async () => false, uatBaseline: async () => 'f'.repeat(40), provision: async (branch: string) => `/wt/${branch}`, runPi: async () => 'no plan', knowledge: async () => ({ adrs: [], adrTemplate: '' }), record: async () => {} } as unknown as Ops
   return { calls, history, designs, open, stackOps, ops, splits, setReviewer: (f: (prompt: string) => string) => { reviewReply = f } }
 }
 

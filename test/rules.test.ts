@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  adrSection,
+  numberAdrs,
+  parsePlan,
   laneOf,
   memberIssue,
   memberOf,
@@ -180,4 +183,40 @@ test("members and split parts carry their share of the criteria, so they pass th
   // The New item template is the sections intake checks, still to be filled in.
   assert.deepEqual(readiness({ title: "T", body: itemTemplate(false) }).map((m) => m.split(":")[0]), ["### Why", "### Outcome", "### Acceptance"]);
   assert.match(itemTemplate(true), /### PRs in order\n\n1. \n/);
+});
+
+test("agents get accepted ADRs in full and a superseded one only as a pointer to its successor", () => {
+  const section = adrSection([
+    { name: "0001-no-queue.md", text: "# 0001: No queue\n\n- **Status:** superseded by 0002\n\n## Decision\n\nUse cron." },
+    { name: "0002-a-queue.md", text: "# 0002: A queue\n\n- **Status:** accepted\n\n## Decision\n\nUse the job queue." },
+  ]);
+
+  assert.match(section, /- 0001: No queue: superseded by 0002\./);
+  assert.doesNotMatch(section, /Use cron/);
+  assert.match(section, /## Decision\n\nUse the job queue\./);
+  assert.equal(adrSection([]), "", "no ADR folder: nothing added");
+});
+
+test("approved ADR drafts are numbered after the base branch's and named from their title", () => {
+  assert.deepEqual(
+    numberAdrs(
+      ["# NNNN: Retry Slack by hand!\n\n- **Date:** YYYY-MM-DD", "# NNNN: Keep one worker"],
+      ["0001-a.md", "0007-b.md", "README.md"],
+      "2026-12-03",
+    ),
+    [
+      { path: ".factory/docs/adrs/0008-retry-slack-by-hand.md", text: "# 0008: Retry Slack by hand!\n\n- **Date:** 2026-12-03\n" },
+      { path: ".factory/docs/adrs/0009-keep-one-worker.md", text: "# 0009: Keep one worker\n" },
+    ],
+  );
+  assert.equal(numberAdrs(["# NNNN: First"], [], "d")[0].path, ".factory/docs/adrs/0001-first.md");
+});
+
+test("the planner's reply carries the ADRs it relied on and its drafts; a draft without the numbered heading is dropped", () => {
+  const parsed = parsePlan(
+    '```json\n{"summary":"s","tests":"t","reliedOn":["0002"],"adrs":["# NNNN: No queue","Decided: no queue"]}\n```',
+  );
+
+  assert.deepEqual(parsed?.reliedOn, ["0002"]);
+  assert.deepEqual(parsed?.adrs, ["# NNNN: No queue"]);
 });

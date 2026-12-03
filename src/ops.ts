@@ -31,7 +31,7 @@ import { taskGitEnv } from "./worktree-git.ts";
 import { tracker } from "./tracker.ts";
 import type { Ops } from "./fast-lane.ts";
 import type { StackOps } from "./stack.ts";
-import { sha256, type Issue } from "./rules.ts";
+import { ADR_DIR, numberAdrs, sha256, type Issue } from "./rules.ts";
 
 export { installRoot, projectRoot, stateRoot } from "./config.ts";
 
@@ -905,6 +905,98 @@ export const realOps: Ops = {
   inspect,
   fingerprint,
   record,
+
+  async knowledge(at) {
+    const show = (path: string) =>
+      run(projectRoot, "git", ["show", `${at}:${path}`]);
+
+    const paths = (
+      await run(projectRoot, "git", [
+        "ls-tree",
+        "--name-only",
+        at,
+        "--",
+        `${ADR_DIR}/`,
+      ])
+    )
+      .split("\n")
+      .filter((p) => p.endsWith(".md"))
+      .sort();
+
+    return {
+      adrs: await Promise.all(
+        paths.map(async (path) => ({
+          name: basename(path),
+          text: await show(path),
+        })),
+      ),
+      adrTemplate: await show(".factory/templates/adr.md").catch(() =>
+        readFile(`${installRoot}/templates/adr.md`, "utf8"),
+      ),
+    };
+  },
+
+  async commitAdrs(worktree, drafts) {
+    await checkWorktree(worktree);
+    const branch = await run(worktree, "git", ["branch", "--show-current"]);
+    const base = await baseOf(worktree);
+    await run(worktree, "git", ["fetch", "origin", base]);
+
+    // The next free number on the base branch now, or on this branch if it already carries a later one.
+    const taken = (
+      await Promise.all(
+        ["HEAD", `origin/${base}`].map((ref) =>
+          run(worktree, "git", [
+            "ls-tree",
+            "--name-only",
+            ref,
+            "--",
+            `${ADR_DIR}/`,
+          ]),
+        ),
+      )
+    )
+      .flatMap((out) => out.split("\n"))
+      .filter(Boolean)
+      .map((p) => basename(p));
+
+    const files = numberAdrs(
+      drafts,
+      taken,
+      new Date().toISOString().slice(0, 10),
+    );
+
+    await mkdir(`${worktree}/${ADR_DIR}`, { recursive: true });
+
+    for (const file of files)
+      await writeFile(`${worktree}/${file.path}`, file.text);
+
+    await run(worktree, "git", ["add", "--", ...files.map((f) => f.path)]);
+    await run(worktree, "git", [
+      "commit",
+      "-m",
+      "docs: record the decisions approved with this change",
+    ]);
+
+    try {
+      const touched = (
+        await run(worktree, "git", ["diff", "--name-only", "HEAD^", "HEAD"])
+      ).split("\n");
+
+      if (touched.some((f) => !f.startsWith(`${ADR_DIR}/`)))
+        throw new Error(
+          `The ADR commit touched more than ADRs: ${touched.join(", ")}`,
+        );
+
+      await run(worktree, "git", ["push", "origin", branch]);
+    } catch (error) {
+      // The tree was clean before (the pushed, tested head), so this drops only the ADR commit and its files.
+      await run(worktree, "git", ["reset", "--hard", "HEAD^"]);
+      throw error;
+    }
+
+    return run(worktree, "git", ["rev-parse", "HEAD"]);
+  },
 
   async checkSkills(worktree, skills) {
     await checkWorktree(worktree);

@@ -33,7 +33,7 @@ Start with [the config and first-work-item guide](docs/config.md); [the full set
 |  |  |
 | --- | --- |
 | **The package** | the factory's code, skill packs, tracker adapters. Installed once. |
-| **`.factory/` in your repo** | `config.json`, the acceptance adapter, work items with the local tracker. Committed and reviewed like any other code. |
+| **`.factory/` in your repo** | `config.json`, the acceptance adapter, work items with the local tracker, and decisions (`docs/adrs/`). Committed and reviewed like any other code. |
 | **`~/.local/state/flowline/<project>/`** | the run database, logs and records for this checkout. Existing installations keep using their `~/.local/state/frankenstein/` directory. Never in your repository, never inside a sandbox. |
 
 ## Configure
