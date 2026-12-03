@@ -1,6 +1,7 @@
 // Pure rules of the fast lane: naming, path policy, prompts, review parsing, UAT verdicts and the PR body.
 // Everything here is side-effect free so it can be tested without git, Pi or GitHub.
 import { createHash } from "node:crypto";
+import { z } from "zod";
 
 export type Issue = {
   number: string;
@@ -280,9 +281,149 @@ export function draftPrBody(args: {
   ].join("\n\n");
 }
 
-export type StackMember = { title: string; byHand: boolean; number?: string };
+const filled = (message: string) => z.string().trim().min(1, message);
 
-/** A section of an issue-form body: the text under `### <name>` up to the next heading. */
+/**
+ * A work item (docs/spec-ready-items.md): the sections of its body. One schema for the intake check, `flowline
+ * check`, the board's New item template and the stack's members.
+ */
+export const WorkItem = z.object({
+  title: z.string(),
+  why: filled("missing: why this work is needed"),
+  outcome: filled("missing: what is true when it is done"),
+  acceptance: z
+    .array(z.string())
+    .min(
+      1,
+      "no criteria: list the observable facts that show it is done, one `- ` line each",
+    ),
+  outOfScope: z.string().optional(),
+  implementationPlan: z.string().optional(),
+  lane: z.enum(["fast lane", "standard"], "must be `fast lane` or `standard`"),
+  /** Parsed and carried only; acceptance levels are a later slice. Empty: the lane's default. */
+  acceptanceMode: z
+    .enum(
+      ["full", "build", "off"],
+      "must be `full`, `build` or `off`, or empty for the lane's default",
+    )
+    .optional(),
+});
+export type WorkItem = z.infer<typeof WorkItem>;
+
+/** A stack member: a work item, or (from a `PRs in order` line) only its title until memberIssue expands it. */
+export const StackMember = WorkItem.partial().extend({
+  title: z.string(),
+  byHand: z.boolean(),
+  number: z.string().optional(),
+});
+export type StackMember = z.infer<typeof StackMember>;
+
+/** A stack: a work item for the whole feature, plus its members in order. */
+export const Stack = WorkItem.extend({
+  items: z
+    .array(StackMember)
+    .min(1, "no PRs: one numbered line per PR, `(by hand)` on any you do yourself"),
+});
+export type Stack = z.infer<typeof Stack>;
+
+/** Each field's `###` heading, in the order the template writes them. */
+const SECTIONS = {
+  why: "Why",
+  outcome: "Outcome",
+  acceptance: "Acceptance",
+  outOfScope: "Out of scope",
+  implementationPlan: "Implementation plan",
+  items: "PRs in order",
+  lane: "Lane",
+  acceptanceMode: "Acceptance mode",
+} as const;
+
+/** A body with a `### PRs in order` heading is a stack. */
+export const isStack = (body: string) => /^###\s+PRs in order\s*$/im.test(body);
+
+/** A section as a list: one entry per `- `, `* ` or `1. ` line with the lines under it; text with no list is one entry. */
+export function listItems(text: string): string[] {
+  const marker = /^\s*(?:[-*+]|\d+[.)])(?:\s+|$)/;
+  const lines = text.split("\n");
+
+  if (!lines.some((l) => marker.test(l))) return text.trim() ? [text.trim()] : [];
+
+  const items: string[] = [];
+
+  for (const line of lines) {
+    if (marker.test(line)) items.push(line.replace(marker, ""));
+    else if (items.length && line.trim()) items[items.length - 1] += `\n${line.trim()}`;
+  }
+
+  return items.map((i) => i.trim()).filter(Boolean);
+}
+
+const firstLine = (text: string) => text.split("\n")[0].trim().toLowerCase();
+
+/** The item's sections, unchecked: a required one that is missing is "" or [], an optional one undefined. */
+export function parseWorkItem(issue: { title: string; body: string }) {
+  const { body } = issue;
+  const optional = (name: string) => formSection(body, name) || undefined;
+
+  return {
+    title: issue.title,
+    why: formSection(body, SECTIONS.why),
+    outcome: formSection(body, SECTIONS.outcome),
+    acceptance: listItems(formSection(body, SECTIONS.acceptance)),
+    outOfScope: optional(SECTIONS.outOfScope),
+    implementationPlan: optional(SECTIONS.implementationPlan),
+    lane: firstLine(formSection(body, SECTIONS.lane)),
+    acceptanceMode:
+      firstLine(formSection(body, SECTIONS.acceptanceMode)) || undefined,
+  };
+}
+
+/** What keeps an item (or a stack) from starting: one line per missing or invalid section; [] when it is ready. */
+export function readiness(issue: { title: string; body: string }): string[] {
+  const item = parseWorkItem(issue);
+
+  const result = isStack(issue.body)
+    ? Stack.safeParse({ ...item, items: parseStack(issue.body).members })
+    : WorkItem.safeParse(item);
+
+  if (result.success) return [];
+
+  return [
+    ...new Set(
+      result.error.issues.map(
+        (i) =>
+          `### ${SECTIONS[i.path[0] as keyof typeof SECTIONS] ?? String(i.path[0])}: ${i.message}`,
+      ),
+    ),
+  ];
+}
+
+/** The comment an item that is not ready gets at intake. */
+export const notReadyComment = (missing: string[]) =>
+  `Not ready to start. Fix these in the work item, then retry:\n\n${missing.map((m) => `- ${m}`).join("\n")}`;
+
+/** The New item (or New stack) body: the sections to fill in. Acceptance mode waits for acceptance levels. */
+export function itemTemplate(stack: boolean): string {
+  const start: Partial<Record<keyof typeof SECTIONS, string>> = {
+    acceptance: "- ",
+    implementationPlan: "1. ",
+    items: "1. ",
+    lane: "fast lane",
+  };
+
+  const keys = (Object.keys(SECTIONS) as Array<keyof typeof SECTIONS>).filter(
+    (key) =>
+      key !== "acceptanceMode" &&
+      (stack ? key !== "implementationPlan" : key !== "items"),
+  );
+
+  return keys.map((key) => `### ${SECTIONS[key]}\n\n${start[key] ?? ""}\n`).join("\n");
+}
+
+/**
+ * A section of an issue-form body: the text under `### <name>` up to the next heading or `---` (the local tracker
+ * puts comments after one). GitHub's "_No response_" for an empty field is empty.
+ */
 export function formSection(body: string, name: string): string {
   const lines = body.split("\n");
 
@@ -292,11 +433,16 @@ export function formSection(body: string, name: string): string {
 
   if (start < 0) return "";
 
-  const end = lines.findIndex((l, i) => i > start && /^#{1,3} /.test(l));
-  return lines
+  const end = lines.findIndex(
+    (l, i) => i > start && /^(?:#{1,3} |---\s*$)/.test(l),
+  );
+
+  const text = lines
     .slice(start + 1, end < 0 ? undefined : end)
     .join("\n")
     .trim();
+
+  return text === "_No response_" ? "" : text;
 }
 
 /** The Factory stack form's "PRs in order": one numbered line per PR, "(by hand)" marking steps the factory must not do. */
@@ -334,11 +480,17 @@ export function memberIssue(args: {
   const title = `${index + 1}/${total} ${member.title}`.slice(0, 250);
 
   const body = [
-    `### Outcome\n\n${member.title}\n\nPR ${index + 1} of ${total} in the stack #${parent.number} (${parent.title}). It builds on what earlier PRs merged into \`${args.branch}\`, and must follow the technical design below.`,
-    `### Why\n\nPart of #${parent.number}; see its Why.`,
+    `### Outcome\n\n${member.outcome ?? member.title}\n\nPR ${index + 1} of ${total} in the stack #${parent.number} (${parent.title}). It builds on what earlier PRs merged into \`${args.branch}\`, and must follow the technical design below.`,
+    `### Why\n\n${member.why ?? `Part of #${parent.number}; see its Why.`}`,
+    shareOfAcceptance(parent, member.acceptance),
+    member.outOfScope && `### Out of scope\n\n${member.outOfScope}`,
+    member.implementationPlan &&
+      `### Implementation plan\n\n${member.implementationPlan}`,
     `### Technical design (approved for the whole stack)\n\n${args.design}`,
     `### Lane\n\n${member.byHand ? "by hand" : laneName(args.lane ?? "fast")}`,
-  ].join("\n\n");
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 
   return { title, body };
 }
@@ -474,8 +626,25 @@ export function splitIssue(parent: Issue, part: string, lane: Lane) {
     body: [
       `### Outcome\n\n${part}`,
       `### Why\n\nSplit from #${parent.number} (${parent.title}); see its Why.`,
+      shareOfAcceptance(parent),
       `### Out of scope\n\nThe other parts of #${parent.number}.`,
       `### Lane\n\n${laneName(lane)}`,
-    ].join("\n\n"),
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
   };
+}
+
+/**
+ * A part's Acceptance section: its own criteria, or the parent's, of which it meets its share. None when neither
+ * has any (a parent that started before items needed criteria): the part then stops at its own intake.
+ */
+function shareOfAcceptance(parent: Issue, own?: string[]): string {
+  if (own?.length) return `### Acceptance\n\n${own.map((c) => `- ${c}`).join("\n")}`;
+
+  const criteria = listItems(formSection(parent.body, SECTIONS.acceptance));
+
+  return criteria.length
+    ? `### Acceptance\n\nThis part's share of the criteria of #${parent.number}; the other parts meet the rest:\n\n${criteria.map((c) => `- ${c}`).join("\n")}`
+    : "";
 }

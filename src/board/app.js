@@ -538,9 +538,10 @@ async function pauseRun(on) {
   await post(`${c.at}/board/pause/${c.issue}`, { on });
 }
 
-// The body's sections are what the lane reads (rules.ts), whatever the tracker stores them in.
-const TEMPLATE = (stack) =>
-  `### Outcome\n\n\n\n### Acceptance\n\n- \n${stack ? "\n### PRs in order\n\n1. \n" : ""}\n### Lane\n\nfast lane\n`;
+// The body's sections are what the lane reads, whatever the tracker stores them in: the server fills these in
+// from rules.ts (itemTemplate), the same sections intake checks.
+const TEMPLATES = JSON.parse(decodeURIComponent("{{templates}}"));
+const TEMPLATE = (stack) => TEMPLATES[stack ? "stack" : "item"];
 
 function newItem(stack) {
   openId = null;
@@ -549,7 +550,7 @@ function newItem(stack) {
 <h2>${stack ? "A feature as several changes" : "One outcome to deliver"}</h2></div>
 <button class="close" onclick="closeCard()">×</button></div>
     <div class="content">
-<div class="why">Describe the outcome and how you will know it is done, not how to build it.${stack ? " List the changes in order under <code>PRs in order</code>; mark any you will do yourself <code>(by hand)</code>." : ""}</div>
+<div class="why">Say why, the outcome, and the observable facts that show it is done. Out of scope and an implementation plan are optional.${stack ? " List the changes in order under <code>PRs in order</code>; mark any you will do yourself <code>(by hand)</code>." : ""}</div>
 <label class="field">Title<input id="new-title" placeholder="One line saying what changes" autocomplete="off"></label>
 <label class="field">Description<textarea id="new-body" rows="18" spellcheck="false">${esc(TEMPLATE(stack))}</textarea></label>
 <div id="new-error" class="why red" style="display:none"></div>

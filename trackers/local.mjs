@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Local tracker: work items are Markdown files in the target repo, no account and no network (docs/tracker.md).
 //
-//   .factory/items/<id>.md        the item: ### Outcome, ### Lane, ### PRs in order, then ## comment sections
+//   .factory/items/<id>.md        the item: ### Why, ### Outcome, ### Acceptance, ### Lane (a stack: ### PRs in order), then ## comment sections
 //   .factory/items/<id>.closed    closed, with the closing note
 //   .factory/claims/<id>          the factory that holds it
 //   .factory/delivered/<id>.md    what a finished change proposes

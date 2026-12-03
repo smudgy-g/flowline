@@ -19,6 +19,7 @@ flowline setup sandbox  # an agent proposes the sandbox toolchain and checks, tr
 flowline setup acceptance  # the same for offline acceptance: staged assets and a starter adapter
 flowline board start  # background; prints this project's board URL (first free port from 4111)
 flowline board stop   # stops only this project's background board
+flowline check <item>  # is a work item (id or file) ready to start? names what is missing
 ```
 
 If upgrading from `frankenstein-factory`, stop its board before installing `flowline`; existing projects keep their `.factory/` setup and run state. Uninstall the old package after switching commands so two boards cannot operate on the same runs.
