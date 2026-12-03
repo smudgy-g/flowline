@@ -236,7 +236,7 @@ export async function checkOwner(): Promise<void> {
 
   if (recorded.repo !== owner.repo || recorded.tracker !== owner.tracker)
     throw new Error(
-      `This state belongs to ${recorded.repo} via ${recorded.tracker}. Use a separate factory checkout, or clear mastra/.data/.`,
+      `This state belongs to ${recorded.repo} via ${recorded.tracker}. Clear ${stateRoot}/ to start over; this deletes its runs.`,
     );
 }
 

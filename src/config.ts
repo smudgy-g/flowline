@@ -37,14 +37,8 @@ export const projectRoot = (() => {
  */
 const stateHome = process.env.XDG_STATE_HOME || join(homedir(), ".local/state");
 const stateName = `${basename(projectRoot)}-${createHash("sha256").update(projectRoot).digest("hex").slice(0, 8)}`;
-const legacyState = join(stateHome, "frankenstein", stateName);
-
-// Keep existing runs and board records reachable after the package rename.
 export const stateRoot =
-  process.env.FACTORY_STATE ??
-  (existsSync(legacyState)
-    ? legacyState
-    : join(stateHome, "flowline", stateName));
+  process.env.FACTORY_STATE ?? join(stateHome, "flowline", stateName);
 
 const SkillName = z.string().regex(/^[a-z0-9-]+$/);
 /** An executable and its literal arguments; never a shell string. */
@@ -268,27 +262,13 @@ function trackerCommand(
 const at = (path: string) =>
   resolve(projectRoot, path.replaceAll("{repo}", basename(projectRoot)));
 
-const legacyWorktrees = at("../{repo}-worktrees");
-
-const defaultWorktrees =
-  existsSync(legacyWorktrees) &&
-  git("worktree", "list", "--porcelain")
-    .split("\n")
-    .some(
-      (line) =>
-        line.startsWith(`worktree ${legacyWorktrees}/`) &&
-        existsSync(line.slice(9)),
-    )
-    ? legacyWorktrees
-    : join(stateRoot, "worktrees");
-
 export const config = {
   repo,
   base: raw.base,
   /** The project checkout itself: the branch every worktree starts from. */
   checkout: projectRoot,
   /** Ends in `/`, so a prefix check can't match a sibling directory. */
-  worktrees: `${raw.worktrees ? at(raw.worktrees) : defaultWorktrees}/`,
+  worktrees: `${raw.worktrees ? at(raw.worktrees) : join(stateRoot, "worktrees")}/`,
   paths: raw.paths,
   sandbox: raw.sandbox,
   tracker: { ...raw.tracker, command: trackerCommand(raw.tracker.command) },

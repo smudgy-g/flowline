@@ -24,8 +24,6 @@ flowline check <item>  # is a work item (id or file) ready to start? names what 
 flowline check docs   # catalog paths and ADR links in .factory/docs/ that no longer resolve
 ```
 
-If upgrading from `frankenstein-factory`, stop its board before installing `flowline`; existing projects keep their `.factory/` setup and run state. Uninstall the old package after switching commands so two boards cannot operate on the same runs.
-
 Each work item runs in **its own Docker Sandbox** (`sbx`): a microVM with its own kernel and Docker engine. The factory itself — board, run database, git, credentials and the Pi agents — stays on your machine. Every command that executes project code (install, fixes, checks, tests, preview, acceptance) runs inside the item's sandbox, so agent-written code never runs on your host and one work item cannot touch another.
 
 Start with [the config and first-work-item guide](docs/config.md); [the full setup walkthrough](docs/setup.md) covers the machine, acceptance adapter and troubleshooting. [What's planned](docs/future.md).
@@ -36,7 +34,7 @@ Start with [the config and first-work-item guide](docs/config.md); [the full set
 | --- | --- |
 | **The package** | the factory's code, skill packs, tracker adapters. Installed once. |
 | **`.factory/` in your repo** | `config.json`, the acceptance adapter, work items with the local tracker, and what agents know (`docs/`: decisions, terms, building blocks). Committed and reviewed like any other code. |
-| **`~/.local/state/flowline/<project>/`** | the run database, logs and records for this checkout. Existing installations keep using their `~/.local/state/frankenstein/` directory. Never in your repository, never inside a sandbox. |
+| **`~/.local/state/flowline/<project>/`** | the run database, logs and records for this checkout. Never in your repository, never inside a sandbox. |
 
 ## Configure
 

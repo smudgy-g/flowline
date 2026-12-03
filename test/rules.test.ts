@@ -72,7 +72,7 @@ test("parseStack reads the Factory stack form", async () => {
   const { parseStack, formSection } = await import("../src/rules.ts");
 
   const body =
-    "### Outcome\n\nImport offers\n\n### PRs in order\n\n1. Database (by hand)\n2. Read offers\n3) Review them\nnot a PR line\n\n### Lane\n\nfast lane\n\n---\n\n## Design\n### Lane\n\nstandard";
+    "### Outcome\n\nImport offers\n\n### PRs in order\n\n#### Database (by hand)\n\n#### Read offers\n\n#### Review them\n\n### Lane\n\nfast lane\n\n---\n\n## Design\n### Lane\n\nstandard";
 
   assert.deepEqual(parseStack(body), {
     members: [
@@ -177,17 +177,6 @@ test("stacks: each member is a work item under its own heading; readiness names 
     'PR 2 "Saved cards UI": ##### Acceptance: no criteria',
   ]);
 
-  // A stack started with numbered lines still parses, as members with only a title.
-  const old = "### Outcome\n\nImport offers\n\n### PRs in order\n\n1. Database (by hand)\n2. Read offers\n\n### Lane\n\nfast lane";
-  assert.deepEqual(parseStack(old).members, [
-    { title: "Database", byHand: true },
-    { title: "Read offers", byHand: false },
-  ]);
-  assert.deepEqual(readiness({ title: "T", body: old }), [
-    "### Why: missing: why this work is needed",
-    "### Acceptance: no criteria: list the observable facts that show it is done, one `- ` line each",
-    'PR 2 "Read offers": ##### Acceptance: no criteria',
-  ]);
   assert.deepEqual(readiness({ title: "T", body: "### Why\n\nW\n\n### Outcome\n\nO\n\n### Acceptance\n\n- A\n\n### PRs in order\n\n\n\n### Lane\n\nfast lane" }), [
     "### PRs in order: no PRs: one `####` heading per PR, `(by hand)` on any you do yourself",
   ]);
