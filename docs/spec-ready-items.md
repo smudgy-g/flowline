@@ -38,7 +38,7 @@ Sections (Markdown `###` headings, as the local tracker and the GitHub forms alr
 | Lane | yes | `fast lane` or `standard` |
 | Acceptance mode | no | `full`, `build` or `off`; empty means the lane's default |
 
-Changes: `examples/issue-forms/factory.yml` and `factory-stack.yml`, the board's **New item** template, and `rules.ts` parsing (`formSection`). Split and stack member bodies (`splitIssue`, `memberIssue`) carry their share of the criteria.
+Changes: `examples/issue-forms/factory.yml` and `factory-stack.yml`, the board's **New item** template, and `rules.ts` parsing (`formSection`). A stack member is a work item too: under `### PRs in order`, a `####` heading (its title, `(by hand)` allowed) over its own `#####` sections. Only Acceptance is required, unless it is by hand; any other section it omits is the stack's. Its sub-item (`memberIssue`) carries its own criteria, never the stack's. A split part (`splitIssue`) still carries the parent's criteria as its share.
 
 **Readiness at intake.** An item without acceptance criteria stops at intake with a comment naming what is missing. It is never guessed.
 
@@ -104,7 +104,7 @@ ponytail: selection by changed paths can miss indirect breakage; recording which
 
 ## 7. Stacks and splits: a final check of the whole
 
-The criteria of a stack (including a split item, which becomes one) belong to the whole feature; each member gets its share. After the last member, a **final check** runs every criterion of the whole against the finished stack branch, plus the full regression suite. If it fails, the run stops and shows the human the failure, with a one-click **Add a fix PR** that appends a member scoped to that failure. It is not added automatically: a failure only visible in combination is worth a person's look.
+The criteria of a stack (including a split item, which becomes one) belong to the whole feature; each member has its own. After the last member, a **final check** runs every criterion of the whole against the finished stack branch, plus the full regression suite. If it fails, the run stops and shows the human the failure, with a one-click **Add a fix PR** that appends a member scoped to that failure. It is not added automatically: a failure only visible in combination is worth a person's look.
 
 ## Configuration
 

@@ -155,8 +155,14 @@ export function createStack(ops: StackOps, members: Members) {
         const approved = suspendData.design as string;
         const proposed = (suspendData.proposed ?? []) as StackMember[];
 
+        // A proposed PR keeps the sections of the member with its title.
         const members =
-          resumeData.useProposed && proposed.length ? proposed : state.members;
+          resumeData.useProposed && proposed.length
+            ? proposed.map((p) => ({
+                ...state.members.find((m) => m.title === p.title),
+                ...p,
+              }))
+            : state.members;
 
         if (members !== state.members) {
           await ops.updateIssueSection(
