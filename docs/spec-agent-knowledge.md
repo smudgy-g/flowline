@@ -172,8 +172,8 @@ Coding agents run in the item's sandbox instead of on the host, so the sandbox, 
 2. **Project:** base branch and tracker (today's `flowline setup`).
 3. **Agents and sign-in:** choose one or more of Claude Code, Codex, OpenCode, Pi. For each, the developer chooses how to sign in, an API key or their subscription (OAuth), and setup does it attached to the terminal so Flowline never sees a credential:
    - API key, any agent: `sbx secret set <provider>` (anthropic, openai, google, xai, groq, aws, openrouter).
-   - Claude Code with a Claude subscription: one extra step: setup opens a Claude sandbox, the developer runs `/login` once and exits; the login is stored on the host for every later sandbox.
-   - Codex with a ChatGPT subscription: `sbx secret set openai --oauth` (browser on the host).
+   - Claude Code: an Anthropic API key by default. A Claude subscription is the alternative and takes one extra step: setup opens a Claude sandbox, the developer runs `/login` once and exits; the login is stored on the host for every later sandbox.
+   - Codex: an OpenAI API key or a ChatGPT subscription, equally (`sbx secret set openai --oauth`, browser on the host).
    - OpenCode: API keys only (no Claude subscription).
    - Pi: on the host as today (`pi auth login <provider>`).
 
