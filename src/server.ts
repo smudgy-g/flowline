@@ -11,7 +11,10 @@ import { realOps, realStackOps } from "./ops.ts";
 import { BOARD_ORIGINS, createFactory, laneState, list } from "./runs.ts";
 import { sandbox } from "./sandbox.ts";
 
-export async function startBoard(port = Number(process.env.PORT) || 4111, identity?: string) {
+export async function startBoard(
+  port = Number(process.env.PORT) || 4111,
+  identity?: string,
+) {
   await mkdir(stateRoot, { recursive: true });
 
   const factory: ReturnType<typeof createFactory> = createFactory(
@@ -24,20 +27,35 @@ export async function startBoard(port = Number(process.env.PORT) || 4111, identi
   const app = new Hono();
   app.use("*", cors({ origin: BOARD_ORIGINS }));
 
-  if (identity) app.get('/board/_identity', c => c.json({ identity, pid: process.pid }));
+  if (identity)
+    app.get("/board/_identity", (c) => c.json({ identity, pid: process.pid }));
 
   // Mastra's ApiRoute union hides `handler` from the type, but a registered route always carries one.
-  for (const route of (factory.getServer()?.apiRoutes ?? []) as Array<{ method: string; path: string; handler?: any }>)
+  for (const route of (factory.getServer()?.apiRoutes ?? []) as Array<{
+    method: string;
+    path: string;
+    handler?: any;
+  }>)
     if (route.handler) app.on(route.method, route.path, route.handler);
 
   // Bound before anything is reported, and a busy port is a sentence, not a stack trace.
-  const server = await new Promise<ReturnType<typeof serve>>((resolve, reject) => {
-    const s = serve({ fetch: app.fetch, hostname: "127.0.0.1", port }, () => resolve(s));
-    s.on("error", (err: NodeJS.ErrnoException) =>
-      reject(err.code === "EADDRINUSE"
-        ? new Error(`Port ${port} is already in use (another board, or an SSH tunnel). Free it, or run with PORT=<other>.`)
-        : err));
-  });
+  const server = await new Promise<ReturnType<typeof serve>>(
+    (resolve, reject) => {
+      const s = serve({ fetch: app.fetch, hostname: "127.0.0.1", port }, () =>
+        resolve(s),
+      );
+
+      s.on("error", (err: NodeJS.ErrnoException) =>
+        reject(
+          err.code === "EADDRINUSE"
+            ? new Error(
+                `Port ${port} is already in use (another board, or an SSH tunnel). Free it, or run with PORT=<other>.`,
+              )
+            : err,
+        ),
+      );
+    },
+  );
 
   await pruneSandboxes(factory);
   return { factory, server, url: `http://localhost:${port}/board` };
@@ -65,7 +83,8 @@ async function pruneSandboxes(factory: ReturnType<typeof createFactory>) {
       const mount = box.workspaces?.[0];
 
       const mine = m[1]
-        ? mount?.startsWith(`${stateRoot}/cache/run-`) && mount.endsWith("/scratch")
+        ? mount?.startsWith(`${stateRoot}/cache/run-`) &&
+          mount.endsWith("/scratch")
         : mount === `${config.worktrees}${m[2]}`;
 
       if (mine) await sandbox.remove(m[2], !!m[1]);

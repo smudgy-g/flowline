@@ -17,7 +17,12 @@ export type Finding = {
   line: number;
   description: string;
 };
-export type UatReport = { ref: string; commit: string; pass: boolean; detail: string };
+export type UatReport = {
+  ref: string;
+  commit: string;
+  pass: boolean;
+  detail: string;
+};
 
 export const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -142,9 +147,13 @@ export function parsePlan(
  * (1-based, within the plan). None, or no such line: [].
  */
 export function parseUnfinished(reply: string, total: number): number[] {
-  const line = [...reply.matchAll(/^\W*Unfinished steps:(.*)$/gim)].at(-1)?.[1] ?? "";
+  const line =
+    [...reply.matchAll(/^\W*Unfinished steps:(.*)$/gim)].at(-1)?.[1] ?? "";
+
   const numbers = [...line.matchAll(/\d+/g)].map(Number);
-  return [...new Set(numbers)].filter((n) => n >= 1 && n <= total).sort((a, b) => a - b);
+  return [...new Set(numbers)]
+    .filter((n) => n >= 1 && n <= total)
+    .sort((a, b) => a - b);
 }
 
 /** The steps from the planner's last ```json block, or null when it has none or it is malformed. */
@@ -442,7 +451,11 @@ export const tagged = (skill: string, findings: Finding[]): Finding[] =>
   findings.map((f) => ({ ...f, description: `[${skill}] ${f.description}` }));
 
 /** The issue body with one form section's text replaced (added at the end when missing). */
-export function replaceSection(body: string, name: string, text: string): string {
+export function replaceSection(
+  body: string,
+  name: string,
+  text: string,
+): string {
   const lines = body.split("\n");
 
   const start = lines.findIndex(

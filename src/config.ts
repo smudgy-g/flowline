@@ -10,7 +10,10 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
 /** Where the factory's own code, skills and trackers live. */
-export const installRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+export const installRoot = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+);
 
 /** The project this factory works on: the nearest ancestor of the working directory holding `.factory/config.json`. */
 export const projectRoot = (() => {
@@ -22,7 +25,9 @@ export const projectRoot = (() => {
     if (existsSync(join(dir, ".factory/config.json"))) return dir;
 
     if (dirname(dir) === dir)
-      throw new Error("No .factory/config.json here or above. Run `flowline setup` in your repository.");
+      throw new Error(
+        "No .factory/config.json here or above. Run `flowline setup` in your repository.",
+      );
   }
 })();
 
@@ -33,26 +38,45 @@ export const projectRoot = (() => {
 const stateHome = process.env.XDG_STATE_HOME || join(homedir(), ".local/state");
 const stateName = `${basename(projectRoot)}-${createHash("sha256").update(projectRoot).digest("hex").slice(0, 8)}`;
 const legacyState = join(stateHome, "frankenstein", stateName);
+
 // Keep existing runs and board records reachable after the package rename.
-export const stateRoot = process.env.FACTORY_STATE ??
-  (existsSync(legacyState) ? legacyState : join(stateHome, "flowline", stateName));
+export const stateRoot =
+  process.env.FACTORY_STATE ??
+  (existsSync(legacyState)
+    ? legacyState
+    : join(stateHome, "flowline", stateName));
 
 const SkillName = z.string().regex(/^[a-z0-9-]+$/);
 /** An executable and its literal arguments; never a shell string. */
 const Command = z.tuple([z.string().trim().min(1)]).rest(z.string());
+
 /** A path inside the project, with no parent-directory escape. */
-const ProjectPath = z.string().regex(/^(?!.*(?:^|\/)\.\.(?:\/|$))[a-zA-Z0-9_.][a-zA-Z0-9_./-]*$/);
+const ProjectPath = z
+  .string()
+  .regex(/^(?!.*(?:^|\/)\.\.(?:\/|$))[a-zA-Z0-9_.][a-zA-Z0-9_./-]*$/);
+
 const Role = z.enum(["planner", "coder", "review", "tester"]);
 const Model = z.string().trim().min(1);
 const FallbackReason = z.enum(["usage-limit", "rate-limit", "unavailable"]);
 
-const ModelChoice = z.union([Model, z.strictObject({
-  primary: Model,
-  fallbacks: z.array(Model).default([]),
-  on: z.array(FallbackReason).default(["usage-limit", "rate-limit", "unavailable"]),
-})]);
+const ModelChoice = z.union([
+  Model,
+  z.strictObject({
+    primary: Model,
+    fallbacks: z.array(Model).default([]),
+    on: z
+      .array(FallbackReason)
+      .default(["usage-limit", "rate-limit", "unavailable"]),
+  }),
+]);
 
-const Models = z.strictObject({ planner: ModelChoice.optional(), coder: ModelChoice.optional(), review: ModelChoice.optional(), tester: ModelChoice.optional() });
+const Models = z.strictObject({
+  planner: ModelChoice.optional(),
+  coder: ModelChoice.optional(),
+  review: ModelChoice.optional(),
+  tester: ModelChoice.optional(),
+});
+
 export type ModelRole = z.infer<typeof Role>;
 
 export const Config = z.strictObject({
@@ -61,7 +85,10 @@ export const Config = z.strictObject({
   /** What the tracker calls this project, e.g. a GitHub `owner/name`. Defaults to the `origin` remote. */
   repo: z.string().min(1).optional(),
   /** The branch every task builds on and a finished change is aimed at. */
-  base: z.string().regex(/^[\w.-]+(\/[\w.-]+)*$/).default("main"),
+  base: z
+    .string()
+    .regex(/^[\w.-]+(\/[\w.-]+)*$/)
+    .default("main"),
   /** Where the factory creates each task's worktree, relative to the project. */
   worktrees: z.string().optional(),
   /** Outside the worktree, what agents may read (e.g. a schema repository). */
@@ -77,18 +104,33 @@ export const Config = z.strictObject({
   /** The microVM each work item gets; every project command runs inside it. */
   sandbox: z.strictObject({
     /** The sandbox kit or image with the project's toolchain. */
-    kit: z.string().min(1).regex(/^[a-zA-Z0-9][a-zA-Z0-9_./:@-]*$/),
+    kit: z
+      .string()
+      .min(1)
+      .regex(/^[a-zA-Z0-9][a-zA-Z0-9_./:@-]*$/),
     cpus: z.number().int().positive(),
-    memory: z.string().regex(/^[1-9]\d*[mg]$/).refine(v => v.endsWith('g') || parseInt(v) >= 512, 'minimum 512m'),
+    memory: z
+      .string()
+      .regex(/^[1-9]\d*[mg]$/)
+      .refine((v) => v.endsWith("g") || parseInt(v) >= 512, "minimum 512m"),
     /** Hosts a build sandbox may reach, e.g. package registries. Acceptance always runs with none. */
-    allowlist: z.array(z.string().regex(/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$/)).default([]),
+    allowlist: z
+      .array(
+        z.string().regex(/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$/),
+      )
+      .default([]),
     maxConcurrent: z.number().int().positive(),
   }),
   /**
    * Where work items come from and where a finished change goes (docs/tracker.md). A bare name is one of the
    * factory's own adapters (`local`, the default, or `github`); anything else is your command, run from the project.
    */
-  tracker: z.strictObject({ command: Command.optional(), env: z.record(z.string(), z.string()).default({}) }).prefault({}),
+  tracker: z
+    .strictObject({
+      command: Command.optional(),
+      env: z.record(z.string(), z.string()).default({}),
+    })
+    .prefault({}),
   /** What the factory runs in a work item's sandbox, in order. */
   commands: z.strictObject({
     /** Files `{changedCode}` expands to, as globs. */
@@ -107,51 +149,69 @@ export const Config = z.strictObject({
     preview: Command.optional(),
   }),
   /** Black-box acceptance of the pushed commit, in a fresh sandbox with no network. */
-  acceptance: z.strictObject({
-    /** Project paths archived from the base branch; the adapter and its fixtures. A task branch cannot change them. */
-    inputs: z.array(ProjectPath).min(1).default([".factory/acceptance"]),
-    /** Run from the pinned inputs; prints the verdict as JSON on stdout. */
-    command: Command.default(["bash", ".factory/acceptance/run.sh"]),
-    /** Optional operator-owned directory (images, fixtures) mounted read-only; absolute, or relative to the project. */
-    assets: z.string().optional(),
-    env: z.record(z.string(), z.string()).default({}),
-  }).prefault({}),
-  skills: z.strictObject({
-    /** Skill packs copied into each worktree's .agents/skills: a bare name ships with the factory, a path is yours. */
-    packs: z.array(z.string()).min(1).default(["core"]),
-    coder: z.strictObject({
-      /** Given to every coder call. */
-      always: z.array(SkillName).default([]),
-      /** Parts of the codebase: a coder call touching (or planned to touch) a matching path gets its skills. */
-      areas: z
-        .record(z.string(), z.strictObject({ paths: z.array(z.string()).min(1), skills: z.array(SkillName) }))
-        .default({}),
-    }).prefault({}),
-    /** The standard lane's extra code reviewers, beside the usual one. */
-    codeReviewers: z.array(SkillName).default([]),
-  }).prefault({}),
+  acceptance: z
+    .strictObject({
+      /** Project paths archived from the base branch; the adapter and its fixtures. A task branch cannot change them. */
+      inputs: z.array(ProjectPath).min(1).default([".factory/acceptance"]),
+      /** Run from the pinned inputs; prints the verdict as JSON on stdout. */
+      command: Command.default(["bash", ".factory/acceptance/run.sh"]),
+      /** Optional operator-owned directory (images, fixtures) mounted read-only; absolute, or relative to the project. */
+      assets: z.string().optional(),
+      env: z.record(z.string(), z.string()).default({}),
+    })
+    .prefault({}),
+  skills: z
+    .strictObject({
+      /** Skill packs copied into each worktree's .agents/skills: a bare name ships with the factory, a path is yours. */
+      packs: z.array(z.string()).min(1).default(["core"]),
+      coder: z
+        .strictObject({
+          /** Given to every coder call. */
+          always: z.array(SkillName).default([]),
+          /** Parts of the codebase: a coder call touching (or planned to touch) a matching path gets its skills. */
+          areas: z
+            .record(
+              z.string(),
+              z.strictObject({
+                paths: z.array(z.string()).min(1),
+                skills: z.array(SkillName),
+              }),
+            )
+            .default({}),
+        })
+        .prefault({}),
+      /** The standard lane's extra code reviewers, beside the usual one. */
+      codeReviewers: z.array(SkillName).default([]),
+    })
+    .prefault({}),
 });
 
 const configFile = join(projectRoot, ".factory/config.json");
 const parsed = Config.safeParse(JSON.parse(readFileSync(configFile, "utf8")));
 
 if (!parsed.success) {
-  const problems = parsed.error.issues.map(i => {
+  const problems = parsed.error.issues.map((i) => {
     const at = i.path.join(".");
 
     return i.code === "unrecognized_keys"
-      ? i.keys.map(k => `${at ? `${at}.` : ""}${k}: not a setting`).join("\n  ")
+      ? i.keys
+          .map((k) => `${at ? `${at}.` : ""}${k}: not a setting`)
+          .join("\n  ")
       : `${at || "(top level)"}: ${i.message}`;
   });
 
-  throw new Error(`Invalid ${configFile}:\n  ${problems.join("\n  ")}\nSettings: docs/config.md`);
+  throw new Error(
+    `Invalid ${configFile}:\n  ${problems.join("\n  ")}\nSettings: docs/config.md`,
+  );
 }
 
 const raw = parsed.data;
 
 /** Reload only model choices: changing base, tracker or sandbox settings still requires a board restart. */
 export function currentModels() {
-  return Models.parse(JSON.parse(readFileSync(configFile, "utf8")).models ?? {});
+  return Models.parse(
+    JSON.parse(readFileSync(configFile, "utf8")).models ?? {},
+  );
 }
 
 export async function setModel(role: ModelRole, model: string) {
@@ -159,8 +219,13 @@ export async function setModel(role: ModelRole, model: string) {
   Model.parse(model);
   const profile = JSON.parse(readFileSync(configFile, "utf8"));
   const previous = currentModels()[role];
-  profile.models = { ...currentModels(), [role]: typeof previous === "string" || !previous
-    ? model : { ...previous, primary: model } };
+  profile.models = {
+    ...currentModels(),
+    [role]:
+      typeof previous === "string" || !previous
+        ? model
+        : { ...previous, primary: model },
+  };
   const temp = `${configFile}.${process.pid}.tmp`;
   await writeFile(temp, `${JSON.stringify(profile, null, 2)}\n`);
   await rename(temp, configFile);
@@ -172,33 +237,50 @@ const git = (...args: string[]) =>
 /** `owner/name` from the `origin` remote, so a GitHub tracker needs no configuration of its own. */
 const fromOrigin = () => {
   try {
-    return /([^/:]+\/[^/]+?)(?:\.git)?$/.exec(git("remote", "get-url", "origin"))?.[1];
-  } catch { return undefined; }
+    return /([^/:]+\/[^/]+?)(?:\.git)?$/.exec(
+      git("remote", "get-url", "origin"),
+    )?.[1];
+  } catch {
+    return undefined;
+  }
 };
 
 const repo = raw.repo ?? fromOrigin() ?? basename(projectRoot);
 
 /** A bare adapter name ships with the factory; anything else is the project's own command. */
-function trackerCommand(command?: [string, ...string[]]): [string, ...string[]] {
+function trackerCommand(
+  command?: [string, ...string[]],
+): [string, ...string[]] {
   const [name, ...rest] = command ?? ["local"];
 
   if (rest.length || !/^[a-z][a-z0-9-]*$/.test(name)) return command!;
 
   const builtin = join(installRoot, "trackers", `${name}.mjs`);
 
-  if (!existsSync(builtin)) throw new Error(`No tracker adapter called "${name}" (try local or github)`);
+  if (!existsSync(builtin))
+    throw new Error(
+      `No tracker adapter called "${name}" (try local or github)`,
+    );
 
   return ["node", builtin];
 }
 
-const at = (path: string) => resolve(projectRoot, path.replaceAll("{repo}", basename(projectRoot)));
+const at = (path: string) =>
+  resolve(projectRoot, path.replaceAll("{repo}", basename(projectRoot)));
 
 const legacyWorktrees = at("../{repo}-worktrees");
 
-const defaultWorktrees = existsSync(legacyWorktrees) &&
-  git("worktree", "list", "--porcelain").split("\n").some(line =>
-    line.startsWith(`worktree ${legacyWorktrees}/`) && existsSync(line.slice(9)))
-  ? legacyWorktrees : join(stateRoot, "worktrees");
+const defaultWorktrees =
+  existsSync(legacyWorktrees) &&
+  git("worktree", "list", "--porcelain")
+    .split("\n")
+    .some(
+      (line) =>
+        line.startsWith(`worktree ${legacyWorktrees}/`) &&
+        existsSync(line.slice(9)),
+    )
+    ? legacyWorktrees
+    : join(stateRoot, "worktrees");
 
 export const config = {
   repo,
@@ -211,11 +293,16 @@ export const config = {
   sandbox: raw.sandbox,
   tracker: { ...raw.tracker, command: trackerCommand(raw.tracker.command) },
   commands: raw.commands,
-  acceptance: { ...raw.acceptance, assets: raw.acceptance.assets && at(raw.acceptance.assets) },
+  acceptance: {
+    ...raw.acceptance,
+    assets: raw.acceptance.assets && at(raw.acceptance.assets),
+  },
   skills: {
     ...raw.skills,
     // A bare name is one of the factory's own packs; anything with a separator is the project's.
-    packs: raw.skills.packs.map((pack) => (/[/.]/.test(pack) ? at(pack) : join(installRoot, "skills", pack))),
+    packs: raw.skills.packs.map((pack) =>
+      /[/.]/.test(pack) ? at(pack) : join(installRoot, "skills", pack),
+    ),
   },
   readable: raw.readable.map(at),
 };

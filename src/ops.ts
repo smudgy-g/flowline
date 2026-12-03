@@ -18,17 +18,20 @@ import {
 import { z } from "zod";
 import { basename, dirname, join, matchesGlob } from "node:path";
 import { promisify } from "node:util";
-import { config, currentModels, installRoot, projectRoot, stateRoot } from "./config.ts";
-import { sandbox } from './sandbox.ts';
-import { projectCommands } from './project-commands.ts';
-import { taskGitEnv } from './worktree-git.ts';
-import { tracker } from './tracker.ts';
+import {
+  config,
+  currentModels,
+  installRoot,
+  projectRoot,
+  stateRoot,
+} from "./config.ts";
+import { sandbox } from "./sandbox.ts";
+import { projectCommands } from "./project-commands.ts";
+import { taskGitEnv } from "./worktree-git.ts";
+import { tracker } from "./tracker.ts";
 import type { Ops } from "./fast-lane.ts";
 import type { StackOps } from "./stack.ts";
-import {
-  sha256,
-  type Issue,
-} from "./rules.ts";
+import { sha256, type Issue } from "./rules.ts";
 
 export { installRoot, projectRoot, stateRoot } from "./config.ts";
 
@@ -39,13 +42,17 @@ export const issueRepo = config.repo;
 /** A distinct worker name prevents two workers claiming the same issue. */
 export const factoryName = (() => {
   try {
-    const name = readFileSync(`${homedir()}/.config/factory/name`, "utf8").trim();
+    const name = readFileSync(
+      `${homedir()}/.config/factory/name`,
+      "utf8",
+    ).trim();
 
     if (/^[a-z0-9][a-z0-9-]{0,30}$/.test(name)) return name;
   } catch {}
 
   return "factory";
 })();
+
 const claimLabel = `factory:${factoryName}`;
 
 async function claim(number: string): Promise<void> {
@@ -60,14 +67,12 @@ export async function releaseIssue(number: string): Promise<void> {
 /** Everything an acceptance run reads from the factory repo, extracted from one approved commit. */
 const acceptanceInputs = config.acceptance.inputs;
 
-
 /**
  * The environment for everything the factory runs. the board server once ran with NODE_ENV=production, which made a project's
  * tests render Vue in production mode and fail their snapshots, so it is never passed on.
  */
 const { NODE_ENV: _serverMode, ...inherited } = process.env;
 const exec = promisify(execFile);
-
 
 async function run(
   cwd: string,
@@ -79,10 +84,21 @@ async function run(
   try {
     const { stdout } = await exec(bin, args, {
       cwd,
-      env: { ...inherited,
+      env: {
+        ...inherited,
         // A board has no terminal: do not hang on an encrypted SSH key or an HTTPS credential prompt.
-        ...(bin === 'git' ? { GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND || 'ssh -o BatchMode=yes' } : {}),
-        ...(cwd.startsWith(worktrees) && (bin === 'git' || bin === 'bash') ? await taskGitEnv(client,cwd) : {}), ...env },
+        ...(bin === "git"
+          ? {
+              GIT_TERMINAL_PROMPT: "0",
+              GIT_SSH_COMMAND:
+                process.env.GIT_SSH_COMMAND || "ssh -o BatchMode=yes",
+            }
+          : {}),
+        ...(cwd.startsWith(worktrees) && (bin === "git" || bin === "bash")
+          ? await taskGitEnv(client, cwd)
+          : {}),
+        ...env,
+      },
       maxBuffer: 64 * 1024 * 1024,
     });
 
@@ -135,7 +151,8 @@ const GATE_MINUTES = 40;
 export const historyDir = (worktree: string) => {
   const item = basename(worktree);
 
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9-]*$/.test(item)) throw Error('Invalid work item');
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9-]*$/.test(item))
+    throw Error("Invalid work item");
 
   return `${stateRoot}/items/${item}`;
 };
@@ -147,8 +164,7 @@ export const historyFile = (worktree: string) =>
 export const checksLog = (worktree: string) =>
   `${historyDir(worktree)}/checks.log`;
 
-const archiveDir = (workItem: string) =>
-  `${stateRoot}/history/${workItem}`;
+const archiveDir = (workItem: string) => `${stateRoot}/history/${workItem}`;
 
 /**
  * A stack has no worktree (nobody edits its branch directly), so its record lives in the factory's data: the
@@ -173,7 +189,6 @@ async function addEntry(dir: string, title: string, body = ""): Promise<void> {
 /** Adds one entry to the work item's history. */
 const record = (worktree: string, title: string, body?: string) =>
   addEntry(historyDir(worktree), title, body);
-
 
 const exists = (path: string) =>
   lstat(path).then(
@@ -224,7 +239,10 @@ async function addSkills(dir: string, extra: string[] = []): Promise<void> {
   const names: string[] = [];
 
   for (const pack of config.skills.packs) {
-    await cp(pack, `${dir}/.agents/skills`, { recursive: true, dereference: true });
+    await cp(pack, `${dir}/.agents/skills`, {
+      recursive: true,
+      dereference: true,
+    });
     names.push(...(await readdir(pack)));
   }
 
@@ -253,19 +271,21 @@ export async function changedFiles(
 ): Promise<string[]> {
   since ??= await forkPoint(worktree);
 
-  const tracked = await run(worktree, "git", [
-    "diff",
-    "--name-only",
-    "-z",
-    since,
-  ], {}, true);
+  const tracked = await run(
+    worktree,
+    "git",
+    ["diff", "--name-only", "-z", since],
+    {},
+    true,
+  );
 
-  const untracked = await run(worktree, "git", [
-    "ls-files",
-    "--others",
-    "--exclude-standard",
-    "-z",
-  ], {}, true);
+  const untracked = await run(
+    worktree,
+    "git",
+    ["ls-files", "--others", "--exclude-standard", "-z"],
+    {},
+    true,
+  );
 
   const files = [
     ...new Set(`${tracked}\0${untracked}`.split("\0").filter(Boolean)),
@@ -302,18 +322,32 @@ async function fingerprint(worktree: string): Promise<string> {
 async function inspect(worktree: string) {
   await checkWorktree(worktree);
   const files = await changedFiles(worktree);
-  const matches = (file: string, patterns: string[]) => patterns.some(p => matchesGlob(file, p));
-  const blocked = files.filter(file => matches(file, config.paths.protected));
 
-  if (blocked.length) throw new Error(`Protected paths changed: ${blocked.join(", ")}`);
+  const matches = (file: string, patterns: string[]) =>
+    patterns.some((p) => matchesGlob(file, p));
 
-  return { files, sensitive: files.filter(file => matches(file, config.paths.sensitive)) };
+  const blocked = files.filter((file) => matches(file, config.paths.protected));
+
+  if (blocked.length)
+    throw new Error(`Protected paths changed: ${blocked.join(", ")}`);
+
+  return {
+    files,
+    sensitive: files.filter((file) => matches(file, config.paths.sensitive)),
+  };
 }
 
 /** Project formatters and fixers, so a fixable rule never costs the coder a round. */
 async function autofix(worktree: string): Promise<void> {
-  const files = (await Promise.all((await changedFiles(worktree)).map(async f => await exists(`${worktree}/${f}`) ? f : ''))).filter(Boolean);
-  const fixed = await projectCommands(worktree,config.commands.autofix,files);
+  const files = (
+    await Promise.all(
+      (await changedFiles(worktree)).map(async (f) =>
+        (await exists(`${worktree}/${f}`)) ? f : "",
+      ),
+    )
+  ).filter(Boolean);
+
+  const fixed = await projectCommands(worktree, config.commands.autofix, files);
 
   if (!fixed.ok) throw Error(`${fixed.gate}: ${fixed.output}`);
 }
@@ -323,11 +357,17 @@ async function autofix(worktree: string): Promise<void> {
  * the record: it lives in the factory's own data, outside the sandbox mount.
  */
 async function coderChecked(worktree: string): Promise<boolean> {
-  const recorded = await readFile(`${historyDir(worktree)}/checked-tree`, "utf8").catch(() => "");
+  const recorded = await readFile(
+    `${historyDir(worktree)}/checked-tree`,
+    "utf8",
+  ).catch(() => "");
 
   if (!recorded) return false;
 
-  const now = await run(worktree, "bash", [`${installRoot}/scripts/content-tree.sh`]);
+  const now = await run(worktree, "bash", [
+    `${installRoot}/scripts/content-tree.sh`,
+  ]);
+
   return recorded.trim() === now;
 }
 
@@ -336,7 +376,13 @@ async function coderChecked(worktree: string): Promise<boolean> {
  * branch, so files that live only in the local checkout would silently not be there. Say so before a run starts.
  */
 async function onBase(base: string, path: string): Promise<void> {
-  const found = await run(projectRoot, "git", ["ls-tree", "--name-only", `origin/${base}`, "--", path]);
+  const found = await run(projectRoot, "git", [
+    "ls-tree",
+    "--name-only",
+    `origin/${base}`,
+    "--",
+    path,
+  ]);
 
   if (!found)
     throw new Error(
@@ -355,8 +401,14 @@ async function remoteHead(worktree: string, branch: string): Promise<string> {
 export async function newerUatInputs(
   baseline: string,
 ): Promise<{ head: string; files: string[] } | null> {
-  await run(projectRoot, "git", ["fetch", "origin", config.base]).catch(() => "");
-  const head = await run(projectRoot, "git", ["rev-parse", `origin/${config.base}`]);
+  await run(projectRoot, "git", ["fetch", "origin", config.base]).catch(
+    () => "",
+  );
+
+  const head = await run(projectRoot, "git", [
+    "rev-parse",
+    `origin/${config.base}`,
+  ]);
 
   if (head === baseline) return null;
 
@@ -381,24 +433,38 @@ export async function branchDiff(worktree: string): Promise<string> {
   const base = await forkPoint(worktree);
 
   const untracked = (
-    await run(worktree, "git", [
-      "ls-files",
-      "--others",
-      "--exclude-standard",
-      "-z",
-    ], {}, true)
+    await run(
+      worktree,
+      "git",
+      ["ls-files", "--others", "--exclude-standard", "-z"],
+      {},
+      true,
+    )
   )
     .split("\0")
     .filter(Boolean);
 
   // `git diff --no-index` exits 1 when the files differ, which is always here.
-  const gitEnv = { ...inherited, ...await taskGitEnv(client,worktree) };
+  const gitEnv = { ...inherited, ...(await taskGitEnv(client, worktree)) };
 
   const added = await Promise.all(
     untracked.map((file) =>
-      exec("git", ["diff", "--no-index", "--no-ext-diff", "--no-textconv", "--", "/dev/null", file], {
-        cwd: worktree, env: gitEnv,
-      }).then(
+      exec(
+        "git",
+        [
+          "diff",
+          "--no-index",
+          "--no-ext-diff",
+          "--no-textconv",
+          "--",
+          "/dev/null",
+          file,
+        ],
+        {
+          cwd: worktree,
+          env: gitEnv,
+        },
+      ).then(
         (r) => r.stdout,
         (e: { stdout?: string }) => e.stdout ?? "",
       ),
@@ -412,13 +478,22 @@ export async function branchDiff(worktree: string): Promise<string> {
 export async function factoryIssues(): Promise<
   Array<{ number: string; title: string; url: string; stack: boolean }>
 > {
-  return (await tracker.list()).map((i) => ({ number: i.id, title: i.title, url: i.url, stack: i.stack }));
+  return (await tracker.list()).map((i) => ({
+    number: i.id,
+    title: i.title,
+    url: i.url,
+    stack: i.stack,
+  }));
 }
 
 /** The board's words for a delivered change: OPEN, MERGED or CLOSED. */
 export async function prState(url: string): Promise<string> {
   const { state } = await tracker.delivered(url);
-  return state === 'accepted' ? 'MERGED' : state === 'rejected' ? 'CLOSED' : 'OPEN';
+  return state === "accepted"
+    ? "MERGED"
+    : state === "rejected"
+      ? "CLOSED"
+      : "OPEN";
 }
 
 /**
@@ -444,23 +519,26 @@ export async function removeTask(
       const uncommitted = await changedFiles(worktree, "HEAD");
 
       if (uncommitted.length)
-        throw new Error(`Uncommitted changes in ${workItem}: ${uncommitted.join(", ")}`);
+        throw new Error(
+          `Uncommitted changes in ${workItem}: ${uncommitted.join(", ")}`,
+        );
     }
   }
 
-  await sandbox.remove(workItem,true);
+  await sandbox.remove(workItem, true);
   await sandbox.remove(workItem);
 
   if (await exists(worktree)) {
     // Remove by the trusted registration, not a .git pointer supplied by the project.
-    await taskGitEnv(client,worktree);
-    await rm(worktree,{recursive:true});
-    await run(client,'git',['worktree','prune']);
+    await taskGitEnv(client, worktree);
+    await rm(worktree, { recursive: true });
+    await run(client, "git", ["worktree", "prune"]);
   }
 
-  if (await run(client,'git',['branch','--list',workItem])) await run(client,'git',['branch','-D',workItem]);
+  if (await run(client, "git", ["branch", "--list", workItem]))
+    await run(client, "git", ["branch", "-D", workItem]);
 
-  await rm(`${historyDir(worktree)}/worktree`,{force:true});
+  await rm(`${historyDir(worktree)}/worktree`, { force: true });
 }
 
 /**
@@ -471,7 +549,13 @@ export async function localBaseBehind(): Promise<number | undefined> {
   try {
     await run(client, "git", ["fetch", "origin", config.base]);
 
-    return Number(await run(client, "git", ["rev-list", "--count", `refs/heads/${config.base}..refs/remotes/origin/${config.base}`]));
+    return Number(
+      await run(client, "git", [
+        "rev-list",
+        "--count",
+        `refs/heads/${config.base}..refs/remotes/origin/${config.base}`,
+      ]),
+    );
   } catch {
     return undefined;
   }
@@ -488,21 +572,29 @@ export async function closeIssue(
   await tracker.release(number);
 }
 
-
 export async function ownsWorktree(worktree: string): Promise<boolean> {
-  return (await readFile(`${historyDir(worktree)}/worktree`,'utf8').catch(()=>'')) === worktree;
+  return (
+    (await readFile(`${historyDir(worktree)}/worktree`, "utf8").catch(
+      () => "",
+    )) === worktree
+  );
 }
 
 export async function prepareSandbox(item: string, worktree: string) {
-  if (!await ownsWorktree(worktree)) throw Error('Worktree is not registered to this factory');
+  if (!(await ownsWorktree(worktree)))
+    throw Error("Worktree is not registered to this factory");
 
   await checkWorktree(worktree);
-  const existing = (await sandbox.list()).find(s=>s.name === `fx-${item}`);
+  const existing = (await sandbox.list()).find((s) => s.name === `fx-${item}`);
 
-  if (!existing) await sandbox.create(item,worktree);
-  else if (existing.workspaces?.length !== 1 || existing.workspaces[0] !== worktree) throw Error('Unexpected sandbox workspace');
+  if (!existing) await sandbox.create(item, worktree);
+  else if (
+    existing.workspaces?.length !== 1 ||
+    existing.workspaces[0] !== worktree
+  )
+    throw Error("Unexpected sandbox workspace");
 
-  const setup = await projectCommands(worktree,config.commands.setup);
+  const setup = await projectCommands(worktree, config.commands.setup);
 
   if (!setup.ok) throw Error(`${setup.gate}: ${setup.output}`);
 }
@@ -511,50 +603,117 @@ export async function prepareSandbox(item: string, worktree: string) {
  * Runs the acceptance command in a fresh network-less sandbox and returns its verdict for `commit`; an adapter that
  * exits nonzero is an infrastructure failure. `inputs` (the adapter) and `source/project.tar` are mounted read-only.
  */
-export async function offlineAcceptance(item: string, a: { inputs: string; source: string; scratch: string; commit: string; ref: string; assets?: string }) {
+export async function offlineAcceptance(
+  item: string,
+  a: {
+    inputs: string;
+    source: string;
+    scratch: string;
+    commit: string;
+    ref: string;
+    assets?: string;
+  },
+) {
   // Never reuse an offline sandbox, even after an infrastructure failure.
-  await sandbox.remove(item,true);
+  await sandbox.remove(item, true);
 
   try {
-    await sandbox.create(item,a.scratch,true,[a.inputs,a.source,...(a.assets ? [a.assets] : [])]);
+    await sandbox.create(item, a.scratch, true, [
+      a.inputs,
+      a.source,
+      ...(a.assets ? [a.assets] : []),
+    ]);
 
-    const result = await sandbox.exec(item,config.acceptance.command,{offline:true,workdir:a.inputs,timeoutMinutes:60,
-      env:{...config.acceptance.env,FACTORY_ACCEPTANCE:'1',INPUTS:a.inputs,PROJECT_ARCHIVE:`${a.source}/project.tar`,
-        ...(a.assets ? {ASSETS:a.assets} : {}),REPO:config.repo,REF:a.ref,COMMIT:a.commit}});
+    const result = await sandbox.exec(item, config.acceptance.command, {
+      offline: true,
+      workdir: a.inputs,
+      timeoutMinutes: 60,
+      env: {
+        ...config.acceptance.env,
+        FACTORY_ACCEPTANCE: "1",
+        INPUTS: a.inputs,
+        PROJECT_ARCHIVE: `${a.source}/project.tar`,
+        ...(a.assets ? { ASSETS: a.assets } : {}),
+        REPO: config.repo,
+        REF: a.ref,
+        COMMIT: a.commit,
+      },
+    });
 
-    if (result.code !== 0) throw Error(`Acceptance adapter failed (${result.code}): ${result.output.slice(-3000)}`);
+    if (result.code !== 0)
+      throw Error(
+        `Acceptance adapter failed (${result.code}): ${result.output.slice(-3000)}`,
+      );
 
-    return z.strictObject({ commit: z.literal(a.commit), pass: z.boolean(), detail: z.string().min(1) }).parse(JSON.parse(result.stdout ?? result.output));
-  } finally { await sandbox.remove(item,true); }
+    return z
+      .strictObject({
+        commit: z.literal(a.commit),
+        pass: z.boolean(),
+        detail: z.string().min(1),
+      })
+      .parse(JSON.parse(result.stdout ?? result.output));
+  } finally {
+    await sandbox.remove(item, true);
+  }
 }
 
 /**
  * `flowline setup sandbox|acceptance`: a detached checkout of the base branch, removed afterwards. The setup agent may
  * write only its scripts and proposals there (factory-pi.mjs); `untracked` lists what else a try left behind.
  */
-export async function withSetupCheckout<T>(work: (dir: string, tools: {
-  ask(prompt: string): Promise<string>;
-  untracked(): Promise<string[]>;
-  /** Archives the checkout's commit (not the agent's files) to `file`; returns the commit. */
-  archive(file: string): Promise<string>;
-}) => Promise<T>): Promise<T> {
+export async function withSetupCheckout<T>(
+  work: (
+    dir: string,
+    tools: {
+      ask(prompt: string): Promise<string>;
+      untracked(): Promise<string[]>;
+      /** Archives the checkout's commit (not the agent's files) to `file`; returns the commit. */
+      archive(file: string): Promise<string>;
+    },
+  ) => Promise<T>,
+): Promise<T> {
   await run(client, "git", ["fetch", "origin", config.base]);
   const dir = `${worktrees}setup-${Date.now()}`;
-  await run(client, "git", ["-c", "core.hooksPath=/dev/null", "worktree", "add", "--detach", dir, `origin/${config.base}`]);
+  await run(client, "git", [
+    "-c",
+    "core.hooksPath=/dev/null",
+    "worktree",
+    "add",
+    "--detach",
+    dir,
+    `origin/${config.base}`,
+  ]);
   const planner = currentModels().planner;
 
   try {
     return await work(dir, {
       async ask(prompt) {
         await checkWorktree(dir);
-        return run(installRoot, "node", [`${installRoot}/scripts/factory-pi.mjs`, dir, "setup", prompt], {
-          FACTORY_PROJECT: projectRoot,
-          ...(planner ? { FACTORY_MODEL_POLICY: JSON.stringify(planner) } : {}),
-        });
+        return run(
+          installRoot,
+          "node",
+          [`${installRoot}/scripts/factory-pi.mjs`, dir, "setup", prompt],
+          {
+            FACTORY_PROJECT: projectRoot,
+            ...(planner
+              ? { FACTORY_MODEL_POLICY: JSON.stringify(planner) }
+              : {}),
+          },
+        );
       },
       async untracked() {
-        return (await run(dir, "git", ["status", "--porcelain", "--untracked-files=all", "-z"], {}, true))
-          .split("\0").filter(line => line.startsWith("?? ")).map(line => line.slice(3));
+        return (
+          await run(
+            dir,
+            "git",
+            ["status", "--porcelain", "--untracked-files=all", "-z"],
+            {},
+            true,
+          )
+        )
+          .split("\0")
+          .filter((line) => line.startsWith("?? "))
+          .map((line) => line.slice(3));
       },
       async archive(file) {
         await run(dir, "git", ["archive", "-o", file, "HEAD"]);
@@ -590,10 +749,25 @@ export const realOps: Ops = {
    * own worktree all it likes: acceptance runs what a human merged into the base branch, and nothing else.
    */
   async uatBaseline(at = `origin/${config.base}`, after) {
-    await run(projectRoot, "git", ["fetch", "origin", config.base]).catch(() => "");
-    const commit = await run(projectRoot, "git", ["rev-parse", "--verify", `${at}^{commit}`]);
-    await run(projectRoot, "git", ["merge-base", "--is-ancestor", commit, `origin/${config.base}`]).catch(() => {
-      throw new Error(`Acceptance inputs must be on ${config.base}: ${commit} is not`);
+    await run(projectRoot, "git", ["fetch", "origin", config.base]).catch(
+      () => "",
+    );
+
+    const commit = await run(projectRoot, "git", [
+      "rev-parse",
+      "--verify",
+      `${at}^{commit}`,
+    ]);
+
+    await run(projectRoot, "git", [
+      "merge-base",
+      "--is-ancestor",
+      commit,
+      `origin/${config.base}`,
+    ]).catch(() => {
+      throw new Error(
+        `Acceptance inputs must be on ${config.base}: ${commit} is not`,
+      );
     });
 
     // Forward only along the base branch, so a run can't be pointed back at inputs it already failed.
@@ -646,22 +820,39 @@ export const realOps: Ops = {
     await onBase(base, ".factory");
 
     // The tracker's id leads the name, so accept any safe ref: no option-like or traversing names.
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/.test(branch) || branch.includes('..')) throw Error('Invalid task branch');
+    if (
+      !/^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/.test(branch) ||
+      branch.includes("..")
+    )
+      throw Error("Invalid task branch");
 
     const worktree = `${worktrees}${branch}`;
 
     if (await exists(worktree)) {
       await checkWorktree(worktree);
 
-      if (await run(worktree,'git',['branch','--show-current']) !== branch || await baseOf(worktree) !== base) throw Error('Unexpected task registration');
+      if (
+        (await run(worktree, "git", ["branch", "--show-current"])) !== branch ||
+        (await baseOf(worktree)) !== base
+      )
+        throw Error("Unexpected task registration");
 
-      await prepareSandbox(branch,worktree);
+      await prepareSandbox(branch, worktree);
       return worktree;
     }
 
-    await run(client, 'git', ['-c','core.hooksPath=/dev/null','worktree','add','-b',branch,worktree,`origin/${base}`]);
-    await mkdir(historyDir(worktree),{recursive:true});
-    await writeFile(`${historyDir(worktree)}/worktree`,worktree);
+    await run(client, "git", [
+      "-c",
+      "core.hooksPath=/dev/null",
+      "worktree",
+      "add",
+      "-b",
+      branch,
+      worktree,
+      `origin/${base}`,
+    ]);
+    await mkdir(historyDir(worktree), { recursive: true });
+    await writeFile(`${historyDir(worktree)}/worktree`, worktree);
     await run(client, "git", ["config", `branch.${branch}.factoryBase`, base]);
     await checkWorktree(worktree);
     await mkdir(`${worktree}/.agents/artefacts`, { recursive: true });
@@ -682,7 +873,7 @@ export const realOps: Ops = {
       });
     }
 
-    await prepareSandbox(branch,worktree);
+    await prepareSandbox(branch, worktree);
     return worktree;
   },
 
@@ -696,10 +887,13 @@ export const realOps: Ops = {
       "node",
       [`${installRoot}/scripts/factory-pi.mjs`, worktree, role, prompt],
       {
-        FACTORY_TASK_GIT: JSON.stringify(await taskGitEnv(client,worktree)),
+        FACTORY_TASK_GIT: JSON.stringify(await taskGitEnv(client, worktree)),
         FACTORY_ITEM_RECORDS: historyDir(worktree),
         FACTORY_BASE: `origin/${await baseOf(worktree)}`,
-        FACTORY_READABLE: JSON.stringify([...config.readable, historyDir(worktree)]),
+        FACTORY_READABLE: JSON.stringify([
+          ...config.readable,
+          historyDir(worktree),
+        ]),
         FACTORY_TEST_PATHS: JSON.stringify(config.paths.tests),
         FACTORY_CODER_SKILLS: JSON.stringify(config.skills.coder),
         FACTORY_PROJECT: projectRoot,
@@ -723,7 +917,7 @@ export const realOps: Ops = {
   },
 
   async createIssue(title, body) {
-    return (await tracker.create('task', { title, body })).id;
+    return (await tracker.create("task", { title, body })).id;
   },
 
   async recordSplit(base, member, parts) {
@@ -734,13 +928,19 @@ export const realOps: Ops = {
   async runGates(worktree) {
     await checkWorktree(worktree);
     await mkdir(historyDir(worktree), { recursive: true });
-    const log = (text:string) => appendFile(checksLog(worktree),text);
+    const log = (text: string) => appendFile(checksLog(worktree), text);
     await autofix(worktree);
     const checked = await coderChecked(worktree);
 
-    if (checked) await log('\nCoder checks passed on this exact tree.\n');
+    if (checked) await log("\nCoder checks passed on this exact tree.\n");
 
-    const result = await projectCommands(worktree,[...(checked ? [] : config.commands.check),...config.commands.gates],[],log);
+    const result = await projectCommands(
+      worktree,
+      [...(checked ? [] : config.commands.check), ...config.commands.gates],
+      [],
+      log,
+    );
+
     await inspect(worktree);
     return result;
   },
@@ -786,50 +986,79 @@ export const realOps: Ops = {
   },
 
   async runUat(branch, baseline) {
-    const commit = await remoteHead(client,branch);
+    const commit = await remoteHead(client, branch);
 
-    if (!/^[a-f0-9]{40,64}$/.test(commit) || await run(client,'git',['rev-parse',`refs/heads/${branch}`]) !== commit) throw Error('Local task commit does not match remote');
+    if (
+      !/^[a-f0-9]{40,64}$/.test(commit) ||
+      (await run(client, "git", ["rev-parse", `refs/heads/${branch}`])) !==
+        commit
+    )
+      throw Error("Local task commit does not match remote");
 
     await realOps.uatBaseline(baseline);
     const root = `${stateRoot}/cache`;
-    await mkdir(root,{recursive:true});
-    const dir = await mkdtemp(`${root}/run-`), inputs = `${dir}/inputs`, scratch = `${dir}/scratch`, source = `${dir}/source`;
+    await mkdir(root, { recursive: true });
+
+    const dir = await mkdtemp(`${root}/run-`),
+      inputs = `${dir}/inputs`,
+      scratch = `${dir}/scratch`,
+      source = `${dir}/source`;
+
     let completed = false;
 
     try {
-      for (const sub of [inputs,scratch,source]) await mkdir(sub);
+      for (const sub of [inputs, scratch, source]) await mkdir(sub);
       // The adapter and its fixtures come from the base branch, never from the task branch under test.
-      await run(projectRoot,'git',['archive','-o',`${dir}/inputs.tar`,baseline,'--',...config.acceptance.inputs]);
-      await run(projectRoot,'tar',['-xf',`${dir}/inputs.tar`,'-C',inputs]);
-      await run(client,'git',['archive','-o',`${source}/project.tar`,commit]);
-      const verdict = await offlineAcceptance(branch,{inputs,source,scratch,commit,ref:branch,assets:config.acceptance.assets});
+      await run(projectRoot, "git", [
+        "archive",
+        "-o",
+        `${dir}/inputs.tar`,
+        baseline,
+        "--",
+        ...config.acceptance.inputs,
+      ]);
+      await run(projectRoot, "tar", ["-xf", `${dir}/inputs.tar`, "-C", inputs]);
+      await run(client, "git", [
+        "archive",
+        "-o",
+        `${source}/project.tar`,
+        commit,
+      ]);
+
+      const verdict = await offlineAcceptance(branch, {
+        inputs,
+        source,
+        scratch,
+        commit,
+        ref: branch,
+        assets: config.acceptance.assets,
+      });
+
       const report = { ref: branch, ...verdict };
-      await writeFile(join(dir,'report.json'),JSON.stringify(report));
+      await writeFile(join(dir, "report.json"), JSON.stringify(report));
       completed = true;
       return { run: dir, report };
     } finally {
       if (completed) {
-        await rm(scratch,{recursive:true,force:true});
-        await rm(source,{recursive:true,force:true});
-      } else await rm(dir,{recursive:true,force:true});
+        await rm(scratch, { recursive: true, force: true });
+        await rm(source, { recursive: true, force: true });
+      } else await rm(dir, { recursive: true, force: true });
     }
   },
 
   async openDraftPr(worktree, title, body) {
     const branch = await run(worktree, "git", ["branch", "--show-current"]);
-    return (await tracker.deliver(branch, await baseOf(worktree), title, body)).url;
+    return (await tracker.deliver(branch, await baseOf(worktree), title, body))
+      .url;
   },
 
   async commentOnIssue(number, text) {
     await tracker.comment(number, text);
   },
-
 };
-
 
 const splitFile = (branch: string, member: string) =>
   `${stackDir(branch)}/splits/${member}.json`;
-
 
 export const realStackOps: StackOps = {
   paused,
@@ -856,7 +1085,14 @@ export const realStackOps: StackOps = {
   },
 
   async createSubIssue(parent, title, body, after) {
-    return (await tracker.create('child', { title, body, parent, ...(after ? { after } : {}) })).id;
+    return (
+      await tracker.create("child", {
+        title,
+        body,
+        parent,
+        ...(after ? { after } : {}),
+      })
+    ).id;
   },
 
   async retitleIssue(number, title) {
@@ -871,7 +1107,13 @@ export const realStackOps: StackOps = {
     // Never use the read-only base checkout for an agent session.
     await run(client, "git", ["fetch", "origin", config.base]);
     const dir = `${worktrees}review-${Date.now()}`;
-    await run(client, "git", ["worktree", "add", "--detach", dir, `origin/${config.base}`]);
+    await run(client, "git", [
+      "worktree",
+      "add",
+      "--detach",
+      dir,
+      `origin/${config.base}`,
+    ]);
 
     try {
       await addSkills(dir);
@@ -882,7 +1124,10 @@ export const realStackOps: StackOps = {
   },
 
   async splitOf(branch, member) {
-    const text = await readFile(splitFile(branch, member), "utf8").catch(() => "");
+    const text = await readFile(splitFile(branch, member), "utf8").catch(
+      () => "",
+    );
+
     return text ? (JSON.parse(text) as string[]) : [];
   },
 
@@ -895,5 +1140,4 @@ export const realStackOps: StackOps = {
   async openStackPr(branch, title, body) {
     return (await tracker.deliver(branch, config.base, title, body)).url;
   },
-
 };

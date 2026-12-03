@@ -88,6 +88,7 @@ export type Ops = {
 };
 
 export const MAX_BUILD_CYCLES = 6;
+
 /** What a task builds on: the configured base, or a stack's branch. Checked, since it becomes a git argument. */
 export const Base = z
   .string()
@@ -156,7 +157,9 @@ export const LaneState = z.object({
   uatReport: z.any().optional(),
   prUrl: z.string(),
 });
+
 export type LaneState = z.infer<typeof LaneState>;
+
 export const initialState = (): LaneState => ({
   workItem: "",
   base: config.base,
@@ -198,6 +201,7 @@ const Resume = z.object({
 export const Waiting = z
   .object({ kind: z.string(), message: z.string() })
   .catchall(z.unknown());
+
 /** Inside one delivery attempt: is the build still good, and has the human approved its outcome? */
 const Build = z.object({ ok: z.boolean(), approved: z.boolean() });
 const Delivery = z.object({ uatPassed: z.boolean() });
@@ -257,7 +261,9 @@ export function guardedStep<
         resumeData: fromPause ? undefined : params.resumeData,
         // On `flowline retry` the step starts over, so an error payload is not treated as an earlier gate.
         suspendData:
-          fromPause || params.resumeData?.retry ? undefined : params.suspendData,
+          fromPause || params.resumeData?.retry
+            ? undefined
+            : params.suspendData,
         setState: (s: z.infer<S>) => params.setState(s),
       };
 
@@ -411,7 +417,9 @@ export function createFastLane(ops: Ops) {
 
       // A split: this run keeps the first part and the plan is redrafted for it alone. The other parts become
       // sub-issues when a stack member finishes (stack.ts), or new issues now.
-      const parts = (resumeData?.split ?? []).map((p) => p.trim()).filter(Boolean);
+      const parts = (resumeData?.split ?? [])
+        .map((p) => p.trim())
+        .filter(Boolean);
 
       if (parts.length > 1 && suspendData?.kind === "plan-approval") {
         state = {
@@ -422,7 +430,11 @@ export function createFastLane(ops: Ops) {
         await setState(state);
 
         if (state.base !== config.base)
-          await ops.recordSplit(state.base, state.issue!.number, parts.slice(1));
+          await ops.recordSplit(
+            state.base,
+            state.issue!.number,
+            parts.slice(1),
+          );
 
         await ops.record(
           state.worktree,
@@ -536,7 +548,11 @@ export function createFastLane(ops: Ops) {
               "planner",
               planPrompt(
                 state.issue!,
-                { draft: current.plan, notes: why, findings: describeFindings(open) },
+                {
+                  draft: current.plan,
+                  notes: why,
+                  findings: describeFindings(open),
+                },
                 state.scope,
               ),
             ),
@@ -716,7 +732,12 @@ export function createFastLane(ops: Ops) {
         const reply = await ops.runPi(
           state.worktree,
           "coder",
-          coderPrompt(state.issue!, state.plan!, state.feedback, state.decisions),
+          coderPrompt(
+            state.issue!,
+            state.plan!,
+            state.feedback,
+            state.decisions,
+          ),
         );
 
         replies.push(reply);
@@ -730,7 +751,8 @@ export function createFastLane(ops: Ops) {
             state.feedback && `Asked to fix:\n${state.feedback.slice(-2000)}`,
             `The coder said:\n${reply}`,
             `Files in the change now: ${files.length ? files.join(", ") : "none"}`,
-            rerun.length && `Steps ${rerun.join(", ")} each get their own call now.`,
+            rerun.length &&
+              `Steps ${rerun.join(", ")} each get their own call now.`,
           ]
             .filter(Boolean)
             .join("\n\n"),
@@ -821,7 +843,14 @@ export function createFastLane(ops: Ops) {
     "review",
     Build,
     Build,
-    async ({ inputData, state, setState, resumeData, suspendData, suspend }) => {
+    async ({
+      inputData,
+      state,
+      setState,
+      resumeData,
+      suspendData,
+      suspend,
+    }) => {
       if (!inputData.ok) return inputData;
 
       const call = (prompt: string) =>
@@ -1005,34 +1034,40 @@ export function createFastLane(ops: Ops) {
     },
   );
 
-  const uat = laneStep("uat", Build, Delivery, async ({ state, setState, resumeData }) => {
-    // Retrying a failed acceptance run is where a fixed adapter arrives, so --baseline has to land here too.
-    if (resumeData?.baseline) state = await moveBaseline(state, resumeData.baseline);
+  const uat = laneStep(
+    "uat",
+    Build,
+    Delivery,
+    async ({ state, setState, resumeData }) => {
+      // Retrying a failed acceptance run is where a fixed adapter arrives, so --baseline has to land here too.
+      if (resumeData?.baseline)
+        state = await moveBaseline(state, resumeData.baseline);
 
-    if ((await ops.pushedHead(state.worktree)) !== state.pushedSha)
-      throw new Error("Task branch moved since it was pushed");
+      if ((await ops.pushedHead(state.worktree)) !== state.pushedSha)
+        throw new Error("Task branch moved since it was pushed");
 
-    const { run, report } = await ops.runUat(state.workItem, state.baseline);
+      const { run, report } = await ops.runUat(state.workItem, state.baseline);
 
-    if (report.commit !== state.pushedSha)
-      throw new Error(
-        `UAT tested ${report.commit}, expected ${state.pushedSha}`,
+      if (report.commit !== state.pushedSha)
+        throw new Error(
+          `UAT tested ${report.commit}, expected ${state.pushedSha}`,
+        );
+
+      await ops.record(
+        state.worktree,
+        `UAT ${report.pass ? "passed" : "failed"} (run ${run})`,
+        report.pass ? "" : report.detail,
       );
 
-    await ops.record(
-      state.worktree,
-      `UAT ${report.pass ? "passed" : "failed"} (run ${run})`,
-      report.pass ? "" : report.detail,
-    );
-
-    await setState({
-      ...state,
-      uatRun: run,
-      uatReport: report,
-      feedback: report.pass ? "" : report.detail,
-    });
-    return { uatPassed: report.pass };
-  });
+      await setState({
+        ...state,
+        uatRun: run,
+        uatReport: report,
+        feedback: report.pass ? "" : report.detail,
+      });
+      return { uatPassed: report.pass };
+    },
+  );
 
   const delivery = createWorkflow({
     id: "delivery",
