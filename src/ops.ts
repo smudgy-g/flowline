@@ -835,6 +835,7 @@ export const realStackOps: StackOps = {
   paused,
   claim,
   readIssue: realOps.readIssue,
+  commentOnIssue: realOps.commentOnIssue,
 
   record: (branch, title, body) => addEntry(stackDir(branch), title, body),
 
