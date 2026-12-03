@@ -8,14 +8,15 @@ The human ran `sbx secret set anthropic` (global) partway through. No OpenAI or 
 
 | Question | Result |
 | --- | --- |
-| 1. Headless agent via `sbx exec` | **Partly verified.** All three CLIs are present and accept their headless flags. No model call succeeded (see 2). |
+| 1. Headless agent via `sbx exec` | **Verified for Claude Code** with a subscription stored by `/login` (see the last section): `claude -p` edited the workspace, exit 0. Codex and OpenCode: CLIs and headless flags present, no model call succeeded. |
 | 2. Model key via proxy only | **Failed on this host**, on v0.54.1 and again on v0.55.0. Agents get the sentinel `proxy-managed`; the proxy did not swap in the stored Anthropic key. On v0.55.0 the daemon logs the stored credential as empty (see re-run). |
 | 3. Custom secret (`set-custom`) | **Verified**, with caveats: local mode rejects `--header`; substitution is in headers only; env var only if scoped before create. |
-| 4. MCP gateway to a host loopback URL | **Verified** by curl from inside the sandbox; header secret reached the host and not the sandbox. Agent-driven call not tested. |
-| 5. Tool restriction | **Recorded.** Claude Code has `--tools`/`--allowedTools`/`--disallowedTools`; the kits default to full permission bypass. |
+| 4. MCP gateway to a host loopback URL | **Verified**, by curl and (last section) by Claude Code calling the host's `ping` tool and getting `pong-from-host`. Header secret reached the host and not the sandbox. |
+| 5. Tool restriction | **Verified for Claude Code**: `--disallowedTools Bash` and `--tools Read,Write` are accepted next to `--dangerously-skip-permissions` and remove Bash. `--tools` does not remove MCP tools. |
 | 6. Timings | Single samples below. |
 | 7. `GH_TOKEN` in sandboxes | **Placeholder, not a real token** (v0.55.0 re-run): a fixed 40-character `gho_`-shaped value compiled into `sbx`, the same in every local sandbox. |
 | 8. Claude subscription via custom secret | **Failed** (v0.55.0, see the 2026-12-03 section): the placeholder and OAuth mode are in place, but in a claude-kit sandbox the proxy strips `Authorization` and `x-api-key` from inspected `api.anthropic.com` traffic. A shell-kit sandbox passes them; not tested with the real token. |
+| 9. Claude subscription via `sbx` `/login` | **Verified** (v0.55.0, last section): after `/login` in one sandbox, the global `anthropic` secret is `oauth configured` and a fresh claude-kit sandbox runs `claude -p` headless with it. |
 
 ## 1. Creating an agent sandbox and running it headless
 
@@ -266,3 +267,90 @@ Skipped because step 2 failed. No MCP registration or host server was started.
 ### Cleanup
 
 `sbx secret rm --placeholder sbx-cs-c6OdywEZx1yIpUFZ --sandbox fx-spike-oauth -f` removed the human's test-scoped custom secret (`Removed 1 custom secret … (fx-spike-oauth)`); the dummy custom secret went with `fx-spike-shelly`. `sbx rm --force` removed `fx-spike-oauth`, `fx-spike-shelly`, `fx-spike-shellx`, `fx-spike-claudex` and `fx-spike-claudey`, with their sandbox-scoped rules; the workspace was deleted. Afterwards `sbx list`: `No sandboxes found`; `sbx mcp ls`: `No MCP servers registered`; `sbx secret ls`: `No secrets found`; `sbx policy ls`: `default-deny-all` and `local-policy`. To use the subscription for real, the human has to store the token again under whatever scope Flowline settles on.
+
+## Claude subscription via sbx /login (2026-12-03)
+
+Same laptop and caveat: Omarchy is not a supported OS for Docker Sandboxes, so none of this is evidence about a supported worker. `sbx version v0.55.0` (mise), daemon running. The workspace was a fresh `git init` in `~/.local/state/flowline-spike/ws`.
+
+**Setup by the human.** Following Docker's Claude Code page, the human ran `sbx run --name fx-login claude ~/tmp/sbx-login`, did `/login` with their Claude subscription inside Claude Code, and exited. `sbx secret ls` then showed one secret: scope `(global)`, type `service`, name `anthropic`, `(oauth configured)`. `fx-login` was left in place (stopped). No token was read, printed or copied in this run.
+
+### 1. Fresh sandbox and environment
+
+```console
+$ sbx --no-input create --name fx-spike-sub --skills off --static-mcp none --no-progress claude ~/.local/state/flowline-spike/ws
+  ○ claude — now ships as a kit; resolving docker.io/sbx/claude:latest
+  ✓ Created sandbox fx-spike-sub
+```
+
+Inside (booleans and sentinel names only):
+
+| Check | Result |
+| --- | --- |
+| `SBX_CRED_ANTHROPIC_MODE` | `none` |
+| `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_AUTH_TOKEN` | all unset |
+| `apiKeyHelper` in `~/.claude/settings.json` | absent |
+| `~/.claude/.credentials.json` | present (286 bytes; not read) |
+| `claude auth status` | `"loggedIn": true`, `"authMethod": "claude.ai"` |
+
+So the subscription does not arrive as an environment variable or `apiKeyHelper`; the kit puts a credentials file in place and Claude Code treats the sandbox as logged in to claude.ai. `SBX_CRED_ANTHROPIC_MODE=none` despite the stored OAuth secret, so Flowline cannot use that variable to tell whether a model credential is available. Whether the file holds the real token or a placeholder the proxy swaps was not checked (that would mean reading it).
+
+### 2. Headless call: worked
+
+```console
+$ sbx --no-input exec -e CLAUDE_CODE_TMPDIR=/home/agent/tmp fx-spike-sub -- timeout 120 claude --dangerously-skip-permissions -p "create hello.txt containing hi" </dev/null
+I created `hello.txt` containing `hi` in `/home/smudgee/.local/state/flowline-spike/ws`.
+exit=0
+```
+
+`hello.txt` appeared in the host workspace containing `hi` and a newline. `sbx policy log fx-spike-sub`: `api.anthropic.com:443 forward` (30 connections) and `mcp-proxy.anthropic.com:443 forward` (2), i.e. inspected, not `forward-bypass`. Blocked: `http-intake.logs.us5.datadoghq.com:443` (Claude Code telemetry, default deny), which did not affect the run.
+
+**Machine-readable output.** The same call with `--output-format stream-json --verbose` (writing `hello2.txt`, also correct) produced these event types: `system`/`init` (1), `assistant` (3), `rate_limit_event` (2), `user` (1, the tool result), `result`/`success` (1, `is_error: false`, `num_turns: 2`, `duration_ms: 2948`). `init` reported `apiKeySource: none` and `mcp_servers: [mcp-gateway connected]`. A step runner can read the final `result` event for status and timing.
+
+**Verdict: verified.** A Claude subscription stored by `/login` in one sandbox is used by a fresh claude-kit sandbox for headless `claude -p`.
+
+### 3. Tool restriction next to the kit defaults
+
+Prompt: run `echo x` with the Bash tool, or say `BASH_UNAVAILABLE`. Both runs also had `--dangerously-skip-permissions`.
+
+| Flag | Ran | Bash in `init` tools | Result |
+| --- | --- | --- | --- |
+| `--disallowedTools Bash` | yes, exit 0, 4.2 s | no (38 tools) | `BASH_UNAVAILABLE`, no tool call |
+| `--tools Read,Write` | yes, exit 0, 3.4 s | no (4 tools) | `BASH_UNAVAILABLE`, no tool call |
+
+With `--tools Read,Write` the four tools were `Read`, `Write`, `mcp__mcp-gateway__code-mode` and `mcp__mcp-gateway__mcp-exec`: `--tools` limits built-in tools only, so MCP tools stay unless they are restricted separately.
+
+**Verdict: verified** (flags accepted; Bash withheld).
+
+### 4. Agent calling a host MCP tool: worked
+
+The host server from section 4 ran on `127.0.0.1:47124/mcp` (no auth header this time).
+
+```console
+$ sbx mcp add fx-spike --url http://127.0.0.1:47124/mcp --skip-ssrf-check
+Registered MCP server fx-spike (remote)
+$ sbx --no-input create --name fx-spike-mcp --skills off --static-mcp fx-spike --no-progress claude ~/.local/state/flowline-spike/ws
+  ✓ Created sandbox fx-spike-mcp
+$ sbx --no-input exec -e CLAUDE_CODE_TMPDIR=/home/agent/tmp fx-spike-mcp -- timeout 180 claude --dangerously-skip-permissions -p "Call the MCP tool named ping … and print exactly the text it returns." --output-format stream-json --verbose </dev/null
+```
+
+The agent called `ToolSearch` for `mcp__mcp-gateway__ping`, then `mcp__mcp-gateway__ping`, which returned `pong-from-host`; the final result was `pong-from-host` (exit 0, 3 turns). The gateway exposes the host's tool directly as `mcp__mcp-gateway__ping`, next to its own `code-mode` and `mcp-exec`. The host log showed 7 POSTs from the gateway's user agents and no `Authorization` header.
+
+**Also loaded:** the `init` event listed a second MCP server, `claude.ai Claude Docs` (source `claudeai`), with eight tools. These are connectors on the human's claude.ai account, which come with the subscription login (`mcp-proxy.anthropic.com` in the policy log). A Flowline agent would see the account owner's connectors unless they are turned off; how to do that (for example `--strict-mcp-config` with an explicit `--mcp-config` for the gateway) was not tested.
+
+**Verdict: verified.**
+
+### 5. Timings (one sample each)
+
+- `sbx create … claude` for `fx-spike-sub`: not captured (the timer failed again). `fx-spike-mcp`, warm: 4.03 s.
+- First `claude -p` (file edit): succeeded; wall time not captured. The stream-json repeat, including the auto-stopped sandbox starting: 5.75 s wall, 2.95 s reported by Claude Code.
+- Restricted runs: 4.22 s and 3.38 s. MCP `ping` run: 5.20 s.
+
+### What this means for Flowline
+
+- A subscription works on this host when the human logs in once with `/login` in any claude-kit sandbox; the result is a global `anthropic` OAuth secret that later sandboxes pick up. Setup can guide the human through that instead of asking for an API key or a `setup-token` custom secret.
+- Do not judge credentials by `SBX_CRED_ANTHROPIC_MODE` (it was `none` here); `claude auth status` (`authMethod`) or a first cheap call is the check.
+- Headless steps can use `claude --dangerously-skip-permissions -p … --output-format stream-json` with an outer `timeout`, restrict built-ins with `--tools`/`--disallowedTools`, and reach host MCP tools through `--static-mcp`. Account connectors from claude.ai also load and need handling.
+
+### Cleanup
+
+`sbx rm --force` removed `fx-spike-sub` and `fx-spike-mcp`; `sbx mcp rm fx-spike -f` removed the registration; the host server was stopped and the workspace deleted. Afterwards `sbx list` showed only the human's `fx-login`; `sbx mcp ls`: `No MCP servers registered`; `sbx secret ls`: only `(global) service anthropic (oauth configured)`; `sbx policy ls`: `default-deny-all`, `local-policy` and one `kit` policy (from `fx-login`). Removing `fx-login` was not tried. The secret is global, and the earlier finding that `sbx rm` deletes secrets was only about custom secrets scoped to that sandbox, so removing `fx-login` should leave it in place; checking `sbx secret ls` afterwards confirms it.
