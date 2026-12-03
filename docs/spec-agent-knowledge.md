@@ -1,6 +1,6 @@
 # Spec: agent knowledge — docs, decisions, templates and MCP
 
-Status: direction agreed 2026-12-03; build-order slice 1 built (ADRs; `context.md` and primitives not yet). Builds on [ready work items](spec-ready-items.md). Build order at the end.
+Status: direction agreed 2026-12-03; build-order slices 1 (ADRs; `context.md` and primitives not yet) and 3 (friction form; an ADR, `context.md` or `primitives.yaml` change from an entry not yet) built. Builds on [ready work items](spec-ready-items.md). Build order at the end.
 
 **The developer defines the work, Flowline proves it.** The developer and their own agent write the work: items, plans, acceptance criteria, decisions. Flowline proves it: sandbox, checks, gates, a tester's check the coder never sees, approval and acceptance. Documentation is what lets agents do both well, so Flowline keeps it, serves it and improves it.
 
@@ -184,7 +184,7 @@ Coding agents run in the item's sandbox instead of on the host, so the sandbox, 
 
 1. **Built. `.factory/docs/` and ADRs:** folder, ADR template, planner drafts an ADR from an answer, commit on delivery, agents read accepted ADRs.
 2. **Templates:** work item and stack schema (with ready-items slice 1), the PR template replacing `draftPrBody`, project overrides.
-3. **Friction form:** measured signals and agent reports on the card; the cross-item view; turn an entry into an item.
+3. **Built. Friction form:** measured signals and agent reports on the card; the cross-item view; turn an entry into an item.
 4. **Primitives catalog:** `flowline setup docs`, planner and reviewer use, `flowline check docs`.
 5. **MCP for the developer's agent:** docs, templates, check and create.
 6. **Spike: agents in the sandbox** (section 7).

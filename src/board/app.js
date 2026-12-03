@@ -638,12 +638,13 @@ function openCard(id) {
   if (typing) return; // don't wipe what you're writing; it refreshes when you're done
 
   openId = id;
+  frictionOpen = false;
   shown = key(c);
   const [body, actions] = detail(c);
   document.getElementById("drawer-body").innerHTML = `
     <div class="top"><div><div class="sub">${esc(c.issue)}${c.many && c.column !== "Items" ? ` · on ${esc(c.factory)}` : ""}${c.url ? ` · <a href="${esc(c.url)}" target="_blank">work item</a>` : ""}${c.lane?.workItem ? ` · ${esc(c.lane.workItem)}` : ""}</div><h2>${esc(c.title)}</h2></div>
 <button class="close" onclick="closeCard()">×</button></div>
-    ${stepsBar(c)}<div class="content">${body}</div>`;
+    ${stepsBar(c)}<div class="content">${body}${frictionBlock(c)}</div>`;
   document.getElementById("actions").innerHTML =
     actions +
     pauseButtons(c) +
@@ -675,7 +676,137 @@ async function loadLog() {
   if (atEnd) el.scrollTop = el.scrollHeight;
 }
 
+// Friction (docs/spec-agent-knowledge.md, section 5): what slowed the agents down. Nothing changes on its own; every
+// button here is one click on one entry.
+let frictionOpen = false;
+
+const FRICTION_SCOPES = { project: "the project's", factory: "Flowline's" };
+
+function frictionEntry(at, item, e, i, showItem) {
+  const scope = `<select onchange="frictionPost('${esc(at)}', '${esc(item)}', ${i}, 'scope', { scope: this.value })">${Object.entries(
+    FRICTION_SCOPES,
+  )
+    .map(
+      ([v, label]) =>
+        `<option value="${v}"${e.scope === v ? " selected" : ""}>${label}</option>`,
+    )
+    .join("")}</select>`;
+
+  const fix = e.workItem
+    ? `<span class="muted">work item ${esc(e.workItem)}</span>`
+    : `<button class="btn" onclick="frictionPost('${esc(at)}', '${esc(item)}', ${i}, 'item')">New item</button>`;
+
+  const send =
+    e.scope !== "factory"
+      ? ""
+      : e.issue
+        ? `<a href="${esc(e.issue)}" target="_blank" rel="noopener noreferrer">sent to Flowline</a>`
+        : `<button class="btn" onclick="issuePreview('${esc(at)}', '${esc(item)}', ${i})">Send to Flowline…</button>`;
+
+  return `<li><b>${esc(e.kind)}</b> · ${esc(e.role)}${showItem ? ` on ${esc(item)}` : ""}: ${esc(e.text)}<div class="friction-actions">${scope}${fix}${send}</div></li>`;
+}
+
+function frictionBlock(c) {
+  const f = c.friction;
+
+  if (!f) return "";
+
+  const hosts = f.measured.blockedHosts.length
+    ? `<p class="muted">Blocked by the sandbox: ${esc(f.measured.blockedHosts.join(", "))}</p>`
+    : "";
+
+  return `<details><summary>Friction: ${esc(f.lines.join(" · ") || "nothing measured")}${f.reported.length ? ` · ${f.reported.length} reported` : ""}</summary><div style="padding:0 12px 12px">${hosts}<ul class="friction">${f.reported.map((e, i) => frictionEntry(c.at, f.item, e, i, false)).join("")}</ul></div></details>`;
+}
+
+// Across items, grouped by kind, so the same missing doc reported five times stands out. This factory's items only.
+async function frictionView() {
+  openId = null;
+  frictionOpen = true;
+
+  const { items } = await (await fetch("/board/friction")).json();
+  const byKind = new Map();
+
+  for (const f of items)
+    f.reported.forEach((e, i) =>
+      byKind.set(e.kind, [...(byKind.get(e.kind) ?? []), { f, e, i }]),
+    );
+
+  const groups = [...byKind].sort((a, b) => b[1].length - a[1].length);
+
+  document.getElementById("drawer-body").innerHTML = `
+    <div class="top"><div><div class="sub">friction across ${items.length} item${items.length === 1 ? "" : "s"}</div>
+<h2>What slowed the agents down</h2></div>
+<button class="close" onclick="closeCard()">×</button></div>
+    <div class="content">
+<div class="why">Reported by the agents, grouped by kind. A report is a lead, not a fact; each item's card has Flowline's own measurements. Nothing is fixed until you click.</div>
+${groups.map(([kind, list]) => `<h3>${esc(kind)} · ${list.length}</h3><ul class="friction">${list.map(({ f, e, i }) => frictionEntry("", f.item, e, i, true)).join("")}</ul>`).join("") || '<p class="muted">Nothing reported yet.</p>'}
+    </div>`;
+  document.getElementById("actions").innerHTML = "";
+  document.getElementById("overlay").className = "open";
+}
+
+async function frictionPost(at, item, i, action, body = {}) {
+  const r = await fetch(
+    `${at}/board/friction/${encodeURIComponent(item)}/${i}/${action}`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
+
+  const data = await r.json().catch(() => ({}));
+
+  if (!r.ok) return showError(data.error ?? r.statusText);
+
+  await refresh();
+
+  if (frictionOpen) frictionView();
+  else if (openId) openCard(openId);
+
+  if (data.id) alert(`Created work item ${data.id}. It is under Items.`);
+}
+
+// The exact issue text first, stripped of project content; you can edit it. Created only on the click below.
+async function issuePreview(at, item, i) {
+  const r = await fetch(
+    `${at}/board/friction/${encodeURIComponent(item)}/${i}/issue`,
+  );
+
+  const data = await r.json().catch(() => ({}));
+
+  if (!r.ok) return showError(data.error ?? r.statusText);
+
+  openId = null;
+  frictionOpen = false;
+  document.getElementById("drawer-body").innerHTML = `
+    <div class="top"><div><div class="sub">an issue for Flowline</div>
+<h2>Send this friction to Flowline</h2></div>
+<button class="close" onclick="closeCard()">×</button></div>
+    <div class="content">
+<div class="why">This exact text becomes an issue on <code>smudgy-g/flowline</code>, created with your <code>gh</code> login. Paths, code and quoted text were taken out; read it and remove anything else about your project.</div>
+<label class="field">Title<input id="issue-title" value="${esc(data.title)}" autocomplete="off"></label>
+<label class="field">Body<textarea id="issue-body" rows="16">${esc(data.body)}</textarea></label>
+    </div>`;
+  document.getElementById("actions").innerHTML =
+    `<button class="btn primary" onclick="sendIssue('${esc(at)}', '${esc(item)}', ${i})">Create issue</button><button class="btn" onclick="closeCard()">Cancel</button>`;
+  document.getElementById("overlay").className = "open";
+}
+
+async function sendIssue(at, item, i) {
+  const done = await post(
+    `${at}/board/friction/${encodeURIComponent(item)}/${i}/issue`,
+    {
+      title: document.getElementById("issue-title").value,
+      body: document.getElementById("issue-body").value,
+    },
+  );
+
+  if (done?.url) alert(`Issue created: ${done.url}`);
+}
+
 function closeCard() {
+  frictionOpen = false;
   openId = null;
   document.getElementById("overlay").className = "";
 }

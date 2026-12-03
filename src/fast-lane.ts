@@ -21,6 +21,7 @@ import {
   planPrompt,
   parseSteps,
   parseUnfinished,
+  parseFriction,
   planSteps,
   describeFindings,
   draftPrBody,
@@ -37,6 +38,7 @@ import {
   MAX_PLAN_REVISIONS,
   PLAN_REVIEWERS,
   type AdrFile,
+  type FrictionDelta,
   type Lane,
   type Finding,
   type Issue,
@@ -72,7 +74,10 @@ export type Ops = {
   fingerprint(worktree: string): Promise<string>;
   runGates(
     worktree: string,
-  ): Promise<{ ok: true } | { ok: false; gate: string; output: string }>;
+  ): Promise<
+    | { ok: true }
+    | { ok: false; gate: string; output: string; blocked?: string[] }
+  >;
   commitAndPush(worktree: string, message: string): Promise<string>;
   pushedHead(worktree: string): Promise<string>;
   runUat(
@@ -96,6 +101,8 @@ export type Ops = {
   commitAdrs(worktree: string, drafts: string[]): Promise<string>;
   /** Adds an entry to the work item's written history (in its worktree). */
   record(worktree: string, title: string, body?: string): Promise<void>;
+  /** Adds measured or reported friction to the work item's records (`friction.json`). */
+  friction(worktree: string, delta: FrictionDelta): Promise<void>;
 };
 
 export const MAX_BUILD_CYCLES = 6;
@@ -361,9 +368,78 @@ const Input = z.object({
   base: Base.default(config.base),
 });
 
+/** Waits that are a person's decision: the time spent at each is measured friction. */
+const GATES = ["plan", "plan-approval", "outcome-approval"];
+
 export function createFastLane(ops: Ops) {
+  /** Friction is a record, never a reason to stop: a run without a worktree yet, or a failed write, records nothing. */
+  const measure = async (state: LaneState, delta: FrictionDelta) => {
+    try {
+      if (state.worktree) await ops.friction(state.worktree, delta);
+    } catch {
+      // ponytail: a lost measurement goes unnoticed; log it if friction numbers ever look short.
+    }
+  };
+
+  /** One agent call; what the agent says slowed it down goes into the item's friction. */
+  const ask = async (
+    state: LaneState,
+    role: "coder" | "review" | "planner",
+    prompt: string,
+  ) => {
+    const reply = await ops.runPi(state.worktree, role, prompt);
+    const reported = parseFriction(reply);
+
+    if (reported.length)
+      await measure(state, {
+        reported: reported.map((e) => ({
+          ...e,
+          role: role === "review" ? "reviewer" : role,
+        })),
+      });
+
+    return reply;
+  };
+
+  // Every step counts its errors and retries, and the time a human gate waited, where the lane already passes.
   const laneStep: typeof guardedStep = (id, i, o, run, schemas) =>
-    guardedStep(id, i, o, run, schemas, ops.paused);
+    guardedStep(
+      id,
+      i,
+      o,
+      async (ctx) => {
+        const c = ctx as unknown as Ctx<unknown>;
+        const since = c.suspendData?.waitingSince;
+
+        if (c.resumeData?.retry) await measure(c.state, { retries: 1 });
+
+        if (
+          c.resumeData &&
+          typeof since === "number" &&
+          GATES.includes(c.suspendData!.kind)
+        )
+          await measure(c.state, {
+            waits: { [c.suspendData!.kind]: Date.now() - since },
+          });
+
+        try {
+          return await run({
+            ...ctx,
+            suspend: (payload) =>
+              ctx.suspend(
+                GATES.includes(payload.kind)
+                  ? { ...payload, waitingSince: Date.now() }
+                  : payload,
+              ),
+          });
+        } catch (error) {
+          await measure(c.state, { errors: 1 });
+          throw error;
+        }
+      },
+      schemas,
+      ops.paused,
+    );
 
   /** Judges UAT against a later factory commit (a fixed journey) from now on; forward only. */
   async function moveBaseline(state: LaneState, at: string) {
@@ -465,6 +541,7 @@ export function createFastLane(ops: Ops) {
           "You sent the plan back",
           resumeData.reject,
         );
+        await measure(state, { sendBacks: 1 });
         state = {
           ...state,
           answers: [...(state.answers ?? []), resumeData.reject],
@@ -552,8 +629,8 @@ export function createFastLane(ops: Ops) {
 
       let drafted = fromHuman(
         parsePlan(
-          await ops.runPi(
-            state.worktree,
+          await ask(
+            state,
             "planner",
             planPrompt(
               state.issue!,
@@ -579,6 +656,9 @@ export function createFastLane(ops: Ops) {
         draftText(drafted),
       );
 
+      // A draft that replaces an earlier one (sent back, UAT failed, split) is a revision.
+      if (previous) await measure(state, { planRevisions: 1 });
+
       // Standard: reviewers check every draft; what they find goes back to the planner up to MAX_PLAN_REVISIONS
       // times, then the plan waits for you with whatever is still open. A PR split is only ever proposed.
       // ponytail: a restart mid-review starts the drafting and review over; save each round if restarts get common.
@@ -598,7 +678,7 @@ export function createFastLane(ops: Ops) {
                 state.scope,
                 knowledge.adrs,
               ),
-            (prompt) => ops.runPi(state.worktree, "review", prompt),
+            (prompt) => ask(state, "review", prompt),
           );
           const open = reviews.findings.filter((f) => f.severity !== "low");
           await ops.record(
@@ -611,8 +691,8 @@ export function createFastLane(ops: Ops) {
 
           const revised = fromHuman(
             parsePlan(
-              await ops.runPi(
-                state.worktree,
+              await ask(
+                state,
                 "planner",
                 planPrompt(
                   state.issue!,
@@ -631,6 +711,7 @@ export function createFastLane(ops: Ops) {
           if (!revised) break;
 
           drafted = revised;
+          await measure(state, { planRevisions: 1 });
           await ops.record(
             state.worktree,
             `The planner revised the plan (revision ${revision + 1})`,
@@ -638,6 +719,8 @@ export function createFastLane(ops: Ops) {
           );
         }
       }
+
+      await measure(state, { questions: drafted.questions.length });
 
       return suspend({
         kind: "plan-approval",
@@ -766,8 +849,8 @@ export function createFastLane(ops: Ops) {
       const before = midRound ? null : await ops.fingerprint(state.worktree);
 
       const giveStep = async (index: number, again: boolean) => {
-        const stepReply = await ops.runPi(
-          state.worktree,
+        const stepReply = await ask(
+          state,
           "coder",
           coderPrompt(
             state.issue!,
@@ -801,8 +884,8 @@ export function createFastLane(ops: Ops) {
       }
 
       if (!resuming) {
-        const reply = await ops.runPi(
-          state.worktree,
+        const reply = await ask(
+          state,
           "coder",
           coderPrompt(
             state.issue!,
@@ -891,6 +974,12 @@ export function createFastLane(ops: Ops) {
 
       const result = await ops.runGates(state.worktree);
 
+      await measure(state, {
+        checkRounds: 1,
+        checkFailures: result.ok ? 0 : 1,
+        blockedHosts: result.ok ? [] : result.blocked,
+      });
+
       await ops.record(
         state.worktree,
         `Round ${state.cycles} · checks ${result.ok ? "passed" : `failed at "${result.gate}"`}`,
@@ -927,8 +1016,7 @@ export function createFastLane(ops: Ops) {
     }) => {
       if (!inputData.ok) return inputData;
 
-      const call = (prompt: string) =>
-        ops.runPi(state.worktree, "review", prompt);
+      const call = (prompt: string) => ask(state, "review", prompt);
 
       const adrs = adrSection((await ops.knowledge(state.baseline)).adrs);
 
@@ -991,6 +1079,7 @@ export function createFastLane(ops: Ops) {
 
       findings = [...findings, ...extra.findings];
       const blocking = blockingFindings(findings);
+      await measure(state, { reviewRounds: 1 });
 
       const lowNotes = findings
         .filter((f) => !blocking.includes(f))
@@ -1037,6 +1126,7 @@ export function createFastLane(ops: Ops) {
           `Round ${state.cycles} · you sent the change back`,
           resumeData.reject,
         );
+        await measure(state, { sendBacks: 1 });
 
         await setState({
           ...state,

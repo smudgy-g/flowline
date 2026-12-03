@@ -31,7 +31,14 @@ import { taskGitEnv } from "./worktree-git.ts";
 import { tracker } from "./tracker.ts";
 import type { Ops } from "./fast-lane.ts";
 import type { StackOps } from "./stack.ts";
-import { ADR_DIR, numberAdrs, sha256, type Issue } from "./rules.ts";
+import {
+  addFriction,
+  ADR_DIR,
+  numberAdrs,
+  sha256,
+  type Friction,
+  type Issue,
+} from "./rules.ts";
 
 export { installRoot, projectRoot, stateRoot } from "./config.ts";
 
@@ -189,6 +196,52 @@ async function addEntry(dir: string, title: string, body = ""): Promise<void> {
 /** Adds one entry to the work item's history. */
 const record = (worktree: string, title: string, body?: string) =>
   addEntry(historyDir(worktree), title, body);
+
+/** What slowed a work item down (docs/spec-agent-knowledge.md, section 5); it outlives the worktree, like history. */
+export const frictionFile = (workItem: string) =>
+  `${historyDir(workItem)}/friction.json`;
+
+export const readFriction = async (workItem: string) =>
+  JSON.parse(
+    await readFile(frictionFile(workItem), "utf8").catch(() => "null"),
+  ) as Friction | null;
+
+/** One write at a time: parallel reviewers and the board's clicks all read, change and write the same file. */
+let frictionWrites: Promise<unknown> = Promise.resolve();
+
+export function updateFriction(
+  workItem: string,
+  change: (current: Friction | null) => Friction,
+): Promise<void> {
+  const write = frictionWrites.then(async () => {
+    await mkdir(historyDir(workItem), { recursive: true });
+    await writeFile(
+      frictionFile(workItem),
+      JSON.stringify(change(await readFriction(workItem)), null, 2),
+    );
+  });
+
+  frictionWrites = write.catch(() => {});
+  return write;
+}
+
+/** Every item's friction still on disk, finished ones included: the board's view across items. */
+export async function allFriction() {
+  const items = await readdir(`${stateRoot}/items`).catch(() => []);
+
+  const found = await Promise.all(
+    items.map(async (item) => {
+      try {
+        const friction = await readFriction(item);
+        return friction && { item, ...friction };
+      } catch {
+        return null; // a name historyDir refuses, or a file a person broke: not shown
+      }
+    }),
+  );
+
+  return found.filter((f) => !!f);
+}
 
 const exists = (path: string) =>
   lstat(path).then(
@@ -905,6 +958,8 @@ export const realOps: Ops = {
   inspect,
   fingerprint,
   record,
+  friction: (worktree, delta) =>
+    updateFriction(basename(worktree), (f) => addFriction(f, delta)),
 
   async knowledge(at) {
     const show = (path: string) =>

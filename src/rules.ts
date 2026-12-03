@@ -128,6 +128,7 @@ export function planPrompt(
         `Template:\n${knowledge.template}`,
       ].join("\n\n"),
     'End your reply with exactly one ```json block: {"summary":"...","tests":"...","questions":["..."],"reliedOn":["0001"],"adrs":["# NNNN: ..."]} (reliedOn and adrs empty when there are none).',
+    FRICTION_ASK,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -222,6 +223,7 @@ export function coderPrompt(
     step
       ? `## This call: step ${step.index + 1} of ${step.total} only\n${step.text}\n\nEarlier steps are already in the worktree; read them, don't redo them. Part of this step may be there too; finish what is missing. Leave later steps to later calls. Write this step's tests from the list above. You can't run tests; the factory runs them after the last step. Stop when this step is done, or when you are blocked; then say which, and why.`
       : "## When you are done\nThe worktree may already hold part of this plan. Check every numbered plan step and every listed test against the files, and finish whatever is missing before you stop. You can't run tests; the factory runs them afterwards. Stop only when the whole plan is in the code, or when you are blocked; then say which, and why. A step too big to finish here can wait: each step you name as unfinished gets its own call next.\n\nEnd your reply with one line naming the plan steps not fully in the code, such as `Unfinished steps: 3, 6`, or `Unfinished steps: none`.",
+    FRICTION_ASK,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -309,6 +311,7 @@ export function reviewPrompt(
     "Judge the change against the plan. Critical and high are for defects in what the plan asks for: it breaks, loses or leaks data, or a step is missing. Anything the plan does not ask for (a new feature, limit, quota, hardening or work in another repository) is at most medium, as a follow-up.",
     "The coder cannot run commands. Black-box acceptance checks run after review, so a check only a running app can do is never a finding.",
     'End your reply with exactly one ```json block: {"findings":[{"severity":"critical|high|medium|low","file":"path","line":1,"description":"..."}]} (an empty array when there are none).',
+    FRICTION_ASK,
   ]
     .filter(Boolean)
     .join("\n");
@@ -700,6 +703,7 @@ export function planReviewPrompt(
     PLAN_SEVERITIES,
     "When the work is clearly more than one reviewable PR, don't make that a finding: give the split at the end, under `Proposed PRs:`, one numbered line each, as `N. <outcome>: <scope>`. The first PR is what this plan keeps. Whether to split is the human's call.",
     FINDINGS_FORMAT,
+    FRICTION_ASK,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -814,3 +818,178 @@ function shareOfAcceptance(parent: Issue): string {
     ? `### Acceptance\n\nThis part's share of the criteria of #${parent.number}; the other parts meet the rest:\n\n${criteria.map((c) => `- ${c}`).join("\n")}`
     : "";
 }
+
+/** What slowed an agent down, as it reports it at the end of its reply (docs/spec-agent-knowledge.md, section 5). */
+export const FRICTION_KINDS = [
+  "missing-doc",
+  "wrong-doc",
+  "unclear-item",
+  "setup",
+  "tooling",
+] as const;
+
+export type FrictionKind = (typeof FRICTION_KINDS)[number];
+export type FrictionRole = "planner" | "coder" | "reviewer";
+export type FrictionScope = "factory" | "project";
+
+export type FrictionEntry = {
+  role: FrictionRole;
+  kind: FrictionKind;
+  text: string;
+  /** Set only when the human marked it; otherwise it follows the kind (frictionScope). */
+  scope?: FrictionScope;
+  /** What the human made of it on the board: a work item's id, an issue's URL on Flowline's repository. */
+  workItem?: string;
+  issue?: string;
+};
+
+/** Counted by Flowline at points the lane already passes; no agent involved. */
+export const MEASURED = [
+  "checkRounds",
+  "checkFailures",
+  "planRevisions",
+  "questions",
+  "sendBacks",
+  "reviewRounds",
+  "errors",
+  "retries",
+] as const;
+
+export type Friction = {
+  measured: Record<(typeof MEASURED)[number], number> & {
+    blockedHosts: string[];
+    /** Milliseconds waiting at each human gate, by the wait's kind. */
+    waits: Record<string, number>;
+  };
+  reported: FrictionEntry[];
+};
+
+export type FrictionDelta = Partial<
+  Record<(typeof MEASURED)[number], number>
+> & {
+  blockedHosts?: string[];
+  waits?: Record<string, number>;
+  reported?: FrictionEntry[];
+};
+
+/** Asked of every planner, coder and reviewer, after everything else its prompt asks for. */
+export const FRICTION_ASK = `Then, as the very last lines of your reply, say what slowed you down, at most three lines, or \`Friction: none\`:\nFriction:\n- missing-doc: no doc says which tests need the database running\nKinds: missing-doc (no doc says it), wrong-doc (a doc contradicts the code), unclear-item (the work item leaves it open), setup (the sandbox or project setup got in the way), tooling (Flowline or your tools got in the way). One plain sentence each.`;
+
+/**
+ * The entries under the reply's last `Friction:` line: known kinds only, at most three. None, `none`, or no such
+ * line: [].
+ */
+export function parseFriction(
+  reply: string,
+): Array<{ kind: FrictionKind; text: string }> {
+  const at = [...reply.matchAll(/^[^\w\n]*Friction:.*$/gim)].at(-1);
+
+  if (!at) return [];
+
+  const entries: Array<{ kind: FrictionKind; text: string }> = [];
+
+  for (const line of reply.slice(at.index + at[0].length).split("\n")) {
+    if (!line.trim()) continue;
+
+    const m = /^\s*[-*]\s*[`*]*([\w-]+)[`*]*\s*:\s*(.*\S)\s*$/.exec(line);
+
+    if (!m) break;
+
+    const kind = m[1].toLowerCase() as FrictionKind;
+
+    if (FRICTION_KINDS.includes(kind))
+      entries.push({ kind, text: m[2].slice(0, 500) });
+  }
+
+  return entries.slice(0, 3);
+}
+
+/** Who fixes it: `setup` and `tooling` are Flowline's by default, the rest the project's, until the human says. */
+export const frictionScope = (e: FrictionEntry): FrictionScope =>
+  e.scope ?? (e.kind === "setup" || e.kind === "tooling" ? "factory" : "project");
+
+/** The item's friction with one more measurement or report added; a repeated report is kept once. */
+export function addFriction(
+  current: Friction | null,
+  delta: FrictionDelta,
+): Friction {
+  const was = current?.measured;
+
+  const measured = {
+    ...Object.fromEntries(
+      MEASURED.map((k) => [k, (was?.[k] ?? 0) + (delta[k] ?? 0)]),
+    ),
+    blockedHosts: [
+      ...new Set([...(was?.blockedHosts ?? []), ...(delta.blockedHosts ?? [])]),
+    ],
+    waits: { ...was?.waits },
+  } as Friction["measured"];
+
+  for (const [gate, ms] of Object.entries(delta.waits ?? {}))
+    measured.waits[gate] = (measured.waits[gate] ?? 0) + ms;
+
+  const reported = [...(current?.reported ?? [])];
+
+  for (const e of delta.reported ?? [])
+    if (!reported.some((r) => r.kind === e.kind && r.text === e.text))
+      reported.push(e);
+
+  return { measured, reported };
+}
+
+/** Flowline's measurements as one line each; nothing for a zero. Numbers only, so no project content. */
+export function measuredLines(m: Friction["measured"]): string[] {
+  const n = (count: number, one: string, many = `${one}s`) =>
+    count ? `${count} ${count === 1 ? one : many}` : "";
+
+  return [
+    m.checkRounds &&
+      `${n(m.checkRounds, "check round")}${m.checkFailures ? `, ${m.checkFailures} failed` : ""}`,
+    n(m.blockedHosts.length, "host blocked by the sandbox", "hosts blocked by the sandbox"),
+    n(m.planRevisions, "plan revision"),
+    n(m.questions, "planner question"),
+    n(m.sendBacks, "send-back"),
+    n(m.reviewRounds, "review round"),
+    n(m.errors, "error"),
+    n(m.retries, "retry", "retries"),
+    ...Object.entries(m.waits).map(
+      ([gate, ms]) => `${Math.round(ms / 60000)} min waiting at ${gate}`,
+    ),
+  ].filter((l): l is string => !!l);
+}
+
+/** Paths, code and quoted text out of a friction sentence: what Flowline's issue tracker must never see. */
+export const stripProject = (text: string) =>
+  text
+    .replace(/```[\s\S]*?(```|$)/g, "[code]")
+    .replace(/`[^`]*`?/g, "[code]")
+    .replace(/"[^"]*"?|“[^”]*”?/g, "[quoted]")
+    .replace(/\S*[/\\]\S*/g, "[path]")
+    .replace(/\b[\w-]+(?:\.[\w-]+)*\.[a-z][a-z0-9]{0,5}\b/gi, "[path]");
+
+/** An issue for Flowline's own repository about factory friction: kind, role, numbers and the stripped sentence. */
+export function flowlineIssue(e: FrictionEntry, m: Friction["measured"]) {
+  return {
+    title: `Friction: ${e.kind} reported by the ${e.role}`,
+    body: [
+      `**Kind:** ${e.kind}\n**Reported by:** the ${e.role}`,
+      stripProject(e.text),
+      `**Measured on that run:**\n${
+        measuredLines(m)
+          .map((l) => `- ${l}`)
+          .join("\n") || "- nothing"
+      }`,
+      "Sent from a Flowline board on a click; project paths, code and item text were stripped.",
+    ].join("\n\n"),
+  };
+}
+
+/** A work item to fix a friction entry: the New item template with Why filled in; readiness asks for the rest. */
+export const frictionItem = (e: FrictionEntry, workItem: string) => ({
+  title: `Fix ${e.kind}: ${e.text}`.slice(0, 120),
+  body: replaceSection(
+    itemTemplate(false),
+    SECTIONS.why,
+    `${e.text}\n\nReported by the ${e.role} on ${workItem} as ${e.kind} friction.`,
+  ),
+});

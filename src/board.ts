@@ -6,7 +6,7 @@
 import { readFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { join } from 'node:path';
-import { githubRepo, openLocalPr, prInNote } from './local-pr.ts';
+import { githubRepo, openFlowlineIssue, openLocalPr, prInNote } from './local-pr.ts';
 import { registerApiRoute } from "@mastra/core/server";
 import type { LaneState } from "./fast-lane.ts";
 import {
@@ -25,12 +25,25 @@ import {
   pauseRequests,
   prepareSandbox,
   ownsWorktree,
+  allFriction,
+  readFriction,
+  updateFriction,
   prState,
   removeTask,
   setPaused,
 } from "./ops.ts";
 import { sandbox } from './sandbox.ts';
-import { itemTemplate, sha256 } from "./rules.ts";
+import {
+  flowlineIssue,
+  frictionItem,
+  frictionScope,
+  itemTemplate,
+  measuredLines,
+  sha256,
+  type Friction,
+  type FrictionEntry,
+  type FrictionScope,
+} from "./rules.ts";
 import { config } from "./config.ts";
 import { ItemId, tracker } from "./tracker.ts";
 import type { StackState } from "./stack.ts";
@@ -140,7 +153,16 @@ export type Card = {
   stack?: Pick<StackState, "branch" | "members" | "design" | "current"> & {
     issueBody?: string;
   };
+  /** What slowed this item down: Flowline's measurements and the agents' reports, each with its scope resolved. */
+  friction?: Friction & { item: string; lines: string[] };
 };
+
+/** Every report with the scope it has now: the human's mark, or its kind's default. */
+const withScopes = <F extends Friction>(f: F) => ({
+  ...f,
+  reported: f.reported.map((e) => ({ ...e, scope: frictionScope(e) })),
+  lines: measuredLines(f.measured),
+});
 
 /** A stack lives in the Stacks column; its members are ordinary cards in the stage columns. */
 async function stackCard(factory: Factory, v: RunView): Promise<Card> {
@@ -207,6 +229,11 @@ async function historyTail(worktree: string): Promise<string | undefined> {
   return text ? text.slice(-12000) : undefined;
 }
 
+async function friction(item?: string) {
+  const f = item ? await readFriction(item).catch(() => null) : null;
+  return f ? { item: item!, ...withScopes(f) } : undefined;
+}
+
 const tokenOf = (waiting: RunView["waiting"]) =>
   sha256(JSON.stringify(waiting));
 
@@ -247,6 +274,7 @@ export async function card(
           history: lane.worktree ? await historyTail(lane.worktree) : undefined,
         }
       : undefined,
+    friction: await friction(lane?.workItem),
   };
 
   if (v.waiting) {
@@ -423,6 +451,25 @@ export function boardRoutes(factory: () => Factory) {
   };
 
   const itemId = (raw: string) => ItemId.parse(raw);
+
+  /** One click on one friction entry: an unknown item or entry is a 404; a refusal or a failure, a 409 saying why. */
+  const frictionAction = async (
+    c: { req: { param: (name: string) => string }; json: (body: unknown, status?: any) => Response },
+    act: (at: { item: string; index: number; entry: FrictionEntry; friction: Friction }) => Promise<unknown>,
+  ) => {
+    const item = c.req.param("item");
+    const index = Number(c.req.param("index"));
+    const friction = await readFriction(item).catch(() => null);
+    const entry = friction?.reported[index];
+
+    if (!friction || !entry) return c.json({ error: "No such friction entry" }, 404);
+
+    try {
+      return c.json(await act({ item, index, entry, friction }));
+    } catch (error) {
+      return c.json({ error: (error as Error).message }, 409);
+    }
+  };
 
   return [
     registerApiRoute("/board", {
@@ -658,6 +705,87 @@ export function boardRoutes(factory: () => Factory) {
           return c.json({ok:true}); // Keep the human wait: Retry is a separate action.
         } catch(err) { return c.json({error:(err as Error).message},500); }
         finally { busy.delete(id); }
+      },
+    }),
+
+    // Friction (docs/spec-agent-knowledge.md, section 5): every item's still on disk, finished ones included. Nothing
+    // here changes anything on its own: each route below is one human click on one entry.
+    registerApiRoute("/board/friction", {
+      method: "GET",
+      requiresAuth: false,
+      handler: async (c) => c.json({ items: (await allFriction()).map(withScopes) }),
+    }),
+
+    // The human marks an entry as Flowline's or the project's.
+    registerApiRoute("/board/friction/:item/:index/scope", {
+      method: "POST",
+      requiresAuth: false,
+      handler: async (c) => {
+        const { scope } = await c.req.json<{ scope?: FrictionScope }>();
+
+        if (scope !== "factory" && scope !== "project") return c.json({ error: "factory or project" }, 400);
+
+        return frictionAction(c, async ({ item, index }) => {
+          await updateFriction(item, (f) => {
+            f!.reported[index].scope = scope;
+            return f!;
+          });
+          return { ok: true };
+        });
+      },
+    }),
+
+    // A work item to fix it, through the tracker like New item: the template with Why filled in.
+    registerApiRoute("/board/friction/:item/:index/item", {
+      method: "POST",
+      requiresAuth: false,
+      handler: (c) =>
+        frictionAction(c, async ({ item, index, entry }) => {
+          if (entry.workItem) throw new Error(`Already work item ${entry.workItem}`);
+
+          const { id } = await tracker.create("task", frictionItem(entry, item));
+          await updateFriction(item, (f) => {
+            f!.reported[index].workItem = id;
+            return f!;
+          });
+          issues.at = 0;
+          return { id };
+        }),
+    }),
+
+    // Factory friction as an issue on Flowline's repository: the exact text first, stripped of project content…
+    registerApiRoute("/board/friction/:item/:index/issue", {
+      method: "GET",
+      requiresAuth: false,
+      handler: (c) =>
+        frictionAction(c, async ({ entry, friction }) => {
+          if (frictionScope(entry) !== "factory") throw new Error("Only friction marked as Flowline's goes to Flowline");
+
+          return flowlineIssue(entry, friction.measured);
+        }),
+    }),
+
+    // …then, on a click, exactly the text the human reviewed, with their own `gh` login.
+    registerApiRoute("/board/friction/:item/:index/issue", {
+      method: "POST",
+      requiresAuth: false,
+      handler: async (c) => {
+        const { title, body } = await c.req.json<{ title?: string; body?: string }>();
+
+        if (!title?.trim() || !body?.trim()) return c.json({ error: "A title and a body are required" }, 400);
+
+        return frictionAction(c, async ({ item, index, entry }) => {
+          if (frictionScope(entry) !== "factory") throw new Error("Only friction marked as Flowline's goes to Flowline");
+
+          if (entry.issue) throw new Error(`Already sent: ${entry.issue}`);
+
+          const url = await openFlowlineIssue(title.trim(), body.trim());
+          await updateFriction(item, (f) => {
+            f!.reported[index].issue = url;
+            return f!;
+          });
+          return { url };
+        });
       },
     }),
 
