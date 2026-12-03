@@ -160,6 +160,26 @@ Coding agents run in the item's sandbox instead of on the host, so the sandbox, 
 
 **Spike first.** In one sandbox: `claude -p` (or `codex exec`, `opencode run`) through `sbx exec`, its key injected by the proxy, calling a Flowline MCP tool through the gateway. Docs leave three things unconfirmed: the headless flags, the gateway reaching a loopback URL, and `set-custom` (experimental).
 
+## 8. Setting it up
+
+**Agreed (2026-12-03):** `flowline setup` runs every step in order and stops only where it needs the human; each step is also its own command, and the same steps are offered over MCP; the developer can choose several coding agents; each role (planner, coder, review, tester) gets a model, chosen from the models of the agents selected; `.factory/config.json` holds the team default and each machine can override it; the prompts use `@clack/prompts`.
+
+**The steps.** Each shows ✓ when done, so running `flowline setup` again skips to what is missing.
+
+1. **Machine:** `sbx` signed in, deny-all policy, Node, git (today's checks).
+2. **Project:** base branch and tracker (today's `flowline setup`).
+3. **Agents:** choose one or more of Claude Code, Codex, OpenCode, Pi. Each brings its providers (Claude Code: Anthropic; Codex: OpenAI; OpenCode and Pi: several). For each provider without a credential in `sbx secret ls`, setup runs `sbx secret set <provider>` attached to the terminal: `sbx` asks for the key, Flowline never sees it.
+4. **Models:** first "the same model for every role?"; only if not, a choice per role. A choice is an **agent and a model**, since a model needs an agent that can run it; the list shows only the selected agents' models, grouped by agent (`opencode models` and `pi --list-models` list theirs; Claude Code and Codex use a shipped list plus free entry). Several agents allow review by a different model family and fallbacks across providers. Each role's choice is confirmed by one tiny call through the real sandbox path.
+5. **Sandbox:** today's `flowline setup sandbox`, run by the chosen agent.
+6. **Acceptance:** today's `flowline setup acceptance`.
+7. **Docs:** `flowline setup docs` proposes `primitives.yaml` and `context.md` (section 4).
+8. **Secrets** (optional): secrets the project's tests need, as host and header; setup runs `sbx secret set-custom` attached to the terminal, and Flowline binds them to each item's sandbox (section 7).
+9. **Board:** `flowline board start`.
+
+**Commands and MCP.** `flowline setup <step>` (`agents`, `models`, `sandbox`, `acceptance`, `docs`, `secrets`) redoes one step; flags and `--yes` run without questions, for scripts and agents. Over MCP, `setup_status` returns the checklist, and tools list the available models and set the config with schema checks. Typing a key is the one thing MCP cannot do: it names the command for the human to run.
+
+**Team default, machine override.** Agents and models in `.factory/config.json` are the team's default, committed and reviewed. A developer who uses another provider overrides them for their machine only, in the project's state directory (`~/.local/state/flowline/<project>/`), never committed. The board and `flowline status` show when an override is in effect.
+
 ## Build order (each a shippable slice)
 
 1. **Built. `.factory/docs/` and ADRs:** folder, ADR template, planner drafts an ADR from an answer, commit on delivery, agents read accepted ADRs.
@@ -169,6 +189,7 @@ Coding agents run in the item's sandbox instead of on the host, so the sandbox, 
 5. **MCP for the developer's agent:** docs, templates, check and create.
 6. **Spike: agents in the sandbox** (section 7).
 7. **Agents in the sandbox:** the first non-Pi agent, the coding agent's MCP tools, proxy-injected secrets.
+8. **Guided setup:** the step checklist with `@clack/prompts`, agents and providers, models per role, machine overrides, project secrets, `setup_status` over MCP.
 
 ## Open questions
 
