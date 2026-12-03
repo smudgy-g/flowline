@@ -29,6 +29,7 @@
     "check": "pnpm run lint && tsc -p tsconfig.check.json && node --test 'test/*.test.ts' && node --test scripts/*.test.mjs"
   },
   "dependencies": {
+    "@clack/prompts": "1.9.0",
     "@hono/node-server": "2.1.11",
     "@mastra/core": "1.83.0",
     "@mastra/libsql": "1.30.0",

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import './workflow-profile.ts';
 import { projectRoot, stateRoot } from '../src/config.ts';
-import { merge, mergeAcceptance, setupDocs, stage, tryProposal } from '../src/sandbox-setup.ts';
+import { changesSummary, docsSummary, merge, mergeAcceptance, setupDocs, stage, tryProposal } from '../src/sandbox-setup.ts';
 
 const profile = {
   base: 'main', paths: { tests: ['test/**'] },
@@ -116,4 +116,31 @@ test('setup docs: the agent may write only the two docs, a bad catalog is retrie
   assert.equal(await readFile(join(projectRoot, '.factory/docs/context.md'), 'utf8'), '- basket: an order\n');
   assert.ok(!existsSync(join(projectRoot, 'stray.ts')));
   assert.equal(await readFile(join(projectRoot, '.factory/config.json'), 'utf8'), config, 'config.json untouched');
+});
+
+test('a docs proposal is shown as catalog names and paths, and context.md headings with their terms', () => {
+  const catalog = '- name: http client\n  path: src/lib/http.ts\n  use: every outbound call\n- name: db\n  path: src/db/index.ts\n  use: queries\n';
+  const context = '# Terms\n\n## Orders\n\n- basket: an order before checkout\n- order: a paid basket\n\n## Payments\n\n- capture: taking the money\n';
+  assert.equal(docsSummary(catalog, context), [
+    '.factory/docs/primitives.yaml: 2 entries',
+    '  http client  → src/lib/http.ts',
+    '  db           → src/db/index.ts',
+    '.factory/docs/context.md: 3 terms',
+    '  Orders    2 terms',
+    '  Payments  1 term',
+  ].join('\n'));
+  assert.equal(docsSummary('', '- basket: an order\n'), '.factory/docs/primitives.yaml: 0 entries\n.factory/docs/context.md: 1 term');
+});
+
+test('a sandbox proposal is shown as its commands, PATH, hosts and files, not the script', () => {
+  assert.equal(changesSummary({ sandbox: { allowlist: good.allowlist }, commands: good }, ['.factory/sandbox-setup.sh'], 'pnpm'), [
+    'setup      bash .factory/sandbox-setup.sh',
+    'check      lint',
+    'gates      test',
+    'PATH       /home/agent/node/bin:/usr/bin',
+    'allowlist  registry.npmjs.org',
+    'writes     .factory/sandbox-setup.sh, .factory/config.json',
+    '',
+    'pnpm',
+  ].join('\n'));
 });
