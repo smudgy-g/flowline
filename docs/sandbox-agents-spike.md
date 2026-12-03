@@ -15,6 +15,7 @@ The human ran `sbx secret set anthropic` (global) partway through. No OpenAI or 
 | 5. Tool restriction | **Recorded.** Claude Code has `--tools`/`--allowedTools`/`--disallowedTools`; the kits default to full permission bypass. |
 | 6. Timings | Single samples below. |
 | 7. `GH_TOKEN` in sandboxes | **Placeholder, not a real token** (v0.55.0 re-run): a fixed 40-character `gho_`-shaped value compiled into `sbx`, the same in every local sandbox. |
+| 8. Claude subscription via custom secret | **Failed** (v0.55.0, see the 2026-12-03 section): the placeholder and OAuth mode are in place, but in a claude-kit sandbox the proxy strips `Authorization` and `x-api-key` from inspected `api.anthropic.com` traffic. A shell-kit sandbox passes them; not tested with the real token. |
 
 ## 1. Creating an agent sandbox and running it headless
 
@@ -179,3 +180,89 @@ The kit's setup hook explains it: `# Local sandboxes always carry GH_TOKEN and s
 ### Cleanup
 
 `sbx rm --force` removed `fx-spike-claude`, `fx-spike-claude2` and `fx-spike-shell` (with their sandbox-scoped policy rules); the workspace was deleted. No MCP registration, dummy secret or host server was created in this re-run. Afterwards `sbx list`: `No sandboxes found`; `sbx mcp ls`: `No MCP servers registered`; `sbx secret ls`: only the human's `anthropic`; `sbx policy ls`: `default-deny-all` and `local-policy`.
+
+## Claude subscription via custom secret (2026-12-03)
+
+Same laptop and caveat: Omarchy is not a supported OS for Docker Sandboxes, so none of this is evidence about a supported worker. `sbx version v0.55.0`, daemon running v0.55.0. The workspace was a fresh `git init` in `~/.local/state/flowline-spike/ws`.
+
+**Setup by the human.** The `anthropic` service secret was removed. The human ran `claude setup-token` and stored the long-lived OAuth token as a custom secret scoped to a sandbox name that did not exist yet:
+
+```console
+$ sbx secret set-custom --sandbox fx-spike-oauth --host api.anthropic.com --env CLAUDE_CODE_OAUTH_TOKEN --value-stdin
+```
+
+`sbx secret ls` showed only this custom secret (placeholder `sbx-cs-c6OdywEZx1yIpUFZ`, default headers). The token value was never read, printed or re-set.
+
+### 1. Create and environment
+
+```console
+$ sbx --no-input create --name fx-spike-oauth --skills off --static-mcp none --no-progress claude ~/.local/state/flowline-spike/ws
+  ○ claude — now ships as a kit; resolving docker.io/sbx/claude:latest
+  ✓ Created sandbox fx-spike-oauth
+```
+
+Inside (booleans and lengths only):
+
+| Check | Result |
+| --- | --- |
+| `CLAUDE_CODE_OAUTH_TOKEN` equals the placeholder | true (length 23) |
+| `ANTHROPIC_API_KEY` | unset |
+| `apiKeyHelper` in `~/.claude/settings.json` | absent (the kit only adds `echo proxy-managed` when an `anthropic` secret exists) |
+| `SBX_CRED_ANTHROPIC_MODE` | `none` |
+| `claude auth status` | `"loggedIn": true, "authMethod": "oauth_token"` (it reads the env var; no network check) |
+
+So the placeholder reaches Claude Code exactly as intended, and the kit does not force API-key mode.
+
+### 2. Headless call: failed
+
+```console
+$ sbx --no-input exec -e CLAUDE_CODE_TMPDIR=/home/agent/tmp fx-spike-oauth timeout 120 claude -p "create hello.txt containing hi" </dev/null
+Not logged in · Please run /login
+exit=1   (6.0 s including the auto-stopped sandbox restarting; no hello.txt)
+```
+
+`--output-format stream-json --verbose` showed two `api_retry` events with `"error_status":401,"error":"authentication_failed"`, then a synthetic reply. The debug log (`~/.claude/debug/latest`): `Policy limits: fetch failed (auth 401) from api.anthropic.com` and `OAuth 401: keeping the user-supplied CLAUDE_CODE_OAUTH_TOKEN instead of adopting the stored credential`. Unlike the API-key case, a 401 on OAuth ends the run in seconds instead of retrying for minutes.
+
+**Traffic is inspected this time.** The claude kit's own rule is still a TCP allow for `api.anthropic.com:443` (`sbx policy ls --wide`, source `kit`), but `sbx policy log fx-spike-oauth` showed `api.anthropic.com:443 forward` (not `forward-bypass`), and `curl -v` inside saw `O=Docker Sandboxes; CN=Docker Sandboxes Proxy CA`. A custom secret that targets a host makes the proxy inspect that host even under a TCP rule.
+
+**The proxy strips the auth headers.** Direct `curl` to `/v1/messages` from inside `fx-spike-oauth`, with `anthropic-beta: oauth-2025-04-20`:
+
+| Header sent | Anthropic's answer |
+| --- | --- |
+| `Authorization: Bearer $CLAUDE_CODE_OAUTH_TOKEN` (placeholder) | 401 `x-api-key header is required` |
+| `Authorization: Bearer sbx-cs-nonexistent0000` | 401 `x-api-key header is required` |
+| `Authorization: Bearer foo` | 401 `x-api-key header is required` |
+| `x-api-key: foo` | 401 `x-api-key header is required` |
+
+Anthropic received no auth header at all, whatever was sent. Controls, each a separate sandbox on the same workspace (dummy values only):
+
+| Sandbox | Inspected? | `x-api-key: foo` | `Authorization: Bearer foo` |
+| --- | --- | --- | --- |
+| shell kit, `--method ANY` rule, no custom secret | yes | `invalid x-api-key` | `Invalid bearer token` |
+| shell kit, TCP rule, dummy custom secret on `api.anthropic.com` scoped before create | yes (custom secret forces it) | `invalid x-api-key` | `Invalid bearer token` (also with the dummy placeholder) |
+| claude kit, no custom secret, kit rule only | no (`O=Google Trust Services`) | `invalid x-api-key` | `Invalid bearer token` |
+| claude kit, no custom secret, `--method ANY` rule | yes | `x-api-key header is required` | `x-api-key header is required` |
+
+So the stripping belongs to the **claude kit**, not to the custom secret: whenever a claude-kit sandbox's `api.anthropic.com` traffic is inspected, the proxy removes `Authorization` and `x-api-key` (with no `anthropic` service secret, `SBX_CRED_ANTHROPIC_MODE=none`). It matches the `removing sandbox sentinel (empty credential)` behaviour seen in the re-run above, though this time the daemon log had no such line. The custom secret's substitution, if it happens, is undone by that step. A shell-kit sandbox leaves the headers alone.
+
+Not tried, and why:
+
+- Forcing inspection with `--method ANY` in `fx-spike-oauth`: traffic was already inspected, and the claudex control shows that rule produces the same stripping.
+- `claude --settings '{"apiKeyHelper":null}'`: the kit set no `apiKeyHelper` and Claude Code already chose `oauth_token`; the failure is in the proxy.
+- The real token in a shell-kit sandbox: the secret is bound to the name `fx-spike-oauth`, and **`sbx rm` deletes custom secrets scoped to that sandbox** (observed with the dummy secret: removing `fx-spike-shelly` removed its custom secret too). Recreating `fx-spike-oauth` as a shell sandbox would have needed the token stored again, which this spike does not do. The shell kit also has no `claude` binary.
+- `sbx secret set anthropic --sandbox <name>` with the OAuth token: would mean re-setting the token. Local `sbx secret set --oauth` is documented as "openai/global only"; Anthropic OAuth is only offered with `--cloud`.
+
+**Verdict: failed.** A Claude subscription token stored as a custom secret does not reach Anthropic from a claude-kit sandbox on v0.55.0: the placeholder is in place and Claude Code picks OAuth mode, but the proxy strips the auth headers. Open, and the next thing to test: a shell-kit (or custom-kit) sandbox with Claude Code installed and the same custom secret scoped before create. Its headers pass through inspection; whether the placeholder is then replaced by the real token was not observed with a real credential.
+
+### 3. Agent calling a host MCP tool: not tested
+
+Skipped because step 2 failed. No MCP registration or host server was started.
+
+### 4. Timings (one sample each)
+
+- `sbx create … claude` for `fx-spike-oauth`: not captured (the timer failed again). Another warm claude create: 5.07 s.
+- Failed `claude -p` call, including the auto-stopped sandbox starting: 6.00 s, exit 1.
+
+### Cleanup
+
+`sbx secret rm --placeholder sbx-cs-c6OdywEZx1yIpUFZ --sandbox fx-spike-oauth -f` removed the human's test-scoped custom secret (`Removed 1 custom secret … (fx-spike-oauth)`); the dummy custom secret went with `fx-spike-shelly`. `sbx rm --force` removed `fx-spike-oauth`, `fx-spike-shelly`, `fx-spike-shellx`, `fx-spike-claudex` and `fx-spike-claudey`, with their sandbox-scoped rules; the workspace was deleted. Afterwards `sbx list`: `No sandboxes found`; `sbx mcp ls`: `No MCP servers registered`; `sbx secret ls`: `No secrets found`; `sbx policy ls`: `default-deny-all` and `local-policy`. To use the subscription for real, the human has to store the token again under whatever scope Flowline settles on.
