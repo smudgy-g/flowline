@@ -15,6 +15,9 @@ import { createFactory, resume, runIdFor, start, view } from "../src/runs.ts";
 const pick = (c: { column: string; kind: string; status: string } | null) =>
   c && { column: c.column, kind: c.kind, status: c.status };
 
+const READY =
+  "### Why\n\nCustomers wait forever.\n\n### Outcome\n\nInquiries answer within a second.\n\n### Acceptance\n\n- An inquiry gets a reply while Slack is down.\n\n### Lane\n\nfast lane";
+
 function fakeWorld() {
   const calls: string[] = [];
 
@@ -34,7 +37,7 @@ function fakeWorld() {
     plannerReplies: [] as string[],
     /** Answers review calls by prompt when set (parallel reviewers), else reviewReplies in order. */
     reviewer: undefined as undefined | ((prompt: string) => string | undefined),
-    issueBody: "Customers wait forever.",
+    issueBody: READY,
     issues: [] as string[],
     splits: [] as string[],
     claims: [] as number[],
@@ -227,6 +230,18 @@ test("fast lane: plan, retry on test failure, approve, UAT replan, draft PR", as
     "pr",
     "comment #1412 Draft PR: https://github.com/x/pull/1",
   ]);
+});
+
+test("an item without acceptance criteria stops at intake with a comment naming what is missing", async () => {
+  const { ops, calls, world } = fakeWorld();
+  world.issueBody = "### Outcome\n\nInquiries answer within a second.\n\n### Acceptance\n\n- \n\n### Lane\n\nfast lane";
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const v = await start(createFactory(ops, db), "8");
+  assert.equal(v.waiting?.kind, "error");
+  assert.match(v.waiting!.message, /### Why: missing/);
+  assert.equal(calls.filter((c) => c.startsWith("comment #8 Not ready")).length, 1);
+  assert.match(calls.find((c) => c.startsWith("comment #8"))!, /- ### Acceptance: no criteria/);
+  assert.ok(!calls.some((c) => c.startsWith("provision")));
 });
 
 test("fast lane: infrastructure failure waits in UAT and retries; unparseable review asks the driver", async () => {
@@ -555,7 +570,7 @@ const planReply = (n: number) =>
 
 test("standard: every plan reviewed, at most two automatic revisions, then it waits with what's open; wider code review", async () => {
   const { ops, calls, world } = fakeWorld();
-  world.issueBody = "### Outcome\n\nFail fast\n\n### Lane\n\nstandard";
+  world.issueBody = READY.replace("fast lane", "standard");
   world.gateFailures = 0;
   world.plannerReplies = [planReply(1), planReply(2), planReply(3)];
   let architectRounds = 0;

@@ -30,7 +30,7 @@ import {
   setPaused,
 } from "./ops.ts";
 import { sandbox } from './sandbox.ts';
-import { sha256 } from "./rules.ts";
+import { itemTemplate, sha256 } from "./rules.ts";
 import { config } from "./config.ts";
 import { ItemId, tracker } from "./tracker.ts";
 import type { StackState } from "./stack.ts";
@@ -468,7 +468,13 @@ export function boardRoutes(factory: () => Factory) {
         c.text(
           (await readFile(new URL("./board/app.js", import.meta.url), "utf8"))
             .replaceAll("{{repo}}", config.repo)
-            .replaceAll("{{base}}", config.base),
+            .replaceAll("{{base}}", config.base)
+            .replace(
+              "{{templates}}",
+              encodeURIComponent(
+                JSON.stringify({ item: itemTemplate(false), stack: itemTemplate(true) }),
+              ),
+            ),
           200,
           { "Content-Type": "application/javascript; charset=utf-8" },
         ),

@@ -8,9 +8,10 @@ import { test } from 'node:test'
 import type { Ops } from '../src/fast-lane.ts'
 import type { StackOps } from '../src/stack.ts'
 import { card } from '../src/board.ts'
+import { memberIssue } from '../src/rules.ts'
 import { createFactory, laneState, resume, runIdFor, stackState, startStack, view } from '../src/runs.ts'
 
-const parentBody = '### Outcome\n\nImport offers\n\n### PRs in order\n\n1. Database (by hand)\n2. Read offers\n3. Review them\n\n### Lane\n\nfast lane'
+const parentBody = '### Why\n\nSuppliers retype offers.\n\n### Outcome\n\nImport offers\n\n### Acceptance\n\n- An uploaded PDF lists its offers.\n\n### PRs in order\n\n1. Database (by hand)\n2. Read offers\n3. Review them\n\n### Lane\n\nfast lane'
 
 function fakes() {
   const calls: string[] = []
@@ -25,6 +26,7 @@ function fakes() {
     paused: async () => false,
     readIssue: async number => ({ number, title: 'Import offers', body: parentBody, url: 'u', author: 'adam', comments: ['## Draft design'] }),
     claim: async n => { history.push(`claimed #${n}`) },
+    commentOnIssue: async () => {},
     createStackBranch: async branch => { calls.push(`branch ${branch}`) },
     createSubIssue: async (parent, title, _body, after) => { const n = String(next++); open.add(n); calls.push(`sub #${n} of #${parent}: ${title}${after ? ` after #${after}` : ''}`); return n },
     retitleIssue: async (n, title) => { calls.push(`retitle #${n}: ${title}`) },
@@ -39,7 +41,7 @@ function fakes() {
   }
 
   // Fast-lane members only need to reach their first wait (the plan).
-  const ops = { readIssue: async (number: number) => ({ number, title: 'member', body: '', url: 'u', author: 'adam', comments: [] }), claim: async () => {}, branchExists: async () => false, uatBaseline: async () => 'f'.repeat(40), provision: async (branch: string) => `/wt/${branch}`, runPi: async () => 'no plan', record: async () => {} } as unknown as Ops
+  const ops = { readIssue: async (number: number) => ({ number, title: 'member', body: memberIssue({ parent: { number: '1423', title: 'Import offers', body: parentBody, url: 'u', author: 'adam', comments: [] }, branch: 'stack/x', design: 'd', index: 0, total: 1, member: { title: 'member', byHand: false } }).body, url: 'u', author: 'adam', comments: [] }), claim: async () => {}, branchExists: async () => false, uatBaseline: async () => 'f'.repeat(40), provision: async (branch: string) => `/wt/${branch}`, runPi: async () => 'no plan', record: async () => {} } as unknown as Ops
   return { calls, history, designs, open, stackOps, ops, splits, setReviewer: (f: (prompt: string) => string) => { reviewReply = f } }
 }
 
@@ -115,9 +117,14 @@ test('stack: a body without a PR list, or another lane, stops at intake', async 
   const { stackOps, ops } = fakes()
   stackOps.readIssue = async number => ({ number, title: 'T', body: '### PRs in order\n\n1. A\n\n### Lane\n\nslow lane', url: 'u', author: 'adam', comments: [] })
   const db = `file:${join(mkdtempSync(join(tmpdir(), 'fx-')), 'factory.db')}`
+  const comments: string[] = []
+
+  stackOps.commentOnIssue = async (_n, text) => { comments.push(text) }
+
   const v = await startStack(createFactory(ops, db, [], stackOps), "5")
   assert.equal(v.waiting?.kind, 'error')
-  assert.match(v.waiting!.message, /use fast lane or standard/)
+  assert.match(v.waiting!.message, /### Lane: must be `fast lane` or `standard`/)
+  assert.match(comments[0], /### Why: missing/)
 })
 
 test('standard stack: design reviewed, proposed PR list approved, a member split inserted after it', async () => {

@@ -27,6 +27,8 @@ import {
   reviewPrompt,
   workItemName,
   laneOf,
+  notReadyComment,
+  readiness,
   parseProposedPrs,
   planReviewPrompt,
   splitIssue,
@@ -354,6 +356,13 @@ export function createFastLane(ops: Ops) {
     async ({ inputData, state, setState }) => {
       const issue = await ops.readIssue(inputData.issue);
       await ops.claim(issue.number);
+      const missing = readiness(issue);
+
+      if (missing.length) {
+        await ops.commentOnIssue(issue.number, notReadyComment(missing));
+        throw new Error(`Not ready: ${missing.join("; ")}`);
+      }
+
       const workItem = workItemName(issue);
 
       if (await ops.branchExists(workItem))

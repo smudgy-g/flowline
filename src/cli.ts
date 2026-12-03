@@ -9,6 +9,7 @@
 //   flowline board                        foreground board (Ctrl-C stops it)
 //   flowline board start|stop             background board for this repo, with its own port
 //   flowline model <role> <provider/model>  switch planner/coder/review/tester, even while the board runs
+//   flowline check <item|file>            is a work item ready to start? names what is missing (read-only)
 //   flowline start <item>                 start a run for a work item
 //   flowline status [<item>]              list runs, or show what one is waiting for
 //   flowline inspect <item> [--diff]      the item's worktree, sandbox and changed files; --diff prints the diff
@@ -24,6 +25,7 @@
 //   flowline restart <item>               continue a run whose process died mid-step
 //   flowline pause <item|all>             stop the run (or every run) before its next step
 //   flowline resume <item|all>            lift the pause; paused runs carry on from where they stopped
+import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
@@ -91,7 +93,7 @@ async function usage() {
     source
       .split("\n")
       .filter((l) => l.startsWith("//"))
-      .slice(0, 25)
+      .slice(0, 26)
       .join("\n")
       .replaceAll("// ", "")
       .replace(/^\/\//gm, ""),
@@ -167,6 +169,27 @@ async function main() {
     const { url } = await (await import("./server.ts")).startBoard();
     const { config, projectRoot } = await import("./config.ts");
     return console.log(`${config.repo} · ${projectRoot}\n${url}`);
+  }
+
+  if (command === "check") {
+    if (!issueArg) throw new Error("flowline check <item id or file>");
+
+    const { readiness } = await import("./rules.ts");
+
+    // A file that exists is read as an item; anything else is an id the tracker reads.
+    const item = existsSync(issueArg)
+      ? { title: "", body: await readFile(issueArg, "utf8") }
+      : await (await import("./tracker.ts")).tracker.read(issueArg);
+
+    const missing = readiness(item);
+
+    if (missing.length) process.exitCode = 1;
+
+    return console.log(
+      missing.length
+        ? `${issueArg} is not ready:\n${missing.map((m) => `  - ${m}`).join("\n")}`
+        : `${issueArg} is ready`,
+    );
   }
 
   const { databaseUrl } = await import("./database.ts");
