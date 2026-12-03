@@ -3,12 +3,36 @@ description: Deliver a reviewed change as a draft PR.
 labels: [factory]
 body:
   - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: The context the planner, tester and reviewers need.
+    validations:
+      required: true
+  - type: textarea
     id: outcome
     attributes:
       label: Outcome
-      description: Describe the desired result, boundaries and acceptance criteria.
+      description: What is true when it is done.
     validations:
       required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance
+      description: The observable facts that show it is done, one "- " line each.
+      value: "- "
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+  - type: textarea
+    id: plan
+    attributes:
+      label: Implementation plan
+      description: Optional numbered steps naming the files.
   - type: dropdown
     id: lane
     attributes:

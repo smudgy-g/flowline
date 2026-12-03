@@ -112,3 +112,72 @@ test('standard lane rules: lane, proposed PRs, section replace', () => {
   assert.equal(replaceSection('### Outcome\n\nX', 'Lane', 'standard'), '### Outcome\n\nX\n\n### Lane\n\nstandard\n')
   assert.match(memberIssue({ parent: { number: "1", title: 'T', body: '', url: '', author: '', comments: [] }, branch: 'stack/x', design: 'd', index: 0, total: 1, member: { title: 'A', byHand: false }, lane: 'standard' }).body, /### Lane\n\nstandard$/)
 })
+
+test("a work item's sections parse into the schema; readiness names exactly what is missing", async () => {
+  const { parseWorkItem, readiness, WorkItem } = await import("../src/rules.ts");
+
+  const body =
+    "# Add a health endpoint\n\n### Why\n\nThe load balancer needs it.\n\n### Outcome\n\nGET /health returns 200.\n\n### Acceptance\n\n- Anonymous requests get 200\n  and the documented body.\n* Other routes keep working.\n\n### Out of scope\n\n_No response_\n\n### Implementation plan\n\n1. Add the route.\n2. Test it.\n\n### Lane\n\nStandard\n\n### Acceptance mode\n\nbuild\n\n---\n\n- a comment that is not a criterion";
+
+  assert.deepEqual(WorkItem.parse(parseWorkItem({ title: "T", body })), {
+    title: "T",
+    why: "The load balancer needs it.",
+    outcome: "GET /health returns 200.",
+    acceptance: ["Anonymous requests get 200\nand the documented body.", "Other routes keep working."],
+    outOfScope: undefined,
+    implementationPlan: "1. Add the route.\n2. Test it.",
+    lane: "standard",
+    acceptanceMode: "build",
+  });
+  assert.deepEqual(readiness({ title: "T", body }), []);
+
+  // Prose with no list is one criterion; an empty bullet (the template's) is none.
+  assert.deepEqual(parseWorkItem({ title: "T", body: "### Acceptance\n\nIt answers." }).acceptance, ["It answers."]);
+  assert.deepEqual(parseWorkItem({ title: "T", body: "### Acceptance\n\n- " }).acceptance, []);
+
+  assert.deepEqual(readiness({ title: "T", body: "### Outcome\n\nX\n\n### Acceptance\n\n- \n\n### Lane\n\nslow lane\n\n### Acceptance mode\n\nsome" }), [
+    "### Why: missing: why this work is needed",
+    "### Acceptance: no criteria: list the observable facts that show it is done, one `- ` line each",
+    "### Lane: must be `fast lane` or `standard`",
+    "### Acceptance mode: must be `full`, `build` or `off`, or empty for the lane's default",
+  ]);
+});
+
+test("stacks: today's PRs in order list still parses, as members with only a title, and readiness covers the stack", async () => {
+  const { readiness, Stack, parseWorkItem, parseStack, isStack } = await import("../src/rules.ts");
+
+  const old = "### Outcome\n\nImport offers\n\n### PRs in order\n\n1. Database (by hand)\n2. Read offers\n\n### Lane\n\nfast lane";
+  assert.ok(isStack(old));
+  assert.deepEqual(readiness({ title: "T", body: old }), [
+    "### Why: missing: why this work is needed",
+    "### Acceptance: no criteria: list the observable facts that show it is done, one `- ` line each",
+  ]);
+
+  const ready = `### Why\n\nW\n\n### Acceptance\n\n- An uploaded PDF lists its offers.\n\n${old}`;
+  assert.deepEqual(readiness({ title: "T", body: ready }), []);
+  assert.deepEqual(Stack.parse({ ...parseWorkItem({ title: "T", body: ready }), items: parseStack(ready).members }).items, [
+    { title: "Database", byHand: true },
+    { title: "Read offers", byHand: false },
+  ]);
+  assert.deepEqual(readiness({ title: "T", body: ready.replace(/1\. Database[^\n]*\n2\. Read offers/, "") }), [
+    "### PRs in order: no PRs: one numbered line per PR, `(by hand)` on any you do yourself",
+  ]);
+});
+
+test("members and split parts carry their share of the criteria, so they pass their own intake", async () => {
+  const { readiness, splitIssue, itemTemplate } = await import("../src/rules.ts");
+
+  const parent = { number: "1", title: "T", body: "### Why\n\nW\n\n### Outcome\n\nO\n\n### Acceptance\n\n- A PDF lists its offers.\n\n### Lane\n\nfast lane", url: "", author: "", comments: [] };
+  const member = memberIssue({ parent, branch: "stack/x", design: "d", index: 0, total: 2, member: { title: "Read offers", byHand: false } });
+  assert.match(member.body, /### Acceptance\n\nThis part's share of the criteria of #1[^\n]*\n\n- A PDF lists its offers\./);
+  assert.deepEqual(readiness(member), []);
+  assert.match(memberIssue({ parent, branch: "stack/x", design: "d", index: 0, total: 1, member: { title: "A", byHand: false, acceptance: ["Own fact"] } }).body, /### Acceptance\n\n- Own fact\n/);
+  assert.deepEqual(readiness(splitIssue(parent, "Retry later: queue", "standard")), []);
+
+  // A parent with no criteria (started before they were required) gives its parts none: they stop at intake.
+  assert.doesNotMatch(splitIssue({ ...parent, body: "### Outcome\n\nO" }, "P", "fast").body, /Acceptance/);
+
+  // The New item template is the sections intake checks, still to be filled in.
+  assert.deepEqual(readiness({ title: "T", body: itemTemplate(false) }).map((m) => m.split(":")[0]), ["### Why", "### Outcome", "### Acceptance"]);
+  assert.match(itemTemplate(true), /### PRs in order\n\n1. \n/);
+});

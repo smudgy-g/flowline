@@ -23,11 +23,13 @@ import {
   memberIssue,
   memberOf,
   membersText,
+  notReadyComment,
   parseStack,
+  readiness,
   workItemName,
   DESIGN_REVIEWERS,
+  StackMember,
   type Issue,
-  type StackMember,
 } from "./rules.ts";
 
 /** The stack's side effects. ops.ts has the real ones; `members` starts and finds fast-lane runs (runs.ts). */
@@ -37,6 +39,7 @@ export type StackOps = {
   readIssue(number: string): Promise<Issue>;
   /** As the fast lane's: the stack issue is this factory's. */
   claim(number: string): Promise<void>;
+  commentOnIssue(number: string, text: string): Promise<void>;
   /** Creates `branch` on GitHub from the remote base branch, unless it exists. */
   createStackBranch(branch: string): Promise<void>;
   /**
@@ -74,13 +77,7 @@ export type Members = {
 export const StackState = z.object({
   issue: z.any().optional(),
   branch: z.string(),
-  members: z.array(
-    z.object({
-      title: z.string(),
-      byHand: z.boolean(),
-      number: z.string().optional(),
-    }),
-  ),
+  members: z.array(StackMember),
   design: z.string(),
   current: z.number(),
   prUrl: z.string(),
@@ -121,15 +118,14 @@ export function createStack(ops: StackOps, members: Members) {
     async ({ inputData, state, setState }) => {
       const issue = await ops.readIssue(inputData.issue);
       await ops.claim(issue.number);
+      const missing = readiness(issue);
+
+      if (missing.length) {
+        await ops.commentOnIssue(issue.number, notReadyComment(missing));
+        throw new Error(`Not ready: ${missing.join("; ")}`);
+      }
+
       const { members: list, lane } = parseStack(issue.body);
-
-      if (!list.length)
-        throw new Error(
-          'The issue has no "PRs in order" list; use the Factory stack form',
-        );
-
-      if (lane && lane !== "fast lane" && lane !== "standard")
-        throw new Error(`Lane "${lane}": use fast lane or standard`);
 
       await setState({
         ...state,

@@ -52,7 +52,8 @@ test('background boards are per-project; stopping one never stops another or an 
   assert.match(js.headers.get('content-type') ?? '', /^application\/javascript/);
   const script = await js.text();
   assert.ok(script.includes(`data.repo === "${a.split('/').at(-1)}"`));
-  assert.ok(!script.includes('{{repo}}') && !script.includes('{{base}}'));
+  assert.ok(!script.includes('{{repo}}') && !script.includes('{{base}}') && !script.includes('{{templates}}'));
+  assert.match(decodeURIComponent(/decodeURIComponent\("([^"]*)"\)/.exec(script)![1]), /### Acceptance/);
   assert.match(await (await fetch(`http://127.0.0.1:${secondPort}/board/app.js`)).text(),
     new RegExp(`data.repo === "${b.split('/').at(-1)}"`));
   assert.match(await run(a, 'start'), /Already running/);
