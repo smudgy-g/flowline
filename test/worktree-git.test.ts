@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import './workflow-profile.ts';
-import { taskGitEnv } from '../src/worktree-git.ts';
+import { gitHint, taskGitEnv } from '../src/worktree-git.ts';
 
 test('host git uses registered gitdir, not a planted .git, hook or fsmonitor',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'task-git-'));t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -21,4 +21,11 @@ test('host git uses registered gitdir, not a planted .git, hook or fsmonitor',as
   execFileSync('git',['status','--porcelain'],opts);
   execFileSync('git',['-c','user.name=test','-c','user.email=test@example.com','commit','-qm','checked','--allow-empty'],opts);
   await assert.rejects(readFile(marker),{code:'ENOENT'});
+});
+
+test('a git failure names the prompt git could not show, and nothing else', () => {
+  assert.match(gitHint('git@ssh.github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.'), /ssh-add/);
+  assert.match(gitHint('Host key verification failed.'), /host key/);
+  assert.match(gitHint("fatal: could not read Username for 'https://github.com': terminal prompts disabled"), /HTTPS credentials/);
+  assert.equal(gitHint('fatal: couldn\'t find remote ref main'), '');
 });

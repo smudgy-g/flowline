@@ -28,7 +28,7 @@ import {
 } from "./config.ts";
 import { sandbox } from "./sandbox.ts";
 import { projectCommands } from "./project-commands.ts";
-import { taskGitEnv } from "./worktree-git.ts";
+import { gitHint, promptlessGit, taskGitEnv } from "./worktree-git.ts";
 import { tracker } from "./tracker.ts";
 import type { Ops } from "./fast-lane.ts";
 import type { StackOps } from "./stack.ts";
@@ -97,13 +97,7 @@ async function run(
       env: {
         ...inherited,
         // A board has no terminal: do not hang on an encrypted SSH key or an HTTPS credential prompt.
-        ...(bin === "git"
-          ? {
-              GIT_TERMINAL_PROMPT: "0",
-              GIT_SSH_COMMAND:
-                process.env.GIT_SSH_COMMAND || "ssh -o BatchMode=yes",
-            }
-          : {}),
+        ...(bin === "git" ? promptlessGit() : {}),
         ...(cwd.startsWith(worktrees) && (bin === "git" || bin === "bash")
           ? await taskGitEnv(client, cwd)
           : {}),
@@ -115,8 +109,9 @@ async function run(
     return raw ? stdout : stdout.trim();
   } catch (error) {
     const e = error as { stderr?: string; stdout?: string; message: string };
+    const hint = bin === "git" ? gitHint(e.stderr ?? "") : "";
     throw new Error(
-      `${bin} ${args[0]} failed: ${(e.stderr || e.message).slice(-3000)}\n${(e.stdout ?? "").slice(-3000)}`,
+      `${bin} ${args[0]} failed: ${(e.stderr || e.message).slice(-3000)}\n${(e.stdout ?? "").slice(-3000)}${hint ? `\n${hint}` : ""}`,
     );
   }
 }

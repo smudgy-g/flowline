@@ -41,3 +41,25 @@ export async function taskGitEnv(checkout: string, worktree: string) {
 
   throw Error(`No trusted Git registration for ${worktree}`);
 }
+
+/** Git with no terminal: fail promptly on an encrypted SSH key or an HTTPS credential prompt rather than hang. */
+export const promptlessGit = () => ({
+  GIT_TERMINAL_PROMPT: "0",
+  GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND || "ssh -o BatchMode=yes",
+});
+
+/** Why a promptless git network command failed, in one sentence, when its stderr says; otherwise "". */
+export function gitHint(stderr: string) {
+  const why = "Flowline runs git without a terminal, so it cannot ask";
+
+  if (/Permission denied \(publickey/.test(stderr))
+    return `${why} for an SSH key's passphrase. Load the key into your ssh-agent (\`ssh-add ~/.ssh/<key>\`), then retry.`;
+
+  if (/Host key verification failed/.test(stderr))
+    return `${why} you to trust the server's SSH host key. Run \`git ls-remote origin\` once in a terminal and accept it, then retry.`;
+
+  if (/could not read Username/.test(stderr))
+    return `${why} for HTTPS credentials. Set up a credential helper (for example \`gh auth setup-git\`) or use an SSH remote, then retry.`;
+
+  return "";
+}
