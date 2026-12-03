@@ -3,11 +3,22 @@
 // gives the agent what failed, and writes into .factory/ only when you say so. Docs are only checked, never run.
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
-import { createInterface } from "node:readline/promises";
 import { Config, installRoot, projectRoot, stateRoot } from "./config.ts";
 import { sandboxClient } from "./sandbox.ts";
 import { offlineAcceptance, withSetupCheckout } from "./ops.ts";
 import { CONTEXT_PATH, parsePrimitives, PRIMITIVES_PATH } from "./rules.ts";
+import {
+  fail,
+  info,
+  interactive,
+  intro,
+  note,
+  ok,
+  outro,
+  progress,
+  working,
+  writeOrView,
+} from "./ui.ts";
 
 // ponytail: fixed number of rounds; make it a flag if real projects need more.
 const ATTEMPTS = 3;
@@ -113,7 +124,7 @@ async function runAll(
   env: Record<string, string>,
 ) {
   for (const argv of commands) {
-    console.log(`    $ ${argv.join(" ")}`);
+    progress(`$ ${argv.join(" ")}`);
     const r = await client.exec(item, argv, { env, timeoutMinutes: 40 });
 
     if (r.code) {
@@ -187,7 +198,7 @@ async function tryAcceptance(
   assets: string,
   tools: Tools,
 ) {
-  console.log("  Staging the offline toolchain in a sandbox with network:");
+  working("Staging the offline toolchain in a sandbox with network…");
   const staged = await stage(dir, assets, profile);
 
   if (staged) return staged;
@@ -200,7 +211,7 @@ async function tryAcceptance(
 
   if (left) return left.replace("setup", "stage.sh");
 
-  console.log("  Running the adapter offline against the base branch:");
+  working("Running the adapter offline against the base branch…");
   const run = await mkdtemp(join(stateRoot, "cache", "setup-acceptance-"));
 
   try {
@@ -241,8 +252,77 @@ const summary = (failure: string) => {
     .map((l) => l.trim())
     .filter(Boolean);
 
-  return `  ✗ ${lines[0]}${lines.length > 1 ? `\n    … ${lines.at(-1)!.slice(0, 200)}` : ""}`;
+  return `${lines[0]}${lines.length > 1 ? `\n  … ${lines.at(-1)!.slice(0, 200)}` : ""}`;
 };
+
+/** Rows of label and value, the values lined up. */
+const table = (rows: Array<[string, string]>) => {
+  const width = Math.max(0, ...rows.map(([label]) => label.length));
+  return rows.map(([label, value]) => `${label.padEnd(width)}  ${value}`);
+};
+
+/** A sandbox or acceptance proposal at a glance: its commands, PATH, hosts and files, not the scripts' text. */
+export function changesSummary(
+  changes: Profile,
+  files: string[],
+  notes: string,
+) {
+  const commands = ["setup", "check", "gates"].flatMap((k) =>
+    (changes.commands?.[k] as string[][] | undefined)?.length
+      ? (changes.commands[k] as string[][]).map((argv, i): [string, string] => [
+          i ? "" : k,
+          argv.join(" "),
+        ])
+      : [],
+  );
+
+  return [
+    ...table([
+      ...commands,
+      ...(changes.commands?.env?.PATH
+        ? [["PATH", changes.commands.env.PATH] as [string, string]]
+        : []),
+      ["allowlist", changes.sandbox?.allowlist?.join(", ") || "none"],
+      ...(changes.acceptance?.assets
+        ? [["assets", changes.acceptance.assets] as [string, string]]
+        : []),
+      ["writes", [...files, ".factory/config.json"].join(", ")],
+    ]),
+    ...(notes ? ["", notes] : []),
+  ].join("\n");
+}
+
+/** A docs proposal at a glance: each catalog entry's name and path, and context.md's headings with their terms. */
+export function docsSummary(primitives: string, context: string) {
+  const catalog = parsePrimitives(primitives);
+  const entries = Array.isArray(catalog) ? catalog : [];
+  // One line per term (the docs-setup skill), so a term is any line that is not blank or a heading.
+  const areas: Array<[string, number]> = [];
+
+  for (const line of context.split("\n")) {
+    const heading = /^#{1,6}\s+(.+)/.exec(line);
+
+    if (heading) areas.push([heading[1]!.trim(), 0]);
+    else if (line.trim()) {
+      if (!areas.length) areas.push(["", 0]);
+
+      areas.at(-1)![1]++;
+    }
+  }
+
+  const terms = (n: number) => `${n} term${n === 1 ? "" : "s"}`;
+
+  return [
+    `${PRIMITIVES_PATH}: ${entries.length} entr${entries.length === 1 ? "y" : "ies"}`,
+    ...table(entries.map((e) => [e.name, `→ ${e.path}`])).map((l) => `  ${l}`),
+    `${CONTEXT_PATH}: ${terms(areas.reduce((n, [, c]) => n + c, 0))}`,
+    ...table(
+      areas
+        .filter(([name, count]) => name && count)
+        .map(([name, count]) => [name, terms(count)]),
+    ).map((l) => `  ${l}`),
+  ].join("\n");
+}
 
 type Kind = {
   name: string;
@@ -252,27 +332,18 @@ type Kind = {
   merge(profile: Profile, text: string): Merged;
   attempt(dir: string, profile: Profile, tools: Tools): Promise<string>;
   /** The config.json changes to show. None: the proposal file is itself written, and config.json is left alone. */
-  changes?(profile: Profile): object;
+  changes?(profile: Profile): Profile;
+  /** The proposal at a glance, when not `changesSummary`. */
+  summary?(written: Record<string, string>): string;
   passed: string;
+  /** What the spinner says while the proposal is tried. */
+  trying?: string;
 };
-
-/** Asks at the terminal; no terminal is a no. */
-async function confirmWrite(question: string) {
-  if (!process.stdin.isTTY) return false;
-
-  const prompt = createInterface({
-    input: process.stdin,
-    output: process.stdout,
-  });
-
-  const answer = await prompt.question(question);
-  prompt.close();
-  return answer.trim().toLowerCase() === "y";
-}
 
 type Deps = {
   checkout: typeof withSetupCheckout;
-  confirm: typeof confirmWrite;
+  /** Write (true) or not, given the question and the full proposal to view. */
+  confirm: typeof writeOrView;
 };
 
 async function propose(
@@ -281,9 +352,10 @@ async function propose(
   cleanup?: () => Promise<void>,
   { checkout, confirm }: Deps = {
     checkout: withSetupCheckout,
-    confirm: confirmWrite,
+    confirm: writeOrView,
   },
 ) {
+  intro(`flowline setup ${kind.name.replace("-setup", "")}`);
   const configFile = join(projectRoot, ".factory/config.json");
   const profile: Profile = JSON.parse(await readFile(configFile, "utf8"));
 
@@ -300,7 +372,7 @@ async function propose(
         proposal: { profile: Profile; notes: string } | undefined;
 
       for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
-        console.log(
+        working(
           attempt === 1
             ? "Reading the repository and writing a proposal…"
             : `Try ${attempt} of ${ATTEMPTS}: fixing…`,
@@ -319,16 +391,19 @@ async function propose(
 
         if ("error" in merged) {
           failure = merged.error;
-          console.log(summary(failure));
+          fail(summary(failure));
           continue;
         }
 
         proposal = merged;
+
+        if (kind.trying) working(kind.trying);
+
         failure = await kind.attempt(dir, merged.profile, {
           untracked,
           archive,
         });
-        console.log(failure ? summary(failure) : `  ✓ ${kind.passed}`);
+        (failure ? fail : ok)(failure ? summary(failure) : kind.passed);
 
         if (!failure) break;
       }
@@ -349,9 +424,10 @@ async function propose(
 
   if (failure || !proposal) {
     await cleanup?.();
-    console.log(
-      `\nNo working proposal after ${ATTEMPTS} tries. Last failure:\n${failure}\n\nThe last files are in ${saved}/.`,
+    fail(
+      `No working proposal after ${ATTEMPTS} tries. Last failure:\n${failure}`,
     );
+    outro(`The last files are in ${saved}/.`);
     process.exitCode = 1;
     return;
   }
@@ -360,23 +436,32 @@ async function propose(
     ? kind.files.filter((f) => f !== kind.proposal)
     : kind.files;
 
-  for (const file of scripts) console.log(`\n--- ${file}\n${written[file]}`);
+  const changes = kind.changes?.(proposal.profile);
 
-  if (kind.changes)
-    console.log(
-      `--- .factory/config.json changes\n${JSON.stringify(kind.changes(proposal.profile), null, 2)}${proposal.notes ? `\n\nNotes: ${proposal.notes}` : ""}\n`,
-    );
+  const full =
+    scripts.map((file) => `--- ${file}\n${written[file]}`).join("\n") +
+    (changes
+      ? `\n--- .factory/config.json changes\n${JSON.stringify(changes, null, 2)}${proposal.notes ? `\n\nNotes: ${proposal.notes}` : ""}\n`
+      : "");
+
+  note(
+    kind.summary?.(written) ??
+      changesSummary(changes ?? {}, scripts, proposal.notes),
+    "Proposal",
+  );
+  info(`The full proposal is in ${saved}/.`);
 
   const yes = await confirm(
-    `Write ${scripts.join(" and ")}${kind.changes ? " and update .factory/config.json" : ""}? [y/N] `,
+    `Write ${scripts.join(" and ")}${kind.changes ? " and update .factory/config.json" : ""}?`,
+    full,
   );
 
   if (!yes) {
     await cleanup?.();
-    return console.log(
-      process.stdin.isTTY
+    return outro(
+      interactive()
         ? `Not written. The proposal is in ${saved}/.`
-        : `Run this in a terminal to write it, or copy it from ${saved}/.`,
+        : `Not written: run this in a terminal (or with --yes) to write it, or copy it from ${saved}/.`,
     );
   }
 
@@ -392,7 +477,7 @@ async function propose(
     );
 
   await after?.(proposal.profile);
-  console.log(
+  outro(
     `Written. Commit ${scripts.join(", ")}${kind.changes ? " and .factory/config.json" : ""} to ${profile.base} and push; runs read them from origin/${profile.base}.`,
   );
 }
@@ -404,10 +489,9 @@ export function setupSandbox() {
     proposal: PROPOSAL,
     context: "",
     merge,
-    attempt: (dir, profile, { untracked }) => {
-      console.log("  Trying it in a sandbox on the base branch:");
-      return tryProposal(dir, profile, untracked);
-    },
+    attempt: (dir, profile, { untracked }) =>
+      tryProposal(dir, profile, untracked),
+    trying: "Trying setup, check and gates in a sandbox on the base branch…",
     changes: ({ sandbox, commands }) => ({
       sandbox: { allowlist: sandbox.allowlist },
       commands: {
@@ -441,6 +525,8 @@ export function setupDocs(deps?: Deps) {
       context: "",
       merge: mergeDocs,
       attempt: async () => "",
+      summary: (written) =>
+        docsSummary(written[PRIMITIVES_PATH]!, written[CONTEXT_PATH]!),
       passed: "the catalog is valid",
     },
     undefined,
@@ -460,7 +546,7 @@ async function install(staged: string, profile: Profile) {
   await rm(target, { recursive: true, force: true });
   await cp(staged, target, { recursive: true, verbatimSymlinks: true });
   await rm(staged, { recursive: true, force: true });
-  console.log(`Staged assets are in ${target}.`);
+  ok(`Staged assets are in ${target}.`);
 }
 
 export async function setupAcceptance() {
