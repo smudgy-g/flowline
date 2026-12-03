@@ -158,17 +158,27 @@ Coding agents run in the item's sandbox instead of on the host, so the sandbox, 
 - No tool allowlist per agent exists, so a read-only role (planner, reviewer) is enforced after the fact: if its worktree changed, the step fails.
 - The tester runs in its own sandbox on the base branch; its check is stored outside every worktree, so the coder still never sees it.
 
-**Spike first.** In one sandbox: `claude -p` (or `codex exec`, `opencode run`) through `sbx exec`, its key injected by the proxy, calling a Flowline MCP tool through the gateway. Docs leave three things unconfirmed: the headless flags, the gateway reaching a loopback URL, and `set-custom` (experimental).
+**Spike results** ([write-up](sandbox-agents-spike.md), on a laptop OS Docker does not support): after one `/login` in any Claude sandbox, a fresh sandbox ran `claude --dangerously-skip-permissions -p … --output-format stream-json` headless on a Claude subscription, wrote to the worktree, called a host MCP tool through the gateway, and respected `--tools` / `--disallowedTools`. Stock claude kit plus an injected token did not work (the proxy strips auth headers when no approved credential exists). A secret scoped to one sandbox is deleted with it (`sbx rm`). `SBX_CRED_*_MODE` variables do not say whether a login works; a first cheap call does.
+
+**Before building:** the subscription login also loaded the account's claude.ai connectors inside the sandbox, so a coding agent could reach the developer's other tools and data. Flowline must run agents with only its own MCP server (candidate: `--strict-mcp-config` with an explicit `--mcp-config`; untested). Also unconfirmed: whether the sandbox's `~/.claude/.credentials.json` holds the real token or a placeholder.
 
 ## 8. Setting it up
 
-**Agreed (2026-12-03):** `flowline setup` runs every step in order and stops only where it needs the human; each step is also its own command, and the same steps are offered over MCP; the developer can choose several coding agents; each role (planner, coder, review, tester) gets a model, chosen from the models of the agents selected; `.factory/config.json` holds the team default and each machine can override it; the prompts use `@clack/prompts`.
+**Agreed (2026-12-03):** `flowline setup` runs every step in order and stops only where it needs the human; each step is also its own command, and the same steps are offered over MCP; the developer can choose several coding agents; each role (planner, coder, review, tester) gets a model, chosen from the models of the agents selected; `.factory/config.json` holds the team default and each machine can override it; the prompts use `@clack/prompts`; each agent can be signed in with an API key or a subscription (OAuth), Claude Code's subscription taking one extra `/login` step.
 
 **The steps.** Each shows ✓ when done, so running `flowline setup` again skips to what is missing.
 
 1. **Machine:** `sbx` signed in, deny-all policy, Node, git (today's checks).
 2. **Project:** base branch and tracker (today's `flowline setup`).
-3. **Agents:** choose one or more of Claude Code, Codex, OpenCode, Pi. Each brings its providers (Claude Code: Anthropic; Codex: OpenAI; OpenCode and Pi: several). For each provider without a credential in `sbx secret ls`, setup runs `sbx secret set <provider>` attached to the terminal: `sbx` asks for the key, Flowline never sees it.
+3. **Agents and sign-in:** choose one or more of Claude Code, Codex, OpenCode, Pi. For each, the developer chooses how to sign in, an API key or their subscription (OAuth), and setup does it attached to the terminal so Flowline never sees a credential:
+   - API key, any agent: `sbx secret set <provider>` (anthropic, openai, google, xai, groq, aws, openrouter).
+   - Claude Code with a Claude subscription: one extra step: setup opens a Claude sandbox, the developer runs `/login` once and exits; the login is stored on the host for every later sandbox.
+   - Codex with a ChatGPT subscription: `sbx secret set openai --oauth` (browser on the host).
+   - OpenCode: API keys only (no Claude subscription).
+   - Pi: on the host as today (`pi auth login <provider>`).
+
+   Setup confirms each sign-in with one tiny call in a sandbox.
+
 4. **Models:** first "the same model for every role?"; only if not, a choice per role. A choice is an **agent and a model**, since a model needs an agent that can run it; the list shows only the selected agents' models, grouped by agent (`opencode models` and `pi --list-models` list theirs; Claude Code and Codex use a shipped list plus free entry). Several agents allow review by a different model family and fallbacks across providers. Each role's choice is confirmed by one tiny call through the real sandbox path.
 5. **Sandbox:** today's `flowline setup sandbox`, run by the chosen agent.
 6. **Acceptance:** today's `flowline setup acceptance`.
