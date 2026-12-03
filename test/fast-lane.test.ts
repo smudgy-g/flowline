@@ -53,6 +53,10 @@ function fakeWorld() {
     /** The base branch's ADRs, and the drafts Flowline committed. */
     adrs: [] as Array<{ name: string; text: string }>,
     committedAdrs: [] as string[][],
+    /** The base branch's catalog and context.md ("" when missing), and the entries Flowline committed. */
+    primitives: "",
+    context: "",
+    committedPrimitives: [] as unknown[][],
     comments: [] as string[],
     friction: null as Friction | null,
   };
@@ -150,10 +154,11 @@ function fakeWorld() {
       world.issues.push(title);
       return String(2000 + world.issues.length);
     },
-    knowledge: async () => ({ adrs: world.adrs, adrTemplate: "# NNNN: Short title" }),
-    commitAdrs: async (_wt, drafts) => {
+    knowledge: async () => ({ adrs: world.adrs, adrTemplate: "# NNNN: Short title", primitives: world.primitives, context: world.context }),
+    commitAdrs: async (_wt, drafts, primitives = []) => {
       calls.push("adrs");
       world.committedAdrs.push(drafts);
+      world.committedPrimitives.push(primitives);
       world.pushed = `adr${calls.length}`;
       return world.pushed;
     },
@@ -765,6 +770,57 @@ test("the base branch's ADRs reach the planner, coder and reviewer, a superseded
     assert.match(prompt, /- 0001: No queue: superseded by 0002\./, role);
     assert.doesNotMatch(prompt, /Use cron/, role);
   }
+});
+
+test("the catalog and context.md reach the planner, coder and reviewer; a missing one leaves the prompts as before", async () => {
+  const { ops, world } = fakeWorld();
+  world.gateFailures = 0;
+  world.primitives = "- name: job queue\n  path: src/jobs/queue.ts\n  use: any work slower than a request\n";
+  world.context = "- basket: what the docs call an order";
+  world.plannerReply = "```json\n" + JSON.stringify({ summary: "s", tests: "t" }) + "\n```";
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+
+  await start(fx(), "17");
+  await resume(fx(), runIdFor("17"), { approve: true });
+
+  for (const role of ["planner", "coder", "review"]) {
+    const prompt = world.prompts.find((p) => p.startsWith(`${role}: `))!;
+    assert.match(prompt, /building blocks[\s\S]*name: job queue/, role);
+    assert.match(prompt, /- basket: what the docs call an order/, role);
+  }
+
+  assert.match(world.prompts.find((p) => p.startsWith("planner: "))!, /usesPrimitives[\s\S]*newPrimitives/);
+  assert.match(world.prompts.find((p) => p.startsWith("review: "))!, /duplicates a listed primitive is a finding/);
+
+  const bare = fakeWorld();
+  bare.world.plannerReply = world.plannerReply;
+  await start(createFactory(bare.ops, `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`), "18");
+  assert.doesNotMatch(bare.world.prompts.join("\n"), /building blocks|project's terms|usesPrimitives/);
+});
+
+test("a catalog entry proposed with the plan is shown, approved with it, and committed with the ADRs after acceptance", async () => {
+  const { ops, calls, world } = fakeWorld();
+  world.gateFailures = 0;
+  world.uatResults = ["passed"];
+  world.primitives = "- name: job queue\n  path: src/jobs/queue.ts\n  use: slow work\n";
+  const entry = { name: "slack client", path: "src/slack.ts", use: "every Slack call; fails fast" };
+  world.plannerReply =
+    "```json\n" + JSON.stringify({ summary: "s", tests: "t", usesPrimitives: ["job queue"], newPrimitives: [entry, { name: "no path" }] }) + "\n```";
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+  const id = runIdFor("19");
+
+  let v = await start(fx(), "19");
+  assert.deepEqual(v.waiting?.usesPrimitives, ["job queue"]);
+  assert.deepEqual(v.waiting?.newPrimitives, [entry], "an entry missing a required field is dropped");
+  v = await resume(fx(), id, { approve: true });
+  v = await resume(fx(), id, { approve: true });
+  assert.equal(v.status, "success");
+  assert.deepEqual(world.committedAdrs, [[]]);
+  assert.deepEqual(world.committedPrimitives, [[entry]]);
+  assert.deepEqual(calls.slice(-4, -1), ["uat passed", "adrs", "pr"]);
+  assert.ok(world.history.includes("Committed 1 catalog entry"));
 });
 
 test("friction: the lane counts checks, blocked hosts, send-backs, reviews and gate waits; agents' reports are kept", async () => {

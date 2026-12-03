@@ -1,12 +1,13 @@
-// `flowline setup sandbox|acceptance` and `flowline assets`. An agent reads the repository (CI, version files,
+// `flowline setup sandbox|acceptance|docs` and `flowline assets`. An agent reads the repository (CI, version files,
 // lockfiles, Dockerfiles) and proposes scripts and settings; Flowline tries them in real sandboxes on the base branch,
-// gives the agent what failed, and writes into .factory/ only when you say so.
+// gives the agent what failed, and writes into .factory/ only when you say so. Docs are only checked, never run.
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Config, installRoot, projectRoot, stateRoot } from "./config.ts";
 import { sandboxClient } from "./sandbox.ts";
 import { offlineAcceptance, withSetupCheckout } from "./ops.ts";
+import { CONTEXT_PATH, parsePrimitives, PRIMITIVES_PATH } from "./rules.ts";
 
 // ponytail: fixed number of rounds; make it a flag if real projects need more.
 const ATTEMPTS = 3;
@@ -250,14 +251,38 @@ type Kind = {
   context: string;
   merge(profile: Profile, text: string): Merged;
   attempt(dir: string, profile: Profile, tools: Tools): Promise<string>;
-  changes(profile: Profile): object;
+  /** The config.json changes to show. None: the proposal file is itself written, and config.json is left alone. */
+  changes?(profile: Profile): object;
   passed: string;
+};
+
+/** Asks at the terminal; no terminal is a no. */
+async function confirmWrite(question: string) {
+  if (!process.stdin.isTTY) return false;
+
+  const prompt = createInterface({
+    input: process.stdin,
+    output: process.stdout,
+  });
+
+  const answer = await prompt.question(question);
+  prompt.close();
+  return answer.trim().toLowerCase() === "y";
+}
+
+type Deps = {
+  checkout: typeof withSetupCheckout;
+  confirm: typeof confirmWrite;
 };
 
 async function propose(
   kind: Kind,
   after?: (profile: Profile) => Promise<void>,
   cleanup?: () => Promise<void>,
+  { checkout, confirm }: Deps = {
+    checkout: withSetupCheckout,
+    confirm: confirmWrite,
+  },
 ) {
   const configFile = join(projectRoot, ".factory/config.json");
   const profile: Profile = JSON.parse(await readFile(configFile, "utf8"));
@@ -269,7 +294,7 @@ async function propose(
 
   const saved = join(stateRoot, kind.name);
 
-  const { failure, proposal, written } = await withSetupCheckout(
+  const { failure, proposal, written } = await checkout(
     async (dir, { ask, untracked, archive }) => {
       let failure = "",
         proposal: { profile: Profile; notes: string } | undefined;
@@ -319,6 +344,7 @@ async function propose(
 
       return { failure, proposal, written };
     },
+    kind.files,
   );
 
   if (failure || !proposal) {
@@ -330,29 +356,20 @@ async function propose(
     return;
   }
 
-  const scripts = kind.files.filter((f) => f !== kind.proposal);
+  const scripts = kind.changes
+    ? kind.files.filter((f) => f !== kind.proposal)
+    : kind.files;
 
   for (const file of scripts) console.log(`\n--- ${file}\n${written[file]}`);
 
-  console.log(
-    `--- .factory/config.json changes\n${JSON.stringify(kind.changes(proposal.profile), null, 2)}${proposal.notes ? `\n\nNotes: ${proposal.notes}` : ""}\n`,
+  if (kind.changes)
+    console.log(
+      `--- .factory/config.json changes\n${JSON.stringify(kind.changes(proposal.profile), null, 2)}${proposal.notes ? `\n\nNotes: ${proposal.notes}` : ""}\n`,
+    );
+
+  const yes = await confirm(
+    `Write ${scripts.join(" and ")}${kind.changes ? " and update .factory/config.json" : ""}? [y/N] `,
   );
-
-  const yes =
-    process.stdin.isTTY &&
-    (await (async () => {
-      const prompt = createInterface({
-        input: process.stdin,
-        output: process.stdout,
-      });
-
-      const answer = await prompt.question(
-        `Write ${scripts.join(" and ")} and update .factory/config.json? [y/N] `,
-      );
-
-      prompt.close();
-      return answer.trim().toLowerCase() === "y";
-    })());
 
   if (!yes) {
     await cleanup?.();
@@ -363,13 +380,20 @@ async function propose(
     );
   }
 
-  for (const file of scripts)
+  for (const file of scripts) {
+    await mkdir(dirname(join(projectRoot, file)), { recursive: true });
     await writeFile(join(projectRoot, file), written[file]!);
+  }
 
-  await writeFile(configFile, `${JSON.stringify(proposal.profile, null, 2)}\n`);
+  if (kind.changes)
+    await writeFile(
+      configFile,
+      `${JSON.stringify(proposal.profile, null, 2)}\n`,
+    );
+
   await after?.(proposal.profile);
   console.log(
-    `Written. Commit ${scripts.join(", ")} and .factory/config.json to ${profile.base} and push; runs read them from origin/${profile.base}.`,
+    `Written. Commit ${scripts.join(", ")}${kind.changes ? " and .factory/config.json" : ""} to ${profile.base} and push; runs read them from origin/${profile.base}.`,
   );
 }
 
@@ -395,6 +419,34 @@ export function setupSandbox() {
     }),
     passed: "setup, check and gates passed",
   });
+}
+
+/** The proposed catalog must parse; nothing runs. */
+export function mergeDocs(profile: Profile, text: string): Merged {
+  if (!text.trim()) return { error: `${PRIMITIVES_PATH} is missing` };
+
+  const catalog = parsePrimitives(text);
+  return Array.isArray(catalog)
+    ? { profile, notes: "" }
+    : { error: `${PRIMITIVES_PATH} is invalid:\n${catalog.error}` };
+}
+
+/** `flowline setup docs`: an agent proposes the primitives catalog and context.md; written only if you agree. */
+export function setupDocs(deps?: Deps) {
+  return propose(
+    {
+      name: "docs-setup",
+      files: [PRIMITIVES_PATH, CONTEXT_PATH],
+      proposal: PRIMITIVES_PATH,
+      context: "",
+      merge: mergeDocs,
+      attempt: async () => "",
+      passed: "the catalog is valid",
+    },
+    undefined,
+    undefined,
+    deps,
+  );
 }
 
 const assetsPath = (profile: Profile) => {

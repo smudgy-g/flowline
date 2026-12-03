@@ -17,9 +17,11 @@ cd ~/code/your-project
 flowline setup        # writes .factory/, and says what your machine is still missing
 flowline setup sandbox  # an agent proposes the sandbox toolchain and checks, tried in a sandbox before writing
 flowline setup acceptance  # the same for offline acceptance: staged assets and a starter adapter
+flowline setup docs   # an agent proposes the primitives catalog and context.md that every agent reads
 flowline board start  # background; prints this project's board URL (first free port from 4111)
 flowline board stop   # stops only this project's background board
 flowline check <item>  # is a work item (id or file) ready to start? names what is missing
+flowline check docs   # catalog paths and ADR links in .factory/docs/ that no longer resolve
 ```
 
 If upgrading from `frankenstein-factory`, stop its board before installing `flowline`; existing projects keep their `.factory/` setup and run state. Uninstall the old package after switching commands so two boards cannot operate on the same runs.
@@ -33,7 +35,7 @@ Start with [the config and first-work-item guide](docs/config.md); [the full set
 |  |  |
 | --- | --- |
 | **The package** | the factory's code, skill packs, tracker adapters. Installed once. |
-| **`.factory/` in your repo** | `config.json`, the acceptance adapter, work items with the local tracker, and decisions (`docs/adrs/`). Committed and reviewed like any other code. |
+| **`.factory/` in your repo** | `config.json`, the acceptance adapter, work items with the local tracker, and what agents know (`docs/`: decisions, terms, building blocks). Committed and reviewed like any other code. |
 | **`~/.local/state/flowline/<project>/`** | the run database, logs and records for this checkout. Existing installations keep using their `~/.local/state/frankenstein/` directory. Never in your repository, never inside a sandbox. |
 
 ## Configure

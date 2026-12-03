@@ -34,6 +34,14 @@ test("ADRs are read from the base branch and committed alone, numbered on from t
   await mkdir(base);
   git(base, "init", "-qb", "main");
   git(base, "remote", "add", "origin", join(root, "origin.git"));
+  git(base, "commit", "-q", "--allow-empty", "-m", "no docs yet");
+  const bare = git(base, "rev-parse", "HEAD");
+  await mkdir(join(base, ".factory/docs"), { recursive: true });
+  await writeFile(
+    join(base, ".factory/docs/primitives.yaml"),
+    "# Building blocks\n- name: job queue\n  path: src/jobs/queue.ts\n  use: slow work\n  adrs: [0003]\n",
+  );
+  await writeFile(join(base, ".factory/docs/context.md"), "- basket: an order\n");
   await adr(base, "0001-use-cron.md", ADR("0001: Use cron"));
   await adr(base, "0002-no-queue.md", ADR("0002: No queue", "superseded by 0003"));
   await adr(base, "0003-a-queue.md", ADR("0003: A queue"));
@@ -68,13 +76,23 @@ test("ADRs are read from the base branch and committed alone, numbered on from t
     "the pinned commit's ADRs, not the base branch's later one",
   );
   assert.match(known.adrTemplate, /^# NNNN: Short title/, "no project template: the package's");
+  assert.match(known.primitives ?? "", /name: job queue/);
+  assert.equal(known.context, "- basket: an order");
+  const none = await realOps.knowledge(bare);
+  assert.deepEqual([none.adrs, none.primitives, none.context], [[], "", ""], "missing files: nothing");
 
   const head = await realOps.commitAdrs(worktree, [
     "# NNNN: Retry Slack by hand\n\n- **Status:** accepted\n- **Date:** YYYY-MM-DD\n\n## Decision\n\nNo automatic retry.",
-  ]);
+  ], [{ name: "slack client", path: "src/slack.ts", use: "every Slack call", adrs: ["0005"] }]);
 
   assert.equal(git(worktree, "rev-parse", "HEAD^"), coder, "after the coder's change");
-  assert.equal(git(worktree, "diff", "--name-only", "HEAD^", "HEAD"), ".factory/docs/adrs/0005-retry-slack-by-hand.md");
+  assert.equal(
+    git(worktree, "diff", "--name-only", "HEAD^", "HEAD"),
+    ".factory/docs/adrs/0005-retry-slack-by-hand.md\n.factory/docs/primitives.yaml",
+    "the ADR and the catalog, nothing else",
+  );
+  const catalog = await readFile(join(worktree, ".factory/docs/primitives.yaml"), "utf8");
+  assert.match(catalog, /^# Building blocks\n- name: job queue[\s\S]*adrs: \[ 0003 \]\n- name: slack client\n/, "appended, comment and ADR number kept");
   assert.equal(git(root, "--git-dir", "origin.git", "rev-parse", "42-item"), head, "pushed");
   const text = await readFile(join(worktree, ".factory/docs/adrs/0005-retry-slack-by-hand.md"), "utf8");
   assert.match(text, /^# 0005: Retry Slack by hand\n/);
