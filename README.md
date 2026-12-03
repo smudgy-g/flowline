@@ -2,6 +2,13 @@
 
 Turn a work item into a reviewed, acceptance-tested change on the branch your team chooses, through an agreed plan, a coder, project checks, cold review, your approval and black-box acceptance. The board shows every stage and the human gates.
 
+## Principles
+
+- **Small PRs.** Each work item should be one PR of about 400 changed lines. Small PRs are easier to review and quicker to merge than big ones; bigger work becomes several items or a stack.
+- **The developer defines the work.** An item is a small spec: why, outcome, observable acceptance criteria and optionally an implementation plan. The factory builds and judges considered work; it does not invent requirements from a vague request.
+
+## Install
+
 Install it once on a host with Docker Sandboxes, Node and Pi ([host setup](docs/setup.md#1-prepare-a-machine-for-sandboxes-once-per-host)); then run it in a repository you have checked out. Until the package is published, run `pnpm install && pnpm run build && npm install --global .` from a Flowline checkout instead (rebuild after pulling; the global install links to `dist/`).
 
 ```sh
@@ -18,7 +25,7 @@ If upgrading from `frankenstein-factory`, stop its board before installing `flow
 
 Each work item runs in **its own Docker Sandbox** (`sbx`): a microVM with its own kernel and Docker engine. The factory itself — board, run database, git, credentials and the Pi agents — stays on your machine. Every command that executes project code (install, fixes, checks, tests, preview, acceptance) runs inside the item's sandbox, so agent-written code never runs on your host and one work item cannot touch another.
 
-Start with [the config and first-work-item guide](docs/config.md); [the full setup walkthrough](docs/setup.md) covers the machine, acceptance adapter and troubleshooting.
+Start with [the config and first-work-item guide](docs/config.md); [the full setup walkthrough](docs/setup.md) covers the machine, acceptance adapter and troubleshooting. [What's planned](docs/future.md).
 
 ## What lives where
 

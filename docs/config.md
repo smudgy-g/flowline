@@ -82,6 +82,10 @@ With the default local tracker, click **New item** on the board or create `.fact
 ```markdown
 # Add a health endpoint
 
+### Why
+
+The load balancer needs an unauthenticated route to tell whether an instance is up.
+
 ### Outcome
 
 GET /health returns 200 with a small JSON response. No authentication required.
@@ -91,9 +95,20 @@ GET /health returns 200 with a small JSON response. No authentication required.
 - Anonymous requests get 200 and the documented response body.
 - Other routes and authenticated requests keep working.
 
+### Out of scope
+
+Checking the database or other dependencies.
+
+### Implementation plan
+
+1. Add the route in `server/app/routes.py`, outside the auth middleware.
+2. Test it in `server/tests/test_health.py`.
+
 ### Lane
 
 fast lane
 ```
 
-Choose `standard` for a wider plan and code review, or `fast lane` for the shorter path. Be specific about what a human can observe; the planner turns this into an implementation plan for your approval. With the GitHub tracker, use the [Factory task form](../examples/issue-forms/factory.yml), label it `factory`, and choose the lane there. The [stack form](../examples/issue-forms/factory-stack.yml) is for a feature intentionally shipped as several PRs. Never approve a plan or outcome just to get past a failing gate; fix the setup and retry.
+Choose `standard` for a wider plan and code review, or `fast lane` for the shorter path.
+
+Come with the work already thought through: a work item is a small spec, not a wish for the factory to interpret. Why, Outcome and Acceptance are the core; make each acceptance line something a person can observe. Out of scope and an Implementation plan (numbered steps naming the files) are optional; today the planner reads your plan as part of the item and drafts its plan from it for your approval. Keep each item to **one small PR, about 400 changed lines**: easy to review and quick to merge. Bigger work becomes several items or a stack. [Where this is heading](spec-ready-items.md): readiness checks, automatic splitting and acceptance checks written for each item. With the GitHub tracker, use the [Factory task form](../examples/issue-forms/factory.yml), label it `factory`, and choose the lane there. The [stack form](../examples/issue-forms/factory-stack.yml) is for a feature intentionally shipped as several PRs. Never approve a plan or outcome just to get past a failing gate; fix the setup and retry.
