@@ -8,7 +8,7 @@ import test from 'node:test';
 import './workflow-profile.ts';
 import { projectRoot, stateRoot } from '../src/config.ts';
 import { overlayFactory } from '../src/ops.ts';
-import { changesSummary, docsSummary, merge, mergeAcceptance, setupDocs, stage, tryProposal } from '../src/sandbox-setup.ts';
+import { blockedHosts, changesSummary, docsSummary, excerpt, merge, mergeAcceptance, setupDocs, setupSandbox, stage, tryProposal } from '../src/sandbox-setup.ts';
 
 const profile = {
   base: 'main', paths: { tests: ['test/**'] },
@@ -171,4 +171,70 @@ test("a setup checkout gets this checkout's unpushed .factory/ setup, committed 
 
   await writeFile(join(dir, '.factory/acceptance/run.sh'), 'agent\n');
   assert.equal(git('status', '--porcelain', '--untracked-files=all'), '?? .factory/acceptance/run.sh\n', 'only what the agent wrote is untracked');
+});
+
+test('a failure is summarised by its error lines, not the Node version a crash ends on', () => {
+  const crash = [
+    'node:internal/modules/cjs/loader:1228', '  throw err;', '  ^', '',
+    "Error: Cannot find module '/home/agent/work/node_modules/pnpm/bin/pnpm.cjs'",
+    '    at Module._resolveFilename (node:internal/modules/cjs/loader:1225:15)', '    at node:internal/main/run_main_module:28:49 {',
+    "  code: 'MODULE_NOT_FOUND',", '  requireStack: []', '}', '', 'Node.js v24.14.0',
+  ].join('\n');
+
+  assert.deepEqual(excerpt(crash), ["Error: Cannot find module '/home/agent/work/node_modules/pnpm/bin/pnpm.cjs'"]);
+  assert.deepEqual(excerpt('a\nb\nc\nd\ne\n\nNode.js v24.14.0\n'), ['b', 'c', 'd', 'e'], 'no error lines: the last few');
+});
+
+test('only bare hostnames not yet allowed are taken from a blocked-host failure', () => {
+  const failure = '`pull` failed (exit 1):\nx\n\nThe sandbox blocked these hosts: westeurope.data.mcr.microsoft.com, 10.0.0.1, nodejs.org';
+  assert.deepEqual(blockedHosts(failure, { sandbox: { allowlist: ['nodejs.org'] } }), ['westeurope.data.mcr.microsoft.com']);
+  assert.deepEqual(blockedHosts('`x` failed (exit 1):\nno', {}), []);
+});
+
+test('setup sandbox allows blocked hosts itself and tries again without the agent, at most three times', async (t) => {
+  let asks = 0;
+  let execs = 0;
+  let full = '';
+
+  const checkout = (async (work: any) => {
+    const dir = await mkdtemp(join(tmpdir(), 'sandbox-setup-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    await mkdir(join(dir, '.factory'), { recursive: true });
+
+    return work(dir, {
+      ask: async () => {
+        asks++;
+        await writeFile(join(dir, '.factory/sandbox-setup.sh'), 'true\n');
+        await writeFile(join(dir, '.factory/sandbox-proposal.json'), JSON.stringify(good));
+        return '';
+      },
+      untracked: async () => [],
+      archive: async () => '',
+    });
+  }) as any;
+
+  // The first command fails while `failing` says so; each failure is blocked from `hosts(n)`.
+  const client = (failing: () => boolean, hosts: (n: number) => string[]) => ({
+    create: async () => {}, remove: async () => {},
+    blocked: async () => hosts(execs),
+    exec: async () => { execs++;
+
+ return { code: failing() ? 1 : 0, output: 'curl: (6) Could not resolve host' }; },
+  });
+
+  const confirm = async (_: string, text: string) => { full = text; return false; };
+
+  await setupSandbox({ checkout, confirm, client: client(() => execs === 1, () => ['westeurope.data.mcr.microsoft.com', '10.0.0.1']) });
+  assert.equal(asks, 1, 'the agent was not asked again');
+  assert.match(full, /"allowlist": \[\n\s+"registry\.npmjs\.org",\n\s+"westeurope\.data\.mcr\.microsoft\.com"\n/, 'shown for approval');
+  assert.ok(!full.includes('10.0.0.1'));
+
+  asks = execs = 0;
+  full = '';
+  await setupSandbox({ checkout, confirm, client: client(() => true, (n) => [`h${n}.example.com`]) });
+  process.exitCode = 0;
+  assert.equal(asks, 3, 'after three hosts, tries count again');
+  assert.equal(execs, 6);
+  assert.equal(full, '', 'nothing offered');
+  assert.deepEqual(JSON.parse(await readFile(join(stateRoot, 'sandbox-setup/.factory/sandbox-proposal.json'), 'utf8')).allowlist, ['registry.npmjs.org']);
 });

@@ -73,6 +73,9 @@ const Models = z.strictObject({
 
 export type ModelRole = z.infer<typeof Role>;
 
+/** A bare hostname: no scheme, port, path or wildcard. */
+export const HOSTNAME = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$/;
+
 export const Config = z.strictObject({
   /** Role-specific models. Only this section is re-read for each agent call; no board restart is needed. */
   models: Models.prefault({}),
@@ -114,11 +117,7 @@ export const Config = z.strictObject({
       .regex(/^[1-9]\d*[mg]$/)
       .refine((v) => v.endsWith("g") || parseInt(v) >= 512, "minimum 512m"),
     /** Hosts a build sandbox may reach, e.g. package registries. Acceptance always runs with none. */
-    allowlist: z
-      .array(
-        z.string().regex(/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$/),
-      )
-      .default([]),
+    allowlist: z.array(z.string().regex(HOSTNAME)).default([]),
     maxConcurrent: z.number().int().positive(),
   }),
   /**
