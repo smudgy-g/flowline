@@ -17,7 +17,7 @@ import {
 } from "node:fs/promises";
 import { parseDocument, type Document } from "yaml";
 import { z } from "zod";
-import { basename, dirname, join, matchesGlob } from "node:path";
+import { basename, dirname, join, matchesGlob, normalize } from "node:path";
 import { promisify } from "node:util";
 import {
   config,
@@ -30,6 +30,7 @@ import { sandbox } from "./sandbox.ts";
 import { projectCommands } from "./project-commands.ts";
 import { gitHint, promptlessGit, taskGitEnv } from "./worktree-git.ts";
 import { tracker } from "./tracker.ts";
+import { info } from "./ui.ts";
 import type { Ops } from "./fast-lane.ts";
 import type { StackOps } from "./stack.ts";
 import {
@@ -710,9 +711,76 @@ export async function offlineAcceptance(
 }
 
 /**
- * `flowline setup sandbox|acceptance|docs`: a detached checkout of the base branch, removed afterwards. The setup
- * agent may write only `files` there (within factory-pi.mjs's SETUP_FILES); `untracked` lists what else a try left
- * behind.
+ * Copies `from`'s .factory/ setup (config.json, acceptance/, docs/ and the .factory/ scripts its commands name) into
+ * the setup checkout `dir`, and commits what differs there, so a setup step builds on what earlier steps wrote but
+ * not yet pushed, and `untracked` still lists only the agent's files. Never assets, claims or items. Returns what
+ * differed, relative to .factory/.
+ */
+export async function overlayFactory(from: string, dir: string) {
+  const local = JSON.parse(
+    await readFile(join(from, ".factory/config.json"), "utf8"),
+  );
+
+  const scripts = ["setup", "check", "gates"]
+    .flatMap((k) => (local.commands?.[k] ?? []) as string[][])
+    .flat()
+    .map((arg) => normalize(arg))
+    .filter((arg) => arg.startsWith(".factory/"))
+    .map((arg) => arg.slice(".factory/".length));
+
+  for (const path of new Set(["config.json", "acceptance", "docs", ...scripts]))
+    if (
+      path &&
+      !["assets", "claims", "items"].includes(path.split("/")[0]!) &&
+      existsSync(join(from, ".factory", path))
+    )
+      await cp(join(from, ".factory", path), join(dir, ".factory", path), {
+        recursive: true,
+      });
+
+  const changed = (
+    await run(
+      dir,
+      "git",
+      [
+        "status",
+        "--porcelain",
+        "--untracked-files=all",
+        "-z",
+        "--",
+        ".factory",
+      ],
+      {},
+      true,
+    )
+  )
+    .split("\0")
+    .filter(Boolean)
+    .map((line) => line.slice(3 + ".factory/".length));
+
+  if (changed.length) {
+    await run(dir, "git", ["add", "-A", "--", ".factory"]);
+    await run(dir, "git", [
+      "-c",
+      "user.name=Flowline",
+      "-c",
+      "user.email=flowline@localhost",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "--no-verify",
+      "-qm",
+      "This checkout's .factory/ changes",
+    ]);
+  }
+
+  return changed;
+}
+
+/**
+ * `flowline setup sandbox|acceptance|docs`: a detached checkout of the base branch, with this checkout's .factory/
+ * setup committed over it (`overlayFactory`), removed afterwards. The setup agent may write only `files` there
+ * (within factory-pi.mjs's SETUP_FILES); `untracked` lists what else a try left behind.
  */
 export async function withSetupCheckout<T>(
   work: (
@@ -740,6 +808,13 @@ export async function withSetupCheckout<T>(
   const planner = currentModels().planner;
 
   try {
+    const overlaid = await overlayFactory(projectRoot, dir);
+
+    if (overlaid.length)
+      info(
+        `Using this checkout's unpushed .factory/ changes: ${overlaid.join(", ")}`,
+      );
+
     return await work(dir, {
       async ask(prompt) {
         await checkWorktree(dir);
