@@ -31,6 +31,7 @@ import {
   parsePrimitives,
   reviewPrompt,
   workItemName,
+  itemChanges,
   laneOf,
   notReadyComment,
   readiness,
@@ -611,6 +612,9 @@ export function createFastLane(ops: Ops) {
         });
       }
 
+      /** What a re-read on send-back found corrected in the item. */
+      let corrected: string[] = [];
+
       if (resumeData?.reject) {
         await ops.record(
           state.worktree,
@@ -623,6 +627,43 @@ export function createFastLane(ops: Ops) {
           answers: [...(state.answers ?? []), resumeData.reject],
         };
         await setState(state);
+
+        // Before a plan is approved nothing is built: a send-back re-reads the item, so a correction reaches the
+        // planner. Once one is approved (a UAT failure replans) the run keeps its copy: the tester judges against it.
+        if (!state.plan) {
+          const now = await ops.readIssue(state.issue!.number);
+          corrected = itemChanges(state.issue!, now);
+
+          if (corrected.length) {
+            const lane = state.lane ?? "fast";
+
+            const problems = [
+              ...readiness(now),
+              ...(laneOf(now.body) === lane
+                ? []
+                : [
+                    `### Lane: this run's lane is ${lane}; the item now says ${laneOf(now.body)}. Put it back, or abandon this run and start the item again.`,
+                  ]),
+            ];
+
+            if (problems.length) {
+              await ops.record(
+                state.worktree,
+                `Re-read the item: changed ${corrected.join(", ")}, but it can't be used`,
+                problems.join("\n"),
+              );
+              return suspend({ ...suspendData!, itemProblems: problems });
+            }
+
+            state = { ...state, issue: now };
+            await setState(state);
+            await ops.record(
+              state.worktree,
+              `Re-read the item: changed ${corrected.join(", ")}`,
+              `${now.title}\n\n${now.body}`,
+            );
+          }
+        }
       }
 
       // A split: this run keeps the first part and the plan is redrafted for it alone. The other parts become
@@ -680,6 +721,8 @@ export function createFastLane(ops: Ops) {
       // decisions are what it revises against. state.feedback stays for the coder.
       const why = [
         resumeData?.reject && `Plan sent back: ${resumeData.reject}`,
+        corrected.length &&
+          `The item was corrected since the last draft (${corrected.join(", ")}): plan against it as it is now.`,
         state.feedback,
         ...(state.decisions ?? []),
       ]

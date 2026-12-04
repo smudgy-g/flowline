@@ -9,7 +9,7 @@ import { test } from "node:test";
 import type { Ops } from "../src/fast-lane.ts";
 import { addFriction, parseUnfinished, type Friction, type UatReport } from "../src/rules.ts";
 import { card } from "../src/board.ts";
-import { createFactory, resume, runIdFor, start, view } from "../src/runs.ts";
+import { createFactory, laneState, resume, runIdFor, start, view } from "../src/runs.ts";
 
 /** Where the board shows a run. */
 const pick = (c: { column: string; kind: string; status: string } | null) =>
@@ -969,4 +969,59 @@ test("friction: the lane counts checks, blocked hosts, send-backs, reviews and g
     ["planner unclear-item", "coder missing-doc", "coder setup"],
     "unknown kinds dropped, a repeat kept once",
   );
+});
+
+test("before approval a send-back re-reads a corrected item; after approval the run keeps its copy", async () => {
+  const { ops, world } = fakeWorld();
+  world.gateFailures = 0;
+  world.plannerReply = planReply(1);
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+  const id = runIdFor("16");
+  const copy = async () => (await laneState(fx(), id))?.issue?.body;
+  const reread = () => world.history.filter((h) => h.startsWith("Re-read"));
+
+  let v = await start(fx(), "16");
+  v = await resume(fx(), id, { reject: "shorter" });
+  assert.equal(v.waiting?.kind, "plan-approval");
+  assert.deepEqual(reread(), []);
+
+  // A correction that leaves the item not ready, or in another lane, is not used: the plan waits with why.
+  world.issueBody = READY.replace("- An inquiry gets a reply while Slack is down.", "");
+  v = await resume(fx(), id, { reject: "use the new criteria" });
+  assert.equal(v.waiting?.kind, "plan-approval");
+  assert.match(String(v.waiting?.itemProblems), /### Acceptance/);
+  assert.equal(await copy(), READY);
+
+  world.issueBody = READY.replace("fast lane", "standard");
+  v = await resume(fx(), id, { reject: "use the new criteria" });
+  assert.match(String(v.waiting?.itemProblems), /this run's lane is fast; the item now says standard/);
+  assert.equal(await copy(), READY);
+
+  const corrected = READY.replace("Customers wait forever.", "Customers leave.").replace(
+    "- An inquiry gets a reply while Slack is down.",
+    "- A reply within a second.",
+  );
+
+  world.issueBody = corrected;
+  world.prompts.length = 0;
+  v = await resume(fx(), id, { reject: "use the new criteria" });
+  assert.equal(v.waiting?.kind, "plan-approval");
+  assert.equal(v.waiting?.itemProblems, undefined);
+  assert.equal(await copy(), corrected);
+  assert.equal(reread().at(-1), "Re-read the item: changed Why, Acceptance");
+  const prompt = world.prompts.find((p) => p.startsWith("planner: "))!;
+  assert.match(prompt, /A reply within a second\./);
+  assert.match(prompt, /corrected since the last draft \(Why, Acceptance\)/);
+
+  // Approved: the run keeps its copy, even when a UAT failure replans and the plan is sent back.
+  v = await resume(fx(), id, { approve: true });
+  assert.equal(v.waiting?.kind, "outcome-approval");
+  world.issueBody = READY;
+  v = await resume(fx(), id, { approve: true });
+  assert.equal(v.waiting?.kind, "plan-approval");
+  v = await resume(fx(), id, { reject: "again" });
+  assert.equal(v.waiting?.kind, "plan-approval");
+  assert.equal(await copy(), corrected);
+  assert.equal(reread().length, 3);
 });
