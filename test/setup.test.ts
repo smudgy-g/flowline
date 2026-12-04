@@ -91,3 +91,11 @@ test('setup offers each step not done, in order, stops after one that is still n
   await runSteps([step('sandbox'), step('acceptance'), step('docs')]);
   assert.deepEqual(calls, ['run sandbox', 'run acceptance', 'run docs']);
 });
+
+test('the Next list keeps the leading dot of a path git reported first', async () => {
+  const { porcelainPath } = await import('../src/setup.ts');
+  assert.deepEqual(
+    ['M .factory/config.json', ' M .factory/config.json', '?? .factory/sandbox-setup.sh', 'MM .factory/x'].map(porcelainPath),
+    ['.factory/config.json', '.factory/config.json', '.factory/sandbox-setup.sh', '.factory/x'],
+  );
+});
