@@ -39,7 +39,7 @@ Do not re-run the unit test suite here; the gates already did. Acceptance is the
 { "allowlist": ["nodejs.org", "registry.npmjs.org", "mcr.microsoft.com"], "notes": "What you staged, what the smoke test checks, and what the human must decide." }
 ```
 
-`allowlist` holds the bare hostnames `stage.sh` downloads from, including redirect targets (for example the `*.data.mcr.microsoft.com` host the blocked-host list names for a container pull). No schemes, paths or wildcards. Write only these three files.
+`allowlist` holds the bare hostnames `stage.sh` downloads from, including redirect targets. Container registries redirect blob downloads to regional hosts (for example `westeurope.data.mcr.microsoft.com` for a pull from `mcr.microsoft.com`), which must be listed by exact name, as the blocked-host list names them. No schemes, paths or wildcards. Write only these three files.
 
 ## 4. When a try fails
 

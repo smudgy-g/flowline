@@ -3,7 +3,13 @@
 // gives the agent what failed, and writes into .factory/ only when you say so. Docs are only checked, never run.
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
-import { Config, installRoot, projectRoot, stateRoot } from "./config.ts";
+import {
+  Config,
+  HOSTNAME,
+  installRoot,
+  projectRoot,
+  stateRoot,
+} from "./config.ts";
 import { sandboxClient } from "./sandbox.ts";
 import { offlineAcceptance, withSetupCheckout } from "./ops.ts";
 import { CONTEXT_PATH, parsePrimitives, PRIMITIVES_PATH } from "./rules.ts";
@@ -16,12 +22,16 @@ import {
   ok,
   outro,
   progress,
+  warn,
   working,
   writeOrView,
 } from "./ui.ts";
 
 // ponytail: fixed number of rounds; make it a flag if real projects need more.
 const ATTEMPTS = 3;
+// Blocked hosts Flowline adds to a proposal itself per setup command, before they count as a failed try.
+const AUTO_HOSTS = 3;
+const BLOCKED = "The sandbox blocked these hosts: ";
 const SCRIPT = ".factory/sandbox-setup.sh";
 const PROPOSAL = ".factory/sandbox-proposal.json";
 const STAGE = ".factory/acceptance/stage.sh";
@@ -131,9 +141,7 @@ async function runAll(
       const hosts = await client.blocked(item);
       return (
         `\`${argv.join(" ")}\` failed (exit ${r.code}):\n${r.output.slice(-6000)}` +
-        (hosts.length
-          ? `\n\nThe sandbox blocked these hosts: ${hosts.join(", ")}`
-          : "")
+        (hosts.length ? `\n\n${BLOCKED}${hosts.join(", ")}` : "")
       );
     }
   }
@@ -245,15 +253,55 @@ async function tryAcceptance(
   }
 }
 
-/** A failure's first line and, when different, its last: usually the command, then the error it ended on. */
-const summary = (failure: string) => {
-  const lines = failure
+/**
+ * The lines of a command's output that say what went wrong: the last few, or the last few that look like errors,
+ * without the `Node.js v24.14.0` Node prints after a crash's stack trace.
+ */
+export function excerpt(output: string, n = 4) {
+  const lines = output
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
 
-  return `${lines[0]}${lines.length > 1 ? `\n  … ${lines.at(-1)!.slice(0, 200)}` : ""}`;
+  if (/^Node\.js v\d/.test(lines.at(-1) ?? "")) lines.pop();
+
+  const errors = lines.filter((l) =>
+    /error|Error|failed|denied|not found|ERR_/.test(l),
+  );
+
+  return (errors.length ? errors : lines).slice(-n).map((l) => l.slice(0, 200));
+}
+
+/** A failure's first line (usually the command), then the excerpt of the rest and any blocked hosts. */
+const summary = (failure: string) => {
+  const [first, ...rest] = failure.trim().split("\n");
+  const blocked = rest.filter((l) => l.startsWith(BLOCKED));
+
+  return [
+    first,
+    ...[
+      ...excerpt(rest.filter((l) => !l.startsWith(BLOCKED)).join("\n")),
+      ...blocked,
+    ].map((l) => `  … ${l}`),
+  ].join("\n");
 };
+
+/** The hosts a failed try was blocked from that may join the allowlist: bare hostnames, not on it already. */
+export function blockedHosts(failure: string, profile: Profile) {
+  const line = failure.split("\n").find((l) => l.startsWith(BLOCKED));
+  const allowed: string[] = profile.sandbox?.allowlist ?? [];
+
+  return (line?.slice(BLOCKED.length).split(", ") ?? []).filter(
+    (h) => HOSTNAME.test(h) && !allowed.includes(h),
+  );
+}
+
+/** Adds `hosts` to the allowlist of the proposal file. */
+async function allow(file: string, hosts: string[]) {
+  const p = JSON.parse(await readFile(file, "utf8"));
+  p.allowlist = [...(Array.isArray(p.allowlist) ? p.allowlist : []), ...hosts];
+  await writeFile(file, `${JSON.stringify(p, null, 2)}\n`);
+}
 
 /** Rows of label and value, the values lined up. */
 const table = (rows: Array<[string, string]>) => {
@@ -344,6 +392,8 @@ type Deps = {
   checkout: typeof withSetupCheckout;
   /** Write (true) or not, given the question and the full proposal to view. */
   confirm: typeof writeOrView;
+  /** The sandboxes tries run in (sandbox setup only). */
+  client?: Sandbox;
 };
 
 async function propose(
@@ -369,6 +419,7 @@ async function propose(
   const { failure, proposal, written } = await checkout(
     async (dir, { ask, untracked, archive }) => {
       let failure = "",
+        added = 0,
         proposal: { profile: Profile; notes: string } | undefined;
 
       for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
@@ -384,26 +435,41 @@ async function propose(
               : `Write ${kind.files.join(", ")}.`),
         );
 
-        const merged = kind.merge(
-          profile,
-          await readFile(join(dir, kind.proposal), "utf8").catch(() => ""),
-        );
+        // A try that failed only on blocked hosts runs again with them allowed, up to AUTO_HOSTS times in all.
+        let hosts: string[] = [];
 
-        if ("error" in merged) {
-          failure = merged.error;
-          fail(summary(failure));
-          continue;
-        }
+        do {
+          if (hosts.length) {
+            added++;
+            warn(
+              `Added blocked hosts to the allowlist: ${hosts.join(", ")}; trying again`,
+            );
+            await allow(join(dir, kind.proposal), hosts);
+          }
 
-        proposal = merged;
+          const merged = kind.merge(
+            profile,
+            await readFile(join(dir, kind.proposal), "utf8").catch(() => ""),
+          );
 
-        if (kind.trying) working(kind.trying);
+          if ("error" in merged) {
+            failure = merged.error;
+            fail(summary(failure));
+            break;
+          }
 
-        failure = await kind.attempt(dir, merged.profile, {
-          untracked,
-          archive,
-        });
-        (failure ? fail : ok)(failure ? summary(failure) : kind.passed);
+          proposal = merged;
+
+          if (kind.trying) working(kind.trying);
+
+          failure = await kind.attempt(dir, merged.profile, {
+            untracked,
+            archive,
+          });
+          (failure ? fail : ok)(failure ? summary(failure) : kind.passed);
+          hosts =
+            added < AUTO_HOSTS ? blockedHosts(failure, merged.profile) : [];
+        } while (hosts.length);
 
         if (!failure) break;
       }
@@ -482,27 +548,32 @@ async function propose(
   );
 }
 
-export function setupSandbox() {
-  return propose({
-    name: "sandbox-setup",
-    files: [SCRIPT, PROPOSAL],
-    proposal: PROPOSAL,
-    context: "",
-    merge,
-    attempt: (dir, profile, { untracked }) =>
-      tryProposal(dir, profile, untracked),
-    trying: "Trying setup, check and gates in a sandbox on the base branch…",
-    changes: ({ sandbox, commands }) => ({
-      sandbox: { allowlist: sandbox.allowlist },
-      commands: {
-        setup: commands.setup,
-        check: commands.check,
-        gates: commands.gates,
-        env: commands.env,
-      },
-    }),
-    passed: "setup, check and gates passed",
-  });
+export function setupSandbox(deps?: Deps) {
+  return propose(
+    {
+      name: "sandbox-setup",
+      files: [SCRIPT, PROPOSAL],
+      proposal: PROPOSAL,
+      context: "",
+      merge,
+      attempt: (dir, profile, { untracked }) =>
+        tryProposal(dir, profile, untracked, deps?.client),
+      trying: "Trying setup, check and gates in a sandbox on the base branch…",
+      changes: ({ sandbox, commands }) => ({
+        sandbox: { allowlist: sandbox.allowlist },
+        commands: {
+          setup: commands.setup,
+          check: commands.check,
+          gates: commands.gates,
+          env: commands.env,
+        },
+      }),
+      passed: "setup, check and gates passed",
+    },
+    undefined,
+    undefined,
+    deps,
+  );
 }
 
 /** The proposed catalog must parse; nothing runs. */
