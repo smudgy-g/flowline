@@ -11,7 +11,8 @@ import { gitHint, promptlessGit } from "./worktree-git.ts";
 
 const installRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-export type Step = { name: string; done(): boolean; run(): Promise<void> };
+/** `needs`: the step this one builds on, if any. */
+export type Step = { name: string; needs?: string; done(): boolean; run(): Promise<void> };
 
 const read = (file: string) => {
   try {
@@ -50,6 +51,7 @@ const steps = (root: string): Step[] => {
     },
     {
       name: "acceptance",
+      needs: "sandbox",
       done: () => existsSync(join(root, ".factory/acceptance/run.sh")),
       run: async () => (await later()).setupAcceptance(),
     },
@@ -63,15 +65,23 @@ const steps = (root: string): Step[] => {
 
 /**
  * Offers each step that is not done, in order (`ask` says yes for `--yes`). A step that ran but is still not done,
- * declined or failed, ends the chain: the next one builds on it.
+ * declined or failed, stops the steps that build on it; a step you said no to stops nothing.
  */
 export async function runSteps(
   list: Step[],
   ask: (question: string) => Promise<boolean> = yesNo,
 ) {
+  const failed = new Set<string>();
+
   for (const step of list) {
     if (step.done()) {
       ok(`setup ${step.name}: already done`);
+      continue;
+    }
+
+    if (step.needs && failed.has(step.needs)) {
+      info(`Not offering setup ${step.name}: setup ${step.needs} is not done.`);
+      failed.add(step.name);
       continue;
     }
 
@@ -82,7 +92,7 @@ export async function runSteps(
 
     await step.run();
 
-    if (!step.done()) return;
+    if (!step.done()) failed.add(step.name);
   }
 }
 
