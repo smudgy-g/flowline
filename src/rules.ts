@@ -1,6 +1,7 @@
 // Pure rules of the fast lane: naming, path policy, prompts, review parsing, UAT verdicts and the PR body.
 // Everything here is side-effect free so it can be tested without git, Pi or GitHub.
 import { createHash } from "node:crypto";
+import { matchesGlob } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 
@@ -102,6 +103,8 @@ export function planPrompt(
     answers: string[];
     template: string;
     docs?: string;
+    /** paths.protected: a work item may never change these. */
+    protectedPaths?: string[];
   } = {
     adrs: "",
     answers: [],
@@ -129,8 +132,12 @@ export function planPrompt(
       "- tests: the tests to add or change, by spec file, following the project's testing rules, or the existing tests where it states none. Only tests the coder can write; checking the running app in a browser is UAT's job, not a test.",
       "- questions: only decisions the issue leaves open that would change the plan. For each, say the default you planned and why. An empty list when there are none.",
       "Respect the issue's Out of scope. Never grow scope; put extras in `Not changed:`.",
+      knowledge.protectedPaths?.length &&
+        `- Never plan a step that edits ${knowledge.protectedPaths.map((p) => `\`${p}\``).join(", ")}: a work item can't change them. A change to the catalog or ADRs goes in newPrimitives or adrs; one to an existing catalog entry or context.md goes in \`Not changed:\` as a note for the developer.`,
       "- The coder can only edit files in this worktree. It can't run commands, read git history, or see UAT runs or their logs, and UAT journeys are human-owned and outside the worktree. Never plan a step that asks it to investigate a run, compare branches, or change a journey. After a UAT failure, read the failed journey (it is in the failure) against the code. If the journey no longer matches what the issue asks for (say it skips a field the issue makes required), plan no code for it; put it in questions with the exact journey change the human must make.",
-    ].join("\n"),
+    ]
+      .filter(Boolean)
+      .join("\n"),
     knowledge.answers.length &&
       [
         "## Record the human's decisions as ADRs",
@@ -143,6 +150,33 @@ export function planPrompt(
   ]
     .filter(Boolean)
     .join("\n\n");
+}
+
+const EDIT_VERB = /^(?:edit|change|update|modify|delete|remove|add|create|write)$/i;
+
+/**
+ * Why a plan must be refused: its first step that edits a protected path, or null. Only numbered step lines count
+ * (so `Not changed:` is free), and on them only a path that leads the step or follows an edit verb, so a step that
+ * reads or cites a protected file passes.
+ */
+export function protectedEdit(
+  summary: string,
+  patterns: string[],
+): string | null {
+  for (const line of summary.split("\n")) {
+    const words = line.match(/^\s*\d+\.\s+(.*)/)?.[1].split(/\s+/) ?? [];
+
+    const paths = words
+      .map((w) => w.replace(/^[`'"*(]+|[`'"*),.:;]+$/g, ""))
+      .filter((w, i, all) => i === 0 || EDIT_VERB.test(all[i - 1]));
+
+    const hit = paths.find((p) => patterns.some((g) => matchesGlob(p, g)));
+
+    if (hit)
+      return `The plan edits ${hit}, which a work item can't change (paths.protected). Drop that step; propose catalog or ADR changes as entries, or note them for the developer.`;
+  }
+
+  return null;
 }
 
 /** The plan from the planner's last ```json block, or null when it has none or it is unusable. */

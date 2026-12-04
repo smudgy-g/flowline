@@ -643,6 +643,21 @@ test("the planner drafts the plan from the issue; the card asks to approve it, w
   assert.equal(world.history[0], "The planner drafted a plan");
 });
 
+test("a drafted plan that edits a protected path waits for a plan, saying why", async () => {
+  const { ops, world } = fakeWorld();
+  world.plannerReply =
+    '```json\n{"summary":"1. src/a.ts: fail fast.\\n2. .factory/docs/primitives.yaml: change the use line.","tests":"t"}\n```';
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+
+  const v = await start(createFactory(ops, db), "14");
+
+  assert.equal(v.waiting?.kind, "plan");
+  assert.match(
+    v.waiting!.message,
+    /^The plan edits \.factory\/docs\/primitives\.yaml, which a work item can't change \(paths\.protected\)/,
+  );
+});
+
 const json = (findings: object[]) =>
   "```json\n" + JSON.stringify({ findings }) + "\n```";
 

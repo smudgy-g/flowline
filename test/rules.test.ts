@@ -14,6 +14,8 @@ import {
   numberAdrs,
   parsePrimitives,
   parsePlan,
+  planPrompt,
+  protectedEdit,
   laneOf,
   memberIssue,
   memberOf,
@@ -307,6 +309,41 @@ test("the planner's reply names the primitives it uses and proposes valid catalo
   assert.deepEqual(parsed?.usesPrimitives, ["job-queue"]);
   assert.deepEqual(parsed?.newPrimitives, [{ id: "n", name: "n", path: "p", use: "u" }]);
   assert.deepEqual(parsePlan('```json\n{"summary":"s","tests":"t"}\n```')?.newPrimitives, []);
+});
+
+test("the planner is told never to edit protected paths; a plan step that edits one is refused", () => {
+  const issue = { number: "7", title: "t", body: "b", url: "u", author: "a", comments: [] };
+
+  const prompt = planPrompt(issue, undefined, undefined, {
+    adrs: "",
+    answers: [],
+    template: "",
+    protectedPaths: [".factory/**"],
+  });
+
+  assert.match(prompt, /Never plan a step that edits `\.factory\/\*\*`/);
+  assert.doesNotMatch(planPrompt(issue), /Never plan a step that edits/);
+
+  const patterns = [".factory/**"];
+
+  const reason =
+    "The plan edits .factory/docs/primitives.yaml, which a work item can't change (paths.protected). Drop that step; propose catalog or ADR changes as entries, or note them for the developer.";
+
+  assert.equal(
+    protectedEdit(
+      "Auth.\n1. src/auth.ts: add the check.\n7. `.factory/docs/primitives.yaml`: in the `authentication` entry, change the `use` line.",
+      patterns,
+    ),
+    reason,
+  );
+  assert.equal(protectedEdit("2. Update .factory/docs/primitives.yaml with it.", patterns), reason);
+  assert.equal(
+    protectedEdit(
+      "1. Read .factory/docs/context.md, then src/a.ts: change the call.\n2. src/b.ts: match the `use` in .factory/docs/primitives.yaml.\nNot changed: .factory/docs/primitives.yaml (the developer updates its auth entry).",
+      patterns,
+    ),
+    null,
+  );
 });
 
 test("check docs: catalog paths that are gone, and catalog and superseded-by ADR links that do not resolve", () => {
