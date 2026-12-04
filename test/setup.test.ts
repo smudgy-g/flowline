@@ -4,7 +4,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { runSteps, type Step } from '../src/setup.ts';
+import { editorCommand, runSteps, type Step } from '../src/setup.ts';
 import { assumeYes } from '../src/ui.ts';
 
 const cli = resolve(import.meta.dirname, '../src/cli.ts');
@@ -98,4 +98,11 @@ test('the Next list keeps the leading dot of a path git reported first', async (
     ['M .factory/config.json', ' M .factory/config.json', '?? .factory/sandbox-setup.sh', 'MM .factory/x'].map(porcelainPath),
     ['.factory/config.json', '.factory/config.json', '.factory/sandbox-setup.sh', '.factory/x'],
   );
+});
+
+test('the editor setup offers opens the worktree without plugins, Neovim in the terminal there is', () => {
+  assert.deepEqual(editorCommand('code'), ['code', '--disable-extensions']);
+  assert.deepEqual(editorCommand('nvim', '/usr/bin/xdg-terminal-exec'), ['/usr/bin/xdg-terminal-exec', 'nvim', '--clean']);
+  assert.deepEqual(editorCommand('nvim', 'ghostty'), ['ghostty', '-e', 'nvim', '--clean']);
+  assert.equal(editorCommand('nvim', ''), undefined);
 });

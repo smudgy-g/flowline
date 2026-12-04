@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fail, info, intro, note, ok, outro, warn, yesNo } from "./ui.ts";
+import { choose, fail, info, intro, note, ok, outro, warn, yesNo } from "./ui.ts";
 import { gitHint, promptlessGit } from "./worktree-git.ts";
 
 const installRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -128,6 +128,8 @@ export async function setup(baseArg?: string) {
     ok(`.factory/config.json (base branch "${base}")`);
   }
 
+  await askEditor(config);
+
   const ignore = join(dir, ".gitignore");
 
   if (existsSync(ignore))
@@ -182,6 +184,64 @@ export async function setup(baseArg?: string) {
   );
 
   outro(pending.length ? "Set up, with steps to go." : "Set up.");
+}
+
+/**
+ * The board's Open in editor, in a mode that runs none of the item's code on this host (docs/config.md). Neovim
+ * runs in a terminal: xdg-terminal-exec takes the command as it is, any other $TERMINAL takes it after -e.
+ */
+export function editorCommand(
+  editor: "code" | "zed" | "nvim",
+  terminal = onPath("xdg-terminal-exec") ? "xdg-terminal-exec" : process.env.TERMINAL,
+): string[] | undefined {
+  if (editor === "code") return ["code", "--disable-extensions"];
+
+  if (editor === "zed") return ["zed"];
+
+  if (!terminal) return undefined;
+
+  return /(?:^|\/)xdg-terminal-exec$/.test(terminal)
+    ? [terminal, "nvim", "--clean"]
+    : [terminal, "-e", "nvim", "--clean"];
+}
+
+const onPath = (command: string) => {
+  try {
+    quiet("which", [command], process.cwd());
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Asks once: a config with an editor (or none chosen) is left alone. */
+async function askEditor(file: string) {
+  let config;
+
+  try {
+    config = JSON.parse(read(file) ?? "");
+  } catch {
+    return; // An unreadable config is the board's to report.
+  }
+
+  if (config.editor) return;
+
+  const editor = await choose<"code" | "zed" | "nvim" | "none">("The board's Open in editor uses", [
+    { value: "code", label: "VS Code", hint: "extensions off" },
+    { value: "zed", label: "Zed", hint: "language servers on: they can run the item's code on this host" },
+    { value: "nvim", label: "Neovim", hint: "in a terminal, no plugins" },
+    { value: "none", label: "None", hint: "no button" },
+  ]);
+
+  if (!editor || editor === "none") return;
+
+  const command = editorCommand(editor);
+
+  if (!command)
+    return warn("No terminal for Neovim: set $TERMINAL, or set editor in .factory/config.json by hand");
+
+  await writeFile(file, `${JSON.stringify({ ...config, editor: command }, null, 2)}\n`);
+  ok(`editor: ${command.join(" ")}`);
 }
 
 /** What under .factory/ git has not got yet: new or changed, not ignored. */

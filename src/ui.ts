@@ -98,6 +98,18 @@ export async function yesNo(message: string) {
   return (await p.confirm({ message, initialValue: true })) === true;
 }
 
+/** One of `options`. No terminal, or `--yes`, asks nothing: undefined. */
+export async function choose<T extends string>(
+  message: string,
+  options: p.Option<T>[],
+) {
+  if (!interactive()) return undefined;
+
+  end();
+  const choice = await p.select({ message, options });
+  return p.isCancel(choice) ? undefined : (choice as T);
+}
+
 /** Write, view the full text (in $PAGER if set) and ask again, or cancel. `--yes` writes; no terminal cancels. */
 export async function writeOrView(message: string, full: string) {
   if (assumed) return true;
