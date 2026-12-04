@@ -14,7 +14,7 @@ Both scripts run in the same kind of sandbox: Linux x86_64, user `agent` (home `
 Runs with network (the hosts you list in the proposal, on top of the sandbox allowlist) and the repository as the working directory, with `$ASSETS` an empty or previously staged directory it may write. It must:
 
 - download into `$ASSETS` the runtimes and package managers the project needs, as Linux x86_64 `.tar.gz` builds, at the versions the sandbox setup pins;
-- fill offline package stores from the lockfiles into `$ASSETS`, without running project code: for example `pnpm fetch --store-dir "$ASSETS/pnpm-store"` for each pnpm workspace, `npm ci --ignore-scripts --cache "$ASSETS/npm-cache"`, `uv sync --locked` with `UV_CACHE_DIR="$ASSETS/uv-cache"` and `UV_PYTHON_INSTALL_DIR="$ASSETS/python"`, `go mod download` with `GOMODCACHE="$ASSETS/gomod"`;
+- fill offline package stores from the lockfiles into `$ASSETS`, without running project code: for example `pnpm fetch --store-dir "$ASSETS/pnpm-store" --cache-dir "$ASSETS/pnpm-cache"` for each pnpm workspace (pnpm 10 and later also need the metadata cache offline: without `--cache-dir` an offline install fails with `ERR_PNPM_NO_OFFLINE_META`), `npm ci --ignore-scripts --cache "$ASSETS/npm-cache"`, `uv sync --locked` with `UV_CACHE_DIR="$ASSETS/uv-cache"` and `UV_PYTHON_INSTALL_DIR="$ASSETS/python"`, `go mod download` with `GOMODCACHE="$ASSETS/gomod"`;
 - if the project has a web UI, pull a browser image (for example `mcr.microsoft.com/playwright:v<version>-noble`, matching any Playwright version in the lockfile) and `docker save` it into `$ASSETS`, so checks can drive a real browser offline;
 - finish by writing `$ASSETS/lockfiles.sha256` with `sha256sum` of every lockfile it staged from (paths relative to the repository root);
 - be safe to run again: skip what is already there and current;
@@ -26,7 +26,7 @@ Runs offline in its own directory (`$INPUTS`, read-only). It gets `$PROJECT_ARCH
 
 1. `set -euo pipefail`; work in `work=$(mktemp -d "$HOME/acceptance-XXXXXX")`; unpack the project and the toolchain there; copy any package store it must write to out of `$ASSETS` first.
 2. Compare the project's lockfiles with `$ASSETS/lockfiles.sha256` (`cd` into the project and `sha256sum -c`). On a mismatch, print `Assets are stale: run flowline assets` to stderr and **exit 2**.
-3. Install offline (`pnpm install --offline --frozen-lockfile`, `npm ci --offline`, `uv sync --offline --locked`, `GOFLAGS=-mod=mod GOPROXY=off`). An install failure is a staging problem: exit 2, not a verdict.
+3. Install offline (`pnpm install --offline --frozen-lockfile` with the same `--store-dir` and `--cache-dir` copies, `npm ci --offline`, `uv sync --offline --locked`, `GOFLAGS=-mod=mod GOPROXY=off`). An install failure is a staging problem: exit 2, not a verdict.
 4. Build, then smoke-test what users get: start the server or serve the built site on localhost and fetch a page or health endpoint; for a library or CLI, run it once on a real input. With a browser image staged, `docker load` it and open the main page in it with `docker run --network none`.
 5. Leave a clearly marked section, `# --- Checks for this project's work items ---`, where checks of each item's acceptance criteria go.
 6. Print exactly one JSON object on stdout, and logs only to stderr: `{"commit": "$COMMIT", "pass": true|false, "detail": "what was checked or what failed"}`. Use python3 or the staged runtime to print it so the detail is escaped. **Exit 0** for any verdict, pass or fail; nonzero only when the check itself could not run.
