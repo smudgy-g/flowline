@@ -18,7 +18,8 @@ git("init", "-qb", "main");
 git("add", ".factory");
 git("commit", "-qm", "docs");
 
-const { handle } = await import("../src/mcp.ts");
+const { handle, using } = await import("../src/mcp.ts");
+const { trackerClient } = await import("../src/tracker.ts");
 
 const call = async (name: string, args: object) =>
   (await handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })) as {
@@ -44,12 +45,12 @@ test("initialize echoes a supported protocol version and names the server", asyn
   assert.equal(other.result.protocolVersion, "2025-06-18");
 });
 
-test("tools/list shows the three tools with their input schemas", async () => {
+test("tools/list shows the four tools with their input schemas", async () => {
   const r = (await handle({ id: 2, method: "tools/list" })) as {
     result: { tools: { name: string; inputSchema: { type: string; properties: object } }[] };
   };
 
-  assert.deepEqual(r.result.tools.map((t) => t.name), ["read_docs", "read_template", "check_item"]);
+  assert.deepEqual(r.result.tools.map((t) => t.name), ["read_docs", "read_template", "check_item", "create_item"]);
   assert.ok(r.result.tools.every((t) => t.inputSchema.type === "object"));
   assert.deepEqual(Object.keys(r.result.tools[2].inputSchema.properties), ["title", "body"]);
 });
@@ -84,4 +85,25 @@ test("read_template gives the stack shape and the shipped ADR template", async (
 test("an unknown method is an error; a notification gets no reply", async () => {
   assert.equal(((await handle({ id: 3, method: "nope" })) as { error: { code: number } }).error.code, -32601);
   assert.equal(await handle({ method: "notifications/initialized" }), undefined);
+});
+
+test("create_item refuses an unready item without calling the tracker, and files a ready one", async () => {
+  const calls: [string[], string][] = [];
+
+  using.tracker = trackerClient(async (argv, stdin) => {
+    calls.push([argv, stdin]);
+    return JSON.stringify({ id: "speed" });
+  });
+
+  const refused = await call("create_item", { title: "Speed", body: "### Why\n\nSlow.\n" });
+
+  assert.equal(refused.result.isError, true);
+  assert.match(refused.result.content[0].text, /not ready:\n {2}- ### Outcome: missing/);
+  assert.equal((await call("create_item", { title: " ", body: READY })).result.isError, true);
+  assert.equal(calls.length, 0);
+
+  const created = await call("create_item", { title: " Speed ", body: `\n${READY}` });
+
+  assert.match(created.result.content[0].text, /Created item speed\. .*`flowline start speed`/);
+  assert.deepEqual(calls, [[["create", "task"], JSON.stringify({ title: "Speed", body: READY.trim() })]]);
 });

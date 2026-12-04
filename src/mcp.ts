@@ -1,6 +1,7 @@
 // `flowline mcp`: an MCP server over stdio (newline-delimited JSON-RPC 2.0, MCP 2025-06-18) for the developer's own
-// agent: it reads the project's knowledge and checks a draft work item (docs/spec-agent-knowledge.md, section 6).
-// Read-only. stdout carries only protocol messages; anything else goes to stderr.
+// agent: it reads the project's knowledge, checks a draft work item and files a ready one through the tracker
+// (docs/spec-agent-knowledge.md, section 6; docs/mcp.md). stdout carries only protocol messages; anything else
+// goes to stderr.
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { z } from "zod";
@@ -15,8 +16,10 @@ import {
   parsePrimitives,
   PRIMITIVES_PATH,
   PRIMITIVES_USE,
+  isStack,
   readiness,
 } from "./rules.ts";
+import { tracker } from "./tracker.ts";
 
 const VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
@@ -25,10 +28,24 @@ const { version } = JSON.parse(
 );
 
 const INSTRUCTIONS =
-  "Flowline is the software factory for this repository: the developer defines the work, Flowline proves it (sandbox, checks, review, acceptance, human approval). Before drafting a work item, read the project's decisions (ADRs) and primitives catalog with read_docs, and follow them: reuse a listed primitive rather than writing a new one. Fill the template from read_template, and run check_item on the draft before it is created.";
+  "Flowline is the software factory for this repository: the developer defines the work, Flowline proves it (sandbox, checks, review, acceptance, human approval). Before drafting a work item, read the project's decisions (ADRs) and primitives catalog with read_docs, and follow them: reuse a listed primitive rather than writing a new one. Fill the template from read_template, and run check_item on the draft. Create an item with create_item only when the developer asked for it, once check_item says it is ready; the tracker files it, never write .factory/items yourself.";
 
 /** The base branch's knowledge, pinned like the runs read it. */
-const knowledge = () => realOps.knowledge(config.base);
+const knowledge = () =>
+  realOps.knowledge(config.base).catch((e: Error) => {
+    if (/not a valid object name|invalid object name/i.test(e.message))
+      throw new Error(
+        `No local branch ${config.base}, which the docs are read from: fetch it (git fetch origin ${config.base}:${config.base}) or set base in .factory/config.json`,
+      );
+
+    throw e;
+  });
+
+/** The tracker create_item files through; a test swaps it for a fake. */
+export const using = { tracker };
+
+const unready = (missing: string[]) =>
+  `The item is not ready:\n${missing.map((m) => `  - ${m}`).join("\n")}`;
 
 type Tool<S extends z.ZodType = z.ZodType> = {
   description: string;
@@ -110,9 +127,35 @@ export const tools: Record<string, Tool> = {
     run({ title, body }) {
       const missing = readiness({ title, body });
 
-      return missing.length
-        ? `The item is not ready:\n${missing.map((m) => `  - ${m}`).join("\n")}`
-        : "The item is ready";
+      return missing.length ? unready(missing) : "The item is ready";
+    },
+  }),
+
+  create_item: tool({
+    description:
+      "Files a work item (or a stack: a body with ### PRs in order) through the project's tracker, as the board's New item does, and returns its id. Only for an item the developer asked for, after check_item says it is ready; one that is not ready is refused and nothing is created.",
+    input: z.object({
+      title: z.string(),
+      body: z
+        .string()
+        .describe("The item's Markdown body, as read_template gives it"),
+    }),
+    async run({ title, body }) {
+      const missing = [
+        ...(title.trim() ? [] : ["A title is required"]),
+        ...readiness({ title, body }),
+      ];
+
+      if (missing.length) throw new Error(unready(missing));
+
+      const { id } = await using.tracker.create("task", {
+        title: title.trim(),
+        body: body.trim(),
+      });
+
+      return isStack(body)
+        ? `Created stack ${id}. Start it from the board.`
+        : `Created item ${id}. Start it from the board, or with \`flowline start ${id}\`.`;
     },
   }),
 };
