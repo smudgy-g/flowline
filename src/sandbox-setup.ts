@@ -1,7 +1,15 @@
 // `flowline setup sandbox|acceptance|docs` and `flowline assets`. An agent reads the repository (CI, version files,
 // lockfiles, Dockerfiles) and proposes scripts and settings; Flowline tries them in real sandboxes on the base branch,
 // gives the agent what failed, and writes into .factory/ only when you say so. Docs are only checked, never run.
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  cp,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import {
   Config,
@@ -342,8 +350,12 @@ export function changesSummary(
   ].join("\n");
 }
 
-/** A docs proposal at a glance: each catalog entry's name and path, and context.md's headings with their terms. */
-export function docsSummary(primitives: string, context: string) {
+/** A docs proposal at a glance: each catalog entry's name and path, context.md's headings with their terms, and the files. */
+export function docsSummary(
+  primitives: string,
+  context: string,
+  files: string[] = [],
+) {
   const catalog = parsePrimitives(primitives);
   const entries = Array.isArray(catalog) ? catalog : [];
   // One line per term (the docs-setup skill), so a term is any line that is not blank or a heading.
@@ -371,6 +383,7 @@ export function docsSummary(primitives: string, context: string) {
         .filter(([name, count]) => name && count)
         .map(([name, count]) => [name, terms(count)]),
     ).map((l) => `  ${l}`),
+    ...(files.length ? [`writes ${files.join(", ")}`] : []),
   ].join("\n");
 }
 
@@ -388,6 +401,8 @@ type Kind = {
   passed: string;
   /** What the spinner says while the proposal is tried. */
   trying?: string;
+  /** Fits the step to the checkout before the agent starts. */
+  prepare?(dir: string): Promise<Partial<Kind>>;
 };
 
 type Deps = {
@@ -418,8 +433,10 @@ async function propose(
 
   const saved = join(stateRoot, kind.name);
 
-  const { failure, proposal, written } = await checkout(
+  const { failure, proposal, written, files } = await checkout(
     async (dir, { ask, untracked, archive }) => {
+      const step = { ...kind, ...(await kind.prepare?.(dir)) };
+
       let failure = "",
         added = 0,
         proposal: { profile: Profile; notes: string } | undefined;
@@ -431,10 +448,11 @@ async function propose(
             : `Try ${attempt} of ${ATTEMPTS}: fixing…`,
         );
         await ask(
-          `${skill}\n\nThe repository is the current directory, a checkout of origin/${profile.base}. The sandbox kit is \`${profile.sandbox?.kit}\`. ${kind.context}\n\n` +
+          `${skill}\n\nThe repository is the current directory, a checkout of origin/${profile.base}. The sandbox kit is \`${profile.sandbox?.kit}\`. ${step.context}\n\n` +
             (failure
-              ? `Your last proposal failed:\n\n${failure}\n\nRead ${kind.files.join(", ")}, fix them and write them again.`
-              : `Write ${kind.files.join(", ")}.`),
+              ? `Your last proposal failed:\n\n${failure}\n\nRead ${step.files.join(", ")}, fix them and write them again.`
+              : `Write ${step.files.join(", ")}.`),
+          step.files,
         );
 
         // A try that failed only on blocked hosts runs again with them allowed, up to AUTO_HOSTS times in all.
@@ -464,7 +482,7 @@ async function propose(
 
           if (kind.trying) working(kind.trying);
 
-          failure = await kind.attempt(dir, merged.profile, {
+          failure = await step.attempt(dir, merged.profile, {
             untracked,
             archive,
           });
@@ -479,13 +497,13 @@ async function propose(
       // Kept after the checkout is removed, so a failed proposal can still be read and finished by hand.
       const written: Record<string, string> = {};
 
-      for (const file of kind.files) {
+      for (const file of step.files) {
         written[file] = await readFile(join(dir, file), "utf8").catch(() => "");
         await mkdir(dirname(join(saved, file)), { recursive: true });
         await writeFile(join(saved, file), written[file]);
       }
 
-      return { failure, proposal, written };
+      return { failure, proposal, written, files: step.files };
     },
     kind.files,
   );
@@ -501,8 +519,8 @@ async function propose(
   }
 
   const scripts = kind.changes
-    ? kind.files.filter((f) => f !== kind.proposal)
-    : kind.files;
+    ? files.filter((f) => f !== kind.proposal)
+    : files;
 
   const changes = kind.changes?.(proposal.profile);
 
@@ -588,18 +606,83 @@ export function mergeDocs(profile: Profile, text: string): Merged {
     : { error: `${PRIMITIVES_PATH} is invalid:\n${catalog.error}` };
 }
 
-/** `flowline setup docs`: an agent proposes the primitives catalog and context.md; written only if you agree. */
+/** Where agents look for a project's instructions, in that order. */
+const INSTRUCTIONS = [
+  "AGENTS.md",
+  "CLAUDE.md",
+  ".github/copilot-instructions.md",
+];
+
+/**
+ * The project's agent instructions file in `dir` (a symlink counts), after copying in a gitignored AGENTS.md from
+ * the project checkout as each task worktree gets one; undefined when it has none.
+ */
+export async function instructionsFile(dir: string) {
+  const found = (f: string) =>
+    lstat(join(dir, f)).then(
+      () => true,
+      () => false,
+    );
+
+  if (!(await found("AGENTS.md")))
+    await cp(join(projectRoot, "AGENTS.md"), join(dir, "AGENTS.md")).catch(
+      () => {},
+    );
+
+  for (const file of INSTRUCTIONS) if (await found(file)) return file;
+}
+
+/**
+ * `flowline setup docs`: an agent proposes the primitives catalog and context.md, building on the project's agent
+ * instructions, or proposes a general AGENTS.md when it has none; written only if you agree.
+ */
 export function setupDocs(deps?: Deps) {
+  const docs = [PRIMITIVES_PATH, CONTEXT_PATH];
+
   return propose(
     {
       name: "docs-setup",
-      files: [PRIMITIVES_PATH, CONTEXT_PATH],
+      files: docs,
       proposal: PRIMITIVES_PATH,
       context: "",
       merge: mergeDocs,
       attempt: async () => "",
+      async prepare(dir) {
+        const own = await instructionsFile(dir);
+
+        if (own) info(`Using the project's ${own} (not changed)`);
+
+        const files = own ? docs : [...docs, "AGENTS.md"];
+
+        return {
+          files,
+          context: own
+            ? `The project's agent instructions are in ${own}: build on them, do not repeat them, and do not change ${own}.`
+            : "The project has no agent instructions file: also write a general root AGENTS.md (section 4 of the skill).",
+          // The agent may write only `files`; anything else it left (an AGENTS.md beside the project's own) is refused.
+          attempt: async (_dir, _profile, { untracked }) => {
+            const left = (await untracked()).filter(
+              (f) => !files.includes(f) && f !== own,
+            );
+
+            if (left.length)
+              return `Docs setup writes only ${files.join(", ")}; it also left: ${left.join(", ")}`;
+
+            return !own &&
+              !(
+                await readFile(join(dir, "AGENTS.md"), "utf8").catch(() => "")
+              ).trim()
+              ? "AGENTS.md is missing"
+              : "";
+          },
+        };
+      },
       summary: (written) =>
-        docsSummary(written[PRIMITIVES_PATH]!, written[CONTEXT_PATH]!),
+        docsSummary(
+          written[PRIMITIVES_PATH]!,
+          written[CONTEXT_PATH]!,
+          Object.keys(written),
+        ),
       passed: "the catalog is valid",
     },
     undefined,

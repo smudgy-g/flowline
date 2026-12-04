@@ -30,7 +30,7 @@ function realish(file) {
 /** All `flowline setup sandbox|acceptance|docs` may write: the scripts, settings and docs they propose. */
 export const SETUP_FILES = ['.factory/sandbox-setup.sh', '.factory/sandbox-proposal.json',
   '.factory/acceptance/stage.sh', '.factory/acceptance/run.sh', '.factory/acceptance-proposal.json',
-  '.factory/docs/primitives.yaml', '.factory/docs/context.md']
+  '.factory/docs/primitives.yaml', '.factory/docs/context.md', 'AGENTS.md']
 
 // One setup step writes only its own files (FACTORY_SETUP_FILES), never more than SETUP_FILES.
 const setupScope = JSON.parse(process.env.FACTORY_SETUP_FILES ?? 'null')

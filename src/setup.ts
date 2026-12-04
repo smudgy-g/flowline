@@ -254,16 +254,23 @@ async function askEditor(file: string) {
   ok(`editor: ${command.join(" ")}`);
 }
 
-/** What under .factory/ git has not got yet: new or changed, not ignored. */
 /** The path of a `git status --porcelain` line ("XY path"), even one whose leading space was trimmed. */
 export const porcelainPath = (line: string) =>
   line.replace(/^\s*\S{1,2}\s+/, "");
 
+/** What under .factory/ (and the AGENTS.md setup docs may write) git has not got yet: new or changed, not ignored. */
 function changed(root: string) {
   try {
     return quiet(
       "git",
-      ["status", "--porcelain", "--untracked-files=all", "--", ".factory"],
+      [
+        "status",
+        "--porcelain",
+        "--untracked-files=all",
+        "--",
+        ".factory",
+        "AGENTS.md",
+      ],
       root,
     )
       .split("\n")
