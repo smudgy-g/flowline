@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,6 +7,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import './workflow-profile.ts';
 import { projectRoot, stateRoot } from '../src/config.ts';
+import { overlayFactory } from '../src/ops.ts';
 import { changesSummary, docsSummary, merge, mergeAcceptance, setupDocs, stage, tryProposal } from '../src/sandbox-setup.ts';
 
 const profile = {
@@ -143,4 +145,30 @@ test('a sandbox proposal is shown as its commands, PATH, hosts and files, not th
     '',
     'pnpm',
   ].join('\n'));
+});
+
+test("a setup checkout gets this checkout's unpushed .factory/ setup, committed so only the agent's files are untracked", async t => {
+  const root = await mkdtemp(join(tmpdir(), 'factory-overlay-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const [local, dir] = [join(root, 'local'), join(root, 'setup')];
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: dir, encoding: 'utf8' });
+  await mkdir(join(dir, '.factory'), { recursive: true });
+  git('init', '-qb', 'main');
+  await writeFile(join(dir, '.factory/config.json'), '{}\n');
+  git('add', '-A');
+  git('commit', '-qm', 'base');
+
+  for (const f of ['acceptance/stage.sh', 'assets/node.tar', 'claims/7', 'items/7.md'])
+    await mkdir(join(local, '.factory', f, '..'), { recursive: true });
+  await writeFile(join(local, '.factory/config.json'), JSON.stringify({ commands: { setup: [['bash', '.factory/sandbox-setup.sh'], ['bash', '.factory/assets/x.sh']] } }));
+  for (const f of ['sandbox-setup.sh', 'acceptance/stage.sh', 'assets/node.tar', 'assets/x.sh', 'claims/7', 'items/7.md'])
+    await writeFile(join(local, '.factory', f), 'node 24.14\n');
+
+  assert.deepEqual((await overlayFactory(local, dir)).sort(), ['acceptance/stage.sh', 'config.json', 'sandbox-setup.sh']);
+  assert.equal(await readFile(join(dir, '.factory/sandbox-setup.sh'), 'utf8'), 'node 24.14\n');
+  for (const d of ['assets', 'claims', 'items']) assert.ok(!existsSync(join(dir, '.factory', d)), `${d} is not copied`);
+  assert.deepEqual(await overlayFactory(local, dir), [], 'nothing to say when nothing differs');
+
+  await writeFile(join(dir, '.factory/acceptance/run.sh'), 'agent\n');
+  assert.equal(git('status', '--porcelain', '--untracked-files=all'), '?? .factory/acceptance/run.sh\n', 'only what the agent wrote is untracked');
 });
