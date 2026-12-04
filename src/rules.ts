@@ -312,7 +312,7 @@ export function parsePrimitives(yaml: string): Primitive[] | { error: string } {
 
 /** What each role is told to do with the catalog. */
 export const PRIMITIVES_USE = {
-  plan: 'Name the primitives this plan uses in the json block\'s usesPrimitives, by name. If the plan adds a reusable module the rest of the project should use too, propose its catalog entry in newPrimitives, in the catalog\'s shape ({"name","path","use","not"?,"adrs"?}); the human confirms it with the outcome if its path is in the change. Most plans add none: then newPrimitives is [].',
+  plan: 'Name the primitives this plan uses in the json block\'s usesPrimitives, by name. If the plan adds a reusable module the rest of the project should use too, propose its catalog entry in newPrimitives, in the catalog\'s shape ({"name","path","use","not"?,"adrs"?}); the human confirms it with the outcome if its path is in the change. When the issue, the human\'s answers or an ADR you draft say a new module is meant for reuse, propose it. Most plans add none: then newPrimitives is [].',
   code: "Reuse a listed primitive rather than writing a new one.",
   review:
     "New code that duplicates a listed primitive is a finding naming the primitive to use instead; its severity is your call.",
