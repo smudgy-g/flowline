@@ -1,6 +1,6 @@
 # Spec: agent knowledge — docs, decisions, templates and MCP
 
-Status: direction agreed 2026-12-03; build-order slices 1 (ADRs), 3 (friction form; an ADR, `context.md` or `primitives.yaml` change from an entry not yet), 4 (primitives catalog and `context.md`) and the spike (6) done; slice 2 partly (the item and stack schema, not the PR template). Builds on [ready work items](spec-ready-items.md). Build order at the end.
+Status: direction agreed 2026-12-03; build-order slices 1 (ADRs), 3 (friction form; an ADR, `context.md` or `primitives.yaml` change from an entry not yet), 4 (primitives catalog and `context.md`), 5 (MCP for the developer's agent) and the spike (6) done; slice 2 partly (the item and stack schema, not the PR template). Builds on [ready work items](spec-ready-items.md). Build order at the end.
 
 **The developer defines the work, Flowline proves it.** The developer and their own agent write the work: items, plans, acceptance criteria, decisions. Flowline proves it: sandbox, checks, gates, a tester's check the coder never sees, approval and acceptance. Documentation is what lets agents do both well, so Flowline keeps it, serves it and improves it.
 
@@ -138,7 +138,7 @@ Kinds: `missing-doc`, `wrong-doc`, `unclear-item`, `setup`, `tooling`, or `none`
 
 ## 6. MCP: one server, two audiences
 
-Flowline serves MCP from the board process, on loopback.
+The developer's agent's server is `flowline mcp`, over stdio (built; [docs/mcp.md](mcp.md)). The coding agent's tools (slice 7) still need a network endpoint the sandbox's MCP gateway can reach, proposed from the board process on loopback.
 
 | Tool | Developer's agent | Coding agent in the sandbox |
 | --- | --- | --- |
@@ -199,7 +199,7 @@ Coding agents run in the item's sandbox instead of on the host, so the sandbox, 
 2. **Partly built. Templates:** (built: the work item and stack schema; not yet: the PR template) work item and stack schema (with ready-items slice 1), the PR template replacing `draftPrBody`, project overrides.
 3. **Built. Friction form:** measured signals and agent reports on the card; the cross-item view; turn an entry into an item.
 4. **Built. Primitives catalog:** `flowline setup docs`, planner and reviewer use, `flowline check docs`.
-5. **MCP for the developer's agent:** docs, templates, check and create.
+5. **Built. MCP for the developer's agent:** `flowline mcp` on stdio ([docs/mcp.md](mcp.md)): docs, templates, check and create.
 6. **Done. Spike: agents in the sandbox** (section 7).
 7. **Agents in the sandbox:** the first non-Pi agent, the coding agent's MCP tools, proxy-injected secrets.
 8. **Guided setup:** the step checklist with `@clack/prompts`, agents and providers, models per role, machine overrides, project secrets, `setup_status` over MCP.
