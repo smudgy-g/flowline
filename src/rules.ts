@@ -50,6 +50,9 @@ export function workItemName(issue: { number: string; title: string }): string {
     .split(/[^a-z0-9]+/)
     .filter((word) => word && !FILLER.has(word));
 
+  // A local item's id is already a slug made from its title.
+  if (!/^\d+$/.test(issue.number)) return issue.number;
+
   let name = issue.number;
 
   for (const word of words) {

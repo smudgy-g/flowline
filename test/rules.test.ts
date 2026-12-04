@@ -52,6 +52,7 @@ test("work item names are short: number and meaningful title words", () => {
   });
 
   assert.ok(long.length <= 30 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(long), long);
+  assert.equal(workItemName({ number: "replace-loading-bar", title: "Replace loading bar" }), "replace-loading-bar");
 });
 
 test("reviewer findings come from the last json block, or not at all", () => {
