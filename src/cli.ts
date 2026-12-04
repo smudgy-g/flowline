@@ -10,6 +10,7 @@
 //   flowline assets                       restage acceptance assets with the committed stage.sh (after a lockfile change)
 //   flowline board                        foreground board (Ctrl-C stops it)
 //   flowline board start|stop             background board for this repo, with its own port
+//   flowline mcp                          MCP server on stdio for your own agent: docs, templates, item check
 //   flowline model <role> <provider/model>  switch planner/coder/review/tester, even while the board runs
 //   flowline check <item|file>            is a work item ready to start? names what is missing (read-only)
 //   flowline check docs                   bad catalog ids, and catalog paths and ADR links in .factory/docs/ that no longer resolve
@@ -97,7 +98,7 @@ async function usage() {
     source
       .split("\n")
       .filter((l) => l.startsWith("//"))
-      .slice(0, 29)
+      .slice(0, 30)
       .join("\n")
       .replaceAll("// ", "")
       .replace(/^\/\//gm, ""),
@@ -180,6 +181,8 @@ async function main() {
     const { config, projectRoot } = await import("./config.ts");
     return console.log(`${config.repo} · ${projectRoot}\n${url}`);
   }
+
+  if (command === "mcp") return (await import("./mcp.ts")).serve();
 
   if (command === "check" && issueArg === "docs") {
     const { ADR_DIR, PRIMITIVES_PATH, docsFindings } =
