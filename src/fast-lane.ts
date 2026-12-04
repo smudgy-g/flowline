@@ -175,7 +175,7 @@ const PlanSchema = z.object({
 });
 
 const FindingSchema = z.object({
-  severity: z.enum(["critical", "high", "medium", "low"]),
+  severity: z.enum(["critical", "high", "medium", "low", "conflict"]),
   file: z.string(),
   line: z.number(),
   description: z.string(),
@@ -221,6 +221,10 @@ export const LaneState = z.object({
   stepsDone: z.number().optional(),
   /** Steps (1-based) the round's whole-plan call left unfinished and that still get their own call this round. */
   rerun: z.array(z.number()).optional(),
+  /** The last review's blocking findings, shown to the next round's reviewers with the coder's reply to them. */
+  reviewed: z.string().optional(),
+  /** A review's plan conflicts: the run waits for the human's decision before the coder goes on. */
+  conflict: z.string().optional(),
   cycles: z.number(),
   lowNotes: z.array(z.string()),
   testedDigest: z.string(),
@@ -855,6 +859,17 @@ export function createFastLane(ops: Ops) {
         });
       }
 
+      // Another round would only swap one half of a contradiction for the other: the human decides first.
+      if (state.conflict && !resumeData?.retry)
+        return suspend({
+          kind: "cycle-limit",
+          message: `The reviewers disagree with the plan or with the last round:\n${state.conflict}\n\nDecide, then Retry.`,
+          feedback: state.feedback,
+          conflict: state.conflict,
+        });
+
+      if (state.conflict) state = { ...state, conflict: undefined };
+
       const cycles =
         resumeData?.retry && state.cycles >= MAX_BUILD_CYCLES
           ? 0
@@ -1104,6 +1119,10 @@ export function createFastLane(ops: Ops) {
 
       // Standard: four more reviewers alongside the main one. Their findings are kept while the main one's wait for
       // `flowline findings`, so answering that doesn't run them again.
+      const last = state.reviewed
+        ? { findings: state.reviewed, reply: state.coderReply ?? "" }
+        : undefined;
+
       const extras: Promise<Reviews> =
         state.lane !== "standard"
           ? Promise.resolve({ findings: [], unparsed: [], proposed: [] })
@@ -1118,6 +1137,7 @@ export function createFastLane(ops: Ops) {
                     state.decisions,
                     skill,
                     knowledge,
+                    last,
                   ),
                 call,
               );
@@ -1134,6 +1154,7 @@ export function createFastLane(ops: Ops) {
             state.decisions,
             undefined,
             knowledge,
+            last,
           ),
         );
         findings =
@@ -1161,16 +1182,18 @@ export function createFastLane(ops: Ops) {
 
       findings = [...findings, ...extra.findings];
       const blocking = blockingFindings(findings);
+      const conflicts = findings.filter((f) => f.severity === "conflict");
       await measure(state, { reviewRounds: 1 });
 
       const lowNotes = findings
-        .filter((f) => !blocking.includes(f))
+        .filter((f) => !blocking.includes(f) && !conflicts.includes(f))
         .map((f) => `${f.severity} ${f.file}:${f.line} ${f.description}`);
 
       await ops.record(
         state.worktree,
-        `Round ${state.cycles} · review: ${blocking.length ? `${blocking.length} blocking` : "nothing blocking"}`,
+        `Round ${state.cycles} · review: ${blocking.length ? `${blocking.length} blocking` : "nothing blocking"}${conflicts.length ? `, ${conflicts.length} plan conflict${conflicts.length > 1 ? "s" : ""}` : ""}`,
         [
+          conflicts.length && `Plan conflicts:\n${describeFindings(conflicts)}`,
           blocking.length && describeFindings(blocking),
           lowNotes.length && `Notes:\n${lowNotes.join("\n")}`,
         ]
@@ -1180,11 +1203,16 @@ export function createFastLane(ops: Ops) {
       await setState({
         ...state,
         lowNotes,
+        reviewed: describeFindings(blocking),
+        conflict: describeFindings(conflicts) || undefined,
         feedback: blocking.length
           ? `Code review findings:\n${describeFindings(blocking)}`
           : "",
       });
-      return { ok: blocking.length === 0, approved: false };
+      return {
+        ok: blocking.length === 0 && conflicts.length === 0,
+        approved: false,
+      };
     },
   );
 

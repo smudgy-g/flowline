@@ -585,6 +585,46 @@ test("a send-back is a decision: later coders and reviewers get it, and its roun
   assert.equal((await card(fx(), id))?.lane?.cycles, 1);
 });
 
+test("reviewers see the last round; a plan conflict waits for the human, whose decision reaches the next round", async () => {
+  const { ops, world } = fakeWorld();
+  world.gateFailures = 0;
+  world.coderReplies = ["round 1 done", "Used one persistent alert wrapper"];
+  world.reviewReplies = [
+    '```json\n{"findings":[{"severity":"high","file":"a.ts","line":2,"description":"Keep one role=alert wrapper"}]}\n```',
+    '```json\n{"findings":[{"severity":"conflict","file":"a.ts","line":2,"description":"Step 2 asks for display:none and a persistent alert"}]}\n```',
+  ];
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+  const id = runIdFor("13");
+
+  await start(fx(), "13");
+  await resume(fx(), id, { plan });
+  let v = await resume(fx(), id, { approve: true });
+
+  const reviews = world.prompts.filter((p) => p.startsWith("review: "));
+  assert.equal(reviews.length, 2);
+  assert.doesNotMatch(reviews[0], /## The last round/);
+  assert.match(
+    reviews[1],
+    /## The last round[\s\S]*high a\.ts:2: Keep one role=alert wrapper[\s\S]*The coder replied:\n[\s\S]*Used one persistent alert wrapper/,
+  );
+
+  // Round 2's conflict stops the run there, not after six rounds.
+  assert.equal(v.waiting?.kind, "cycle-limit");
+  assert.match(v.waiting!.message, /reviewers disagree[\s\S]*display:none and a persistent alert[\s\S]*Retry/);
+  assert.equal((await card(fx(), id))?.status, "The reviewers disagree");
+  assert.equal((await card(fx(), id))?.lane?.cycles, 2);
+
+  world.prompts.length = 0;
+  v = await resume(fx(), id, { retry: true, note: "Use display:none with a separate sr-only alert" });
+  assert.equal(v.waiting?.kind, "outcome-approval");
+  for (const role of ["coder", "review"])
+    assert.match(
+      world.prompts.find((p) => p.startsWith(`${role}: `))!,
+      /1\. Use display:none with a separate sr-only alert/,
+    );
+});
+
 test("the planner drafts the plan from the issue; the card asks to approve it, with its questions", async () => {
   const { ops, world } = fakeWorld();
   world.plannerReply =

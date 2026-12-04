@@ -14,7 +14,8 @@ export type Issue = {
 };
 export type Plan = { summary: string; tests: string };
 export type Finding = {
-  severity: "critical" | "high" | "medium" | "low";
+  /** `conflict`: the plan contradicts itself or the last round's fix; never sent to the coder, the human decides. */
+  severity: "critical" | "high" | "medium" | "low" | "conflict";
   file: string;
   line: number;
   description: string;
@@ -430,6 +431,7 @@ export function reviewPrompt(
   decisions: string[] = [],
   skill?: string,
   knowledge = "",
+  last?: { findings: string; reply: string },
 ): string {
   return [
     skill
@@ -442,13 +444,16 @@ export function reviewPrompt(
     decisionsText(decisions) &&
       `${decisionsText(decisions)}\nWhere a decision changes the plan, judge the change against the decision; following it is never a finding.`,
     knowledge,
+    last &&
+      `## The last round\nThe last review sent these back to the coder:\n${last.findings}\nThe coder replied:\n${last.reply.slice(-3000)}\nA finding that would undo a fix the last round asked for is not blocking.`,
+    "Where the plan contradicts itself, or a finding would undo a fix the last round asked for, report it as one finding with severity \"conflict\" that names both asks; the human decides, so it is never critical or high.",
     !skill &&
       "Also check completeness: each plan step or listed test that the change does not implement is a high finding naming the step.",
     !skill &&
       "Also review for over-engineering with /skill:ponytail-review: each thing to cut or simplify is a low finding saying what replaces it, unless it hides a bug.",
     "Judge the change against the plan. Critical and high are for defects in what the plan asks for: it breaks, loses or leaks data, or a step is missing. Anything the plan does not ask for (a new feature, limit, quota, hardening or work in another repository) is at most medium, as a follow-up.",
     "The coder cannot run commands. Black-box acceptance checks run after review, so a check only a running app can do is never a finding.",
-    'End your reply with exactly one ```json block: {"findings":[{"severity":"critical|high|medium|low","file":"path","line":1,"description":"..."}]} (an empty array when there are none).',
+    'End your reply with exactly one ```json block: {"findings":[{"severity":"critical|high|medium|low|conflict","file":"path","line":1,"description":"..."}]} (an empty array when there are none).',
     FRICTION_ASK,
   ]
     .filter(Boolean)
@@ -460,7 +465,7 @@ export function findingsFormatPrompt(reply: string): string {
   return [
     "A code reviewer wrote the findings below but left out the machine-readable block. Convert them exactly; add, drop or re-judge nothing. No findings means an empty array.",
     `## The review\n${reply.slice(-12000)}`,
-    'Reply with exactly one ```json block: {"findings":[{"severity":"critical|high|medium|low","file":"path","line":1,"description":"..."}]}',
+    'Reply with exactly one ```json block: {"findings":[{"severity":"critical|high|medium|low|conflict","file":"path","line":1,"description":"..."}]}',
   ].join("\n\n");
 }
 
@@ -475,7 +480,7 @@ export function parseFindings(text: string): Finding[] | null {
 
     if (!Array.isArray(findings)) return null;
 
-    const severities = ["critical", "high", "medium", "low"];
+    const severities = ["critical", "high", "medium", "low", "conflict"];
     return findings.every(
       (f) =>
         severities.includes(f?.severity) && typeof f.description === "string",
