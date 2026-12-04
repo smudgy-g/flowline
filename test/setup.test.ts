@@ -64,12 +64,12 @@ test('setup ignores only local assets and claims, without overwriting existing i
   assert.match(denied, /Not offering setup sandbox/);
 });
 
-test('setup offers each step not done, in order, stops after one that is still not done, and --yes asks nothing', async () => {
+test('setup offers each step not done, in order, skips the steps that need one still not done, and --yes asks nothing', async () => {
   const calls: string[] = [];
   const done = new Set(['acceptance']);
 
   const step = (name: string, works = true): Step => ({
-    name, done: () => done.has(name),
+    name, needs: name === 'acceptance' ? 'sandbox' : undefined, done: () => done.has(name),
     run: async () => { calls.push(`run ${name}`);
 
  if (works) done.add(name); },
@@ -82,8 +82,13 @@ test('setup offers each step not done, in order, stops after one that is still n
 
   calls.length = 0;
   done.clear();
-  await runSteps([step('sandbox', false), step('acceptance'), step('docs')], ask([true]));
-  assert.deepEqual(calls, ['Run `flowline setup sandbox` now?', 'run sandbox'], 'a step still not done ends the chain');
+  await runSteps([step('sandbox', false), step('acceptance'), step('docs')], ask([true, true]));
+  assert.deepEqual(calls, ['Run `flowline setup sandbox` now?', 'run sandbox', 'Run `flowline setup docs` now?', 'run docs'], 'acceptance needs the sandbox; docs does not');
+
+  calls.length = 0;
+  done.clear();
+  await runSteps([step('sandbox'), step('acceptance', false), step('docs')], ask([true, true, true]));
+  assert.deepEqual(calls, ['Run `flowline setup sandbox` now?', 'run sandbox', 'Run `flowline setup acceptance` now?', 'run acceptance', 'Run `flowline setup docs` now?', 'run docs'], 'docs is offered after acceptance fails');
 
   calls.length = 0;
   done.clear();
