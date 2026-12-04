@@ -138,7 +138,7 @@ Kinds: `missing-doc`, `wrong-doc`, `unclear-item`, `setup`, `tooling`, or `none`
 
 ## 6. MCP: one server, two audiences
 
-The developer's agent's server is `flowline mcp`, over stdio (built; [docs/mcp.md](mcp.md)). The coding agent's tools (slice 7) still need a network endpoint the sandbox's MCP gateway can reach, proposed from the board process on loopback.
+The developer's agent's server is `flowline mcp`, over stdio (built; [docs/mcp.md](mcp.md)). Built for items: read one with its run (plan, waits, findings) and correct its title and sections through the tracker; correcting a stack's sections works the same way. Not yet: correcting a plan or an acceptance definition. The coding agent's tools (slice 7) still need a network endpoint the sandbox's MCP gateway can reach, proposed from the board process on loopback.
 
 | Tool | Developer's agent | Coding agent in the sandbox |
 | --- | --- | --- |
@@ -199,7 +199,7 @@ Coding agents run in the item's sandbox instead of on the host, so the sandbox, 
 2. **Partly built. Templates:** (built: the work item and stack schema; not yet: the PR template) work item and stack schema (with ready-items slice 1), the PR template replacing `draftPrBody`, project overrides.
 3. **Built. Friction form:** measured signals and agent reports on the card; the cross-item view; turn an entry into an item.
 4. **Built. Primitives catalog:** `flowline setup docs`, planner and reviewer use, `flowline check docs`.
-5. **Built. MCP for the developer's agent:** `flowline mcp` on stdio ([docs/mcp.md](mcp.md)): docs, templates, check and create.
+5. **Built. MCP for the developer's agent:** `flowline mcp` on stdio ([docs/mcp.md](mcp.md)): docs, templates, check and create; read an item with its run, and correct an item.
 6. **Done. Spike: agents in the sandbox** (section 7).
 7. **Agents in the sandbox:** the first non-Pi agent, the coding agent's MCP tools, proxy-injected secrets.
 8. **Guided setup:** the step checklist with `@clack/prompts`, agents and providers, models per role, machine overrides, project secrets, `setup_status` over MCP.

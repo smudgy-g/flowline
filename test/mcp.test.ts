@@ -45,12 +45,12 @@ test("initialize echoes a supported protocol version and names the server", asyn
   assert.equal(other.result.protocolVersion, "2025-06-18");
 });
 
-test("tools/list shows the four tools with their input schemas", async () => {
+test("tools/list shows the six tools with their input schemas", async () => {
   const r = (await handle({ id: 2, method: "tools/list" })) as {
     result: { tools: { name: string; inputSchema: { type: string; properties: object } }[] };
   };
 
-  assert.deepEqual(r.result.tools.map((t) => t.name), ["read_docs", "read_template", "check_item", "create_item"]);
+  assert.deepEqual(r.result.tools.map((t) => t.name), ["read_docs", "read_template", "check_item", "create_item", "read_item", "update_item"]);
   assert.ok(r.result.tools.every((t) => t.inputSchema.type === "object"));
   assert.deepEqual(Object.keys(r.result.tools[2].inputSchema.properties), ["title", "body"]);
 });
@@ -106,4 +106,50 @@ test("create_item refuses an unready item without calling the tracker, and files
 
   assert.match(created.result.content[0].text, /Created item speed\. .*`flowline start speed`/);
   assert.deepEqual(calls, [[["create", "task"], JSON.stringify({ title: "Speed", body: READY.trim() })]]);
+});
+
+const ITEM = { id: "speed", title: "Speed", body: `# Speed\n\n${READY}\n---\n\nA comment`, url: "file:///speed.md", author: "local", comments: ["A comment"] };
+
+test("read_item shows the item and says when no run started", async () => {
+  using.tracker = trackerClient(async () => JSON.stringify(ITEM));
+  using.runOf = async () => null;
+
+  const text = (await call("read_item", { id: "speed" })).result.content[0].text;
+
+  assert.match(text, /^# Speed \(speed\)/);
+  assert.match(text, /### Acceptance\n\n- loads in 1s/);
+  assert.equal(text.match(/A comment/g)?.length, 1);
+  assert.match(text, /## Run\n\nNot started\./);
+});
+
+test("update_item refuses an unknown section or an unready result without writing, and corrects a ready one", async () => {
+  const calls: [string[], string][] = [];
+
+  using.tracker = trackerClient(async (argv, stdin) => {
+    calls.push([argv, stdin]);
+    return JSON.stringify(argv[0] === "read" ? ITEM : { ok: true });
+  });
+  using.runOf = async () => null;
+
+  const unknown = await call("update_item", { id: "speed", sections: { Notes: "x" } });
+  assert.equal(unknown.result.isError, true);
+  assert.match(unknown.result.content[0].text, /Unknown section "Notes"/);
+
+  const unready = await call("update_item", { id: "speed", sections: { Acceptance: "" } });
+  assert.equal(unready.result.isError, true);
+  assert.match(unready.result.content[0].text, /not ready:\n {2}- ### Acceptance/);
+
+  assert.equal((await call("update_item", { id: "speed", sections: { "Out of scope": "x" } })).result.isError, true);
+  assert.deepEqual(calls.map(([argv]) => argv[0]), ["read", "read", "read"]);
+
+  calls.length = 0;
+  using.runOf = (async () => ({})) as unknown as typeof using.runOf;
+
+  const done = await call("update_item", { id: "speed", title: "Faster", sections: { Outcome: " Very fast. " } });
+
+  assert.match(done.result.content[0].text, /Updated speed: title, Outcome\. .*holds the copy of the item it read when it started/);
+  assert.deepEqual(calls.slice(1), [
+    [["retitle", "speed"], "Faster"],
+    [["section", "speed", "Outcome"], "Very fast."],
+  ]);
 });

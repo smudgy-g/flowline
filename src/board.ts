@@ -82,7 +82,7 @@ export const COLUMNS = [
 ] as const;
 type Column = (typeof COLUMNS)[number];
 
-const STEPS: Record<string, { column: Column; doing: string }> = {
+export const STEPS: Record<string, { column: Column; doing: string }> = {
   intake: { column: "Plan", doing: "Reading the issue" },
   plan: { column: "Plan", doing: "Planning" },
   provision: { column: "Code", doing: "Setting up the worktree" },
@@ -96,7 +96,7 @@ const STEPS: Record<string, { column: Column; doing: string }> = {
 };
 
 /** Waits that are a person's decision; every other wait means something went wrong. */
-const ASKS: Record<string, string> = {
+export const ASKS: Record<string, string> = {
   plan: "Agree a plan",
   "plan-approval": "Approve the plan",
   "outcome-approval": "Approve the change",
@@ -105,7 +105,7 @@ const ASKS: Record<string, string> = {
   "by-hand": "Do a step by hand",
 };
 
-const STUCK: Record<string, string> = {
+export const STUCK: Record<string, string> = {
   paused: "Paused",
   error: "A step failed",
   changed: "Files changed after testing",
