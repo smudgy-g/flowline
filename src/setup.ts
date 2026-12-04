@@ -152,7 +152,11 @@ export async function setup(baseArg?: string) {
   const adapter = join(dir, "acceptance/run.sh");
 
   if (existsSync(adapter))
-    warn(".factory/acceptance/run.sh exists; leaving it alone");
+    warn(
+      read(adapter) === read(STUB)
+        ? ".factory/acceptance/run.sh is still the stub that refuses to pass; `flowline setup acceptance` writes a real one"
+        : ".factory/acceptance/run.sh exists; leaving it alone",
+    );
   else {
     await copyFile(join(installRoot, "templates/acceptance/run.sh"), adapter);
     ok(".factory/acceptance/run.sh (a stub that refuses to pass)");
@@ -199,6 +203,10 @@ export async function setup(baseArg?: string) {
 }
 
 /** What under .factory/ git has not got yet: new or changed, not ignored. */
+/** The path of a `git status --porcelain` line ("XY path"), even one whose leading space was trimmed. */
+export const porcelainPath = (line: string) =>
+  line.replace(/^\s*\S{1,2}\s+/, "");
+
 function changed(root: string) {
   try {
     return quiet(
@@ -208,7 +216,7 @@ function changed(root: string) {
     )
       .split("\n")
       .filter(Boolean)
-      .map((line) => line.slice(3));
+      .map(porcelainPath);
   } catch {
     return [];
   }
