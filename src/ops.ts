@@ -935,6 +935,16 @@ export const realOps: Ops = {
         return match[1];
       });
 
+    // The default command runs an adapter only `flowline setup acceptance` writes; say so before any sandbox.
+    if (
+      config.acceptance.command.join(" ") ===
+        "bash .factory/acceptance/run.sh" &&
+      !paths.includes(".factory/acceptance/run.sh")
+    )
+      throw new Error(
+        `No acceptance adapter on ${config.base}: run \`flowline setup acceptance\`, commit and push .factory/acceptance/, then Retry.`,
+      );
+
     for (const input of acceptanceInputs)
       if (!paths.some((p) => p === input || p.startsWith(`${input}/`)))
         throw new Error(

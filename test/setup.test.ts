@@ -32,7 +32,7 @@ test('setup ignores only local assets and claims, without overwriting existing i
   const output = setup();
   assert.match(output, /✗ origin\/main is reachable without a prompt\nfatal: 'origin' does not appear/);
   assert.match(output, /Not offering setup sandbox, acceptance and docs/);
-  assert.match(output, /\nNext\nCommit and push to main \(runs read origin\/main\):\n  \.factory\/\.gitignore\n  \.factory\/acceptance\/run\.sh\n  \.factory\/config\.json\nflowline setup sandbox\nflowline setup acceptance\nflowline setup docs\nflowline board start\n/);
+  assert.match(output, /\nNext\nCommit and push to main \(runs read origin\/main\):\n  \.factory\/\.gitignore\n  \.factory\/config\.json\nflowline setup sandbox\nflowline setup acceptance\nflowline setup docs\nflowline board start\n/);
   assert.match(output, /Guide: https:\/\/github\.com\/smudgy-g\/flowline\/blob\/main\/docs\/config\.md/);
   assert.match(output, /Installed guide: .*docs\/config\.md/);
   assert.deepEqual(JSON.parse(await readFile(join(root, '.factory/config.json'), 'utf8')).tracker, { command: ['local'] });
