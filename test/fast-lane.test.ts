@@ -109,6 +109,7 @@ function fakeWorld() {
     },
     inspect: async () => ({ files: world.files, sensitive: [], deleted: world.deleted }),
     fingerprint: async () => world.digest,
+    diff: async () => 'diff --git a/x b/x',
     runGates: async () =>
       world.gateFailures-- > 0
         ? { ok: false, gate: "typecheck", output: "TS2322" }

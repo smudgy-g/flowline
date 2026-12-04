@@ -23,6 +23,7 @@ import {
   planSteps,
   parseFindings,
   workItemName,
+  diffSection,
 } from "../src/rules.ts";
 
 test("work item names are short: number and meaningful title words", () => {
@@ -379,4 +380,13 @@ test("friction: a work item from an entry is the New item template with Why fill
   assert.equal(title, "Fix missing-doc: no doc says which tests need the database");
   assert.match(body, /### Why\n\nno doc says which tests need the database\n\nReported by the planner on 12-orders as missing-doc friction\./);
   assert.ok(readiness({ title, body }).length, "the readiness check still asks for the rest");
+});
+
+test("a review's patch is cut at a file boundary when very long", () => {
+  assert.equal(diffSection("  "), "");
+  const file = (n: number) => `diff --git a/f${n} b/f${n}\n${"+x\n".repeat(20_000)}`;
+  const shown = diffSection([file(1), file(2)].join(""));
+  assert.match(shown, /f1/);
+  assert.doesNotMatch(shown, /f2/);
+  assert.match(shown, /patch continues/);
 });

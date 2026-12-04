@@ -109,7 +109,7 @@ export function planPrompt(
 ): string {
   return [
     `Write the implementation plan for work item ${issue.number}: ${issue.title}`,
-    "Read-only. First read AGENTS.md, CONTEXT.md and docs/ where relevant, any stack design in .agents/artefacts/stack/, and the code the issue touches; trace the real flow. Then plan the narrowest change that meets the issue.",
+    "Read-only. First read the project's agent and contributor docs where present (AGENTS.md, CLAUDE.md, CONTRIBUTING.md, docs/) and any glossary below, any stack design in .agents/artefacts/stack/, and the code the issue touches; trace the real flow. Then plan the narrowest change that meets the issue.",
     `## Issue\n${issue.body}`,
     knowledge.adrs &&
       `${knowledge.adrs}\n\nName the ADRs this plan relies on in reliedOn, by number.`,
@@ -125,7 +125,7 @@ export function planPrompt(
     [
       "## What to write",
       "- summary: one short line on scope, then numbered steps (`1. `, `2. `, …) in dependency order, one coherent piece each, naming the files and exactly what changes there. Finish with a `Not changed:` line for related things you deliberately leave alone.",
-      "- tests: the tests to add or change, by spec file, following AGENTS.md's Testing rules. Only tests the coder can write; checking the running app in a browser is UAT's job, not a test.",
+      "- tests: the tests to add or change, by spec file, following the project's testing rules, or the existing tests where it states none. Only tests the coder can write; checking the running app in a browser is UAT's job, not a test.",
       "- questions: only decisions the issue leaves open that would change the plan. For each, say the default you planned and why. An empty list when there are none.",
       "Respect the issue's Out of scope. Never grow scope; put extras in `Not changed:`.",
       "- The coder can only edit files in this worktree. It can't run commands, read git history, or see UAT runs or their logs, and UAT journeys are human-owned and outside the worktree. Never plan a step that asks it to investigate a run, compare branches, or change a journey. After a UAT failure, read the failed journey (it is in the failure) against the code. If the journey no longer matches what the issue asks for (say it skips a field the issue makes required), plan no code for it; put it in questions with the exact journey change the human must make.",
@@ -407,6 +407,23 @@ const decisionsText = (decisions: string[]) =>
     : "";
 
 /** The fast lane's one cold reviewer. It must end with a JSON findings block the controller can parse. */
+/** Most of a review's prompt can be the patch; past this, reviewers read the rest of the files themselves. */
+const DIFF_MAX = 80_000;
+
+/** The task's patch as a prompt section, cut at a file boundary when it is very long. */
+export function diffSection(diff: string): string {
+  if (!diff.trim()) return "";
+
+  let shown = diff;
+
+  if (diff.length > DIFF_MAX) {
+    const cut = diff.lastIndexOf("\ndiff --git ", DIFF_MAX);
+    shown = `${diff.slice(0, cut > 0 ? cut : DIFF_MAX)}\n[The patch continues; read the remaining changed files.]`;
+  }
+
+  return `## The change\n\`\`\`diff\n${shown}\n\`\`\``;
+}
+
 export function reviewPrompt(
   base: string,
   plan: Plan,
@@ -419,7 +436,7 @@ export function reviewPrompt(
       ? `Cold review of a change with /skill:${skill}: report only what that skill looks for.`
       : "Cold correctness and security review.",
     "Report actionable findings by severity. Read-only. Give file:line and a precise correction.",
-    `The change is \`git diff ${base}...HEAD\` plus uncommitted files; anything else on the branch is already reviewed.`,
+    `The change against ${base} (committed and uncommitted) is the patch below; anything else on the branch is already reviewed. Read the files it touches for context.`,
     `The approved plan:\n${plan.summary}`,
     `The tests it lists:\n${plan.tests}`,
     decisionsText(decisions) &&

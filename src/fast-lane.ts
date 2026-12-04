@@ -12,6 +12,7 @@ import { z } from "zod";
 import { config } from "./config.ts";
 import { ItemId } from "./tracker.ts";
 import {
+  diffSection,
   adrSection,
   docsSection,
   blockingFindings,
@@ -77,6 +78,8 @@ export type Ops = {
     worktree: string,
   ): Promise<{ files: string[]; sensitive: string[]; deleted: string[] }>;
   fingerprint(worktree: string): Promise<string>;
+  /** The task's whole change as a patch, for reviewers, who have no shell. */
+  diff(worktree: string): Promise<string>;
   runGates(
     worktree: string,
   ): Promise<
@@ -1092,10 +1095,12 @@ export function createFastLane(ops: Ops) {
 
       const call = (prompt: string) => ask(state, "review", prompt);
 
-      const knowledge = await knowledgeText(
-        state.baseline,
-        PRIMITIVES_USE.review,
-      );
+      const knowledge = [
+        await knowledgeText(state.baseline, PRIMITIVES_USE.review),
+        diffSection(await ops.diff(state.worktree)),
+      ]
+        .filter(Boolean)
+        .join("\n\n");
 
       // Standard: four more reviewers alongside the main one. Their findings are kept while the main one's wait for
       // `flowline findings`, so answering that doesn't run them again.
