@@ -15,7 +15,7 @@ test('with the default acceptance command, a base branch without .factory/accept
   await writeFile(join(dir, '.factory/config.json'), JSON.stringify({
     repo: 'example/target', base: 'main',
     paths: { tests: ['t/**'] },
-    sandbox: { kit: 'shell', cpus: 2, memory: '2g', maxConcurrent: 1 },
+    sandbox: { kit: 'docker.io/sbx/shell:1.0.3', cpus: 2, memory: '2g', maxConcurrent: 1 },
     commands: { changedCode: ['**/*'], gates: [['true']] },
   }));
   await writeFile(join(dir, '.factory/acceptance/stage.sh'), 'true\n'); // the folder is there, the adapter is not

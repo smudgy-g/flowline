@@ -12,7 +12,7 @@ import { blockedHosts, changesSummary, docsSummary, excerpt, instructionsFile, m
 
 const profile = {
   base: 'main', paths: { tests: ['test/**'] },
-  sandbox: { kit: 'shell', cpus: 2, memory: '2g', allowlist: [], maxConcurrent: 1 },
+  sandbox: { kit: 'docker.io/sbx/shell:1.0.3', cpus: 2, memory: '2g', allowlist: [], maxConcurrent: 1 },
   commands: { changedCode: ['**/*'], setup: [], gates: [['echo', 'placeholder']], env: { CI: 'true' } },
 };
 

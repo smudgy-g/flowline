@@ -12,7 +12,7 @@ test('state and task worktrees live under flowline state unless worktrees is set
   t.after(() => rm(home, { recursive: true, force: true }));
   const project = join(home, 'project');
   await mkdir(join(project, '.factory'), { recursive: true });
-  const profile = { paths: { tests: ['test/**'] }, sandbox: { kit: 'shell', cpus: 2, memory: '2g', maxConcurrent: 1 }, commands: { changedCode: ['**/*'], gates: [['true']] } };
+  const profile = { paths: { tests: ['test/**'] }, sandbox: { kit: 'docker.io/sbx/shell:1.0.3', cpus: 2, memory: '2g', maxConcurrent: 1 }, commands: { changedCode: ['**/*'], gates: [['true']] } };
   await writeFile(join(project, '.factory/config.json'), JSON.stringify(profile));
   const env: NodeJS.ProcessEnv = { ...process.env, FACTORY_PROJECT: project, XDG_STATE_HOME: home };
   delete env.FACTORY_STATE;

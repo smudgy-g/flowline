@@ -26,7 +26,7 @@ writeFileSync(
     repo: "example/service",
     base: "main",
     paths: { tests: ["**/*.test.ts"] },
-    sandbox: { kit: "shell", cpus: 1, memory: "2g", maxConcurrent: 1 },
+    sandbox: { kit: "docker.io/sbx/shell:1.0.3", cpus: 1, memory: "2g", maxConcurrent: 1 },
     commands: { changedCode: ["**/*.ts"], gates: [["node", "--test"]] },
     tracker: { command: ["node", join(root, "tracker.mjs")] },
   }),
