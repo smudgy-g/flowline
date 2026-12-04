@@ -78,6 +78,12 @@ export const Config = z.strictObject({
   models: Models.prefault({}),
   /** What the tracker calls this project, e.g. a GitHub `owner/name`. Defaults to the `origin` remote. */
   repo: z.string().min(1).optional(),
+  /**
+   * The board's Open in editor: run on this machine with the worktree path added at the end. Use a mode without
+   * plugins or language servers (`["code", "--disable-extensions"]`, `["ghostty", "-e", "nvim", "--clean"]`): they
+   * would run the item's code on your host. Unset: no button.
+   */
+  editor: Command.optional(),
   /** The branch every task builds on and a finished change is aimed at. */
   base: z
     .string()
@@ -285,4 +291,5 @@ export const config = {
     ),
   },
   readable: raw.readable.map(at),
+  editor: raw.editor,
 };

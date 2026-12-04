@@ -53,7 +53,9 @@ test('background boards are per-project; stopping one never stops another or an 
   const script = await js.text();
   assert.ok(script.includes(`data.repo === "${a.split('/').at(-1)}"`));
   assert.ok(!script.includes('{{repo}}') && !script.includes('{{base}}') && !script.includes('{{templates}}'));
-  assert.match(decodeURIComponent(/decodeURIComponent\("([^"]*)"\)/.exec(script)![1]), /### Acceptance/);
+  const diffPage = await fetch(`${board}/diff/1/page`);
+  assert.match(diffPage.headers.get('content-type') ?? '', /^text\/html/);
+  assert.match(await diffPage.text(), /fetch\(source\)/);
   assert.match(await (await fetch(`http://127.0.0.1:${secondPort}/board/app.js`)).text(),
     new RegExp(`data.repo === "${b.split('/').at(-1)}"`));
   assert.match(await run(a, 'start'), /Already running/);

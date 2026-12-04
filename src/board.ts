@@ -4,7 +4,7 @@
 // Every action carries the token of the wait it was shown, so a click only applies to what was on screen.
 // Like `flowline approve`, this guards against mistakes, not against an agent with a shell in the VM (README.md).
 import { readFile } from "node:fs/promises";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { join } from 'node:path';
 import { githubRepo, openFlowlineIssue, openLocalPr, prInNote } from './local-pr.ts';
 import { registerApiRoute } from "@mastra/core/server";
@@ -37,8 +37,9 @@ import {
   flowlineIssue,
   frictionItem,
   frictionScope,
-  itemTemplate,
+  itemBody,
   measuredLines,
+  readiness,
   sha256,
   type Friction,
   type FrictionEntry,
@@ -516,12 +517,7 @@ export function boardRoutes(factory: () => Factory) {
           (await readFile(new URL("./board/app.js", import.meta.url), "utf8"))
             .replaceAll("{{repo}}", config.repo)
             .replaceAll("{{base}}", config.base)
-            .replace(
-              "{{templates}}",
-              encodeURIComponent(
-                JSON.stringify({ item: itemTemplate(false), stack: itemTemplate(true) }),
-              ),
-            ),
+            .replace("{{editor}}", config.editor ? "1" : ""),
           200,
           { "Content-Type": "application/javascript; charset=utf-8" },
         ),
@@ -654,6 +650,38 @@ export function boardRoutes(factory: () => Factory) {
 
         return c.text(await branchDiff(lane.worktree));
       },
+    }),
+
+    // Open in editor: config.editor, on the machine running this board, in the item's worktree.
+    registerApiRoute("/board/editor/:issue", {
+      method: "POST",
+      requiresAuth: false,
+      handler: async (c) => {
+        const lane = await laneState(factory(), runIdFor(itemId(c.req.param("issue"))));
+
+        if (!config.editor) return c.json({ error: "No editor set: add editor to .factory/config.json" }, 400);
+
+        if (!lane?.worktree) return c.json({ error: "No worktree yet" }, 404);
+
+        const [command, ...args] = config.editor;
+        const child = spawn(command, [...args, lane.worktree], { cwd: lane.worktree, detached: true, stdio: "ignore" });
+
+        try {
+          await new Promise((ok, fail) => child.once("spawn", ok).once("error", fail));
+        } catch (err) {
+          return c.json({ error: `Could not start ${command}: ${(err as Error).message}` }, 500);
+        }
+
+        child.unref();
+        return c.json({ ok: true });
+      },
+    }),
+
+    // The same diff on its own page (the card links to it): diff.html fetches the route above.
+    registerApiRoute("/board/diff/:issue/page", {
+      method: "GET",
+      requiresAuth: false,
+      handler: async (c) => c.html(await readFile(new URL("./board/diff.html", import.meta.url), "utf8")),
     }),
 
     registerApiRoute("/board/log/:issue", {
@@ -794,9 +822,14 @@ export function boardRoutes(factory: () => Factory) {
       method: "POST",
       requiresAuth: false,
       handler: async (c) => {
-        const { title, body } = await c.req.json<{ title?: string; body?: string }>();
+        const { title, item } = await c.req.json<{ title?: string; item?: Parameters<typeof itemBody>[0] }>();
 
-        if (!title?.trim() || !body?.trim()) return c.json({ error: "A title and a description are required" }, 400);
+        if (!title?.trim() || !item) return c.json({ error: "A title and the item's sections are required" }, 400);
+
+        const body = itemBody(item);
+        const problems = readiness({ title, body });
+
+        if (problems.length) return c.json({ error: problems.join("\n") }, 400);
 
         try {
           const { id } = await tracker.create("task", { title: title.trim(), body: body.trim() });

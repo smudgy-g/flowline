@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="/board/icon/flowline-mark-simple-black.svg" />
+    <link
+      rel="icon"
+      href="/board/icon/flowline-mark-simple-white.svg"
+      media="(prefers-color-scheme: dark)"
+    />
+    <title>Diff · Flowline</title>
+    <!-- A work item's branch diff on its own page, opened from the card (board.ts serves it). -->
+    <link rel="stylesheet" href="/board/style.css" />
+  </head>
+  <body>
+    <header>
+      <img class="logo" src="/board/icon/flowline-mark-white.svg" alt="" />
+      <h1>Flowline</h1>
+      <span id="what"></span>
+    </header>
+    <main class="page-body">
+      <ul class="files" id="files"></ul>
+      <div id="diff" class="muted">Loading the diff…</div>
+    </main>
+    <script>
+      const esc = (s) =>
+        String(s ?? "").replace(
+          /[&<>"']/g,
+          (c) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            })[c],
+        );
+
+      const isTest = (f) =>
+        /(?:^|\/)[^/]+\.(?:spec|test)\.[cm]?[jt]sx?$/.test(f);
+
+      // /board/diff/<issue>/page: the diff itself is the route without /page.
+      const source = location.pathname.replace(/\/page$/, "");
+      const issue = decodeURIComponent(source.split("/").pop());
+      document.getElementById("what").textContent = `Diff of ${issue}`;
+      document.title = `${issue} diff · Flowline`;
+
+      (async () => {
+        const r = await fetch(source);
+        const text = await r.text();
+        const el = document.getElementById("diff");
+
+        if (!r.ok) return (el.textContent = text);
+
+        const files = text
+          .split(/^(?=diff --git )/m)
+          .filter((f) => f.startsWith("diff --git"))
+          .map((f) => {
+            const name =
+              (f.match(/^\+\+\+ b\/(.+)$/m) ??
+                f.match(/^--- a\/(.+)$/m) ??
+                [])[1] ?? f.split("\n")[0];
+            const lines = f.split("\n");
+            const body = lines.slice(
+              lines.findIndex((l) => l.startsWith("@@")),
+            );
+
+            return {
+              name,
+              body,
+              plus: body.filter((l) => l.startsWith("+")).length,
+              minus: body.filter((l) => l.startsWith("-")).length,
+            };
+          });
+
+        document.getElementById("files").innerHTML = files
+          .map(
+            (f, i) =>
+              `<li><span class="plus">+${f.plus}</span><span class="minus">−${f.minus}</span><a href="#f${i}">${esc(f.name)}</a>${isTest(f.name) ? '<span class="tag test">test</span>' : ""}</li>`,
+          )
+          .join("");
+
+        el.className = "";
+        el.innerHTML =
+          files
+            .map(
+              (f, i) =>
+                `<details id="f${i}" ${isTest(f.name) ? "" : "open"}><summary>${esc(f.name)}</summary><pre class="diff">${f.body
+                  .map(
+                    (l) =>
+                      `<div class="${l.startsWith("@@") ? "h" : l.startsWith("+") ? "a" : l.startsWith("-") ? "d" : ""}">${esc(l)}</div>`,
+                  )
+                  .join("")}</pre></details>`,
+            )
+            .join("") || '<p class="muted">No differences.</p>';
+      })();
+    </script>
+  </body>
+</html>
