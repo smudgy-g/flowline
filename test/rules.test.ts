@@ -6,6 +6,7 @@ import {
   frictionItem,
   frictionScope,
   parseFriction,
+  itemChanges,
   readiness,
   adrSection,
   docsFindings,
@@ -399,4 +400,15 @@ test("a review's patch is cut at a file boundary when very long", () => {
   assert.match(shown, /f1/);
   assert.doesNotMatch(shown, /f2/);
   assert.match(shown, /patch continues/);
+});
+
+test("itemChanges names the title and sections a correction changed; comments don't count", () => {
+  const body = "### Why\n\nA\n\n### Acceptance\n\n- x";
+  const was = { title: "T", body, comments: [] };
+
+  assert.deepEqual(itemChanges(was, { title: "T", body: `${body}\n\n---\n\nlooks good`, comments: ["looks good"] }), []);
+  assert.deepEqual(
+    itemChanges(was, { title: "T2", body: "### Why\n\nA\n\n### Acceptance\n\n- y\n\n### Lane\n\nfast", comments: [] }),
+    ["title", "Acceptance", "Lane"],
+  );
 });

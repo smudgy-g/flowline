@@ -38,6 +38,7 @@ import {
   frictionItem,
   frictionScope,
   itemBody,
+  itemChanges,
   measuredLines,
   readiness,
   sha256,
@@ -696,6 +697,25 @@ export function boardRoutes(factory: () => Factory) {
       handler: async (c) => {
         try {
           return c.text((await tracker.read(itemId(c.req.param("issue")))).body);
+        } catch (err) {
+          return c.json({ error: (err as Error).message }, 500);
+        }
+      },
+    }),
+
+    // What a correction changed in the item since its run read it, read through the tracker only when a card is
+    // opened, so the poll never reads it. An item's run only: a stack rewrites its own PR list.
+    registerApiRoute("/board/changed/:issue", {
+      method: "GET",
+      requiresAuth: false,
+      handler: async (c) => {
+        try {
+          const issue = itemId(c.req.param("issue"));
+          const copy = (await laneState(factory(), runIdFor(issue)))?.issue;
+
+          return c.json({
+            changed: copy ? itemChanges(copy, await tracker.read(issue)) : [],
+          });
         } catch (err) {
           return c.json({ error: (err as Error).message }, 500);
         }

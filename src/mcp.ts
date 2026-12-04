@@ -17,6 +17,7 @@ import {
   PRIMITIVES_PATH,
   PRIMITIVES_USE,
   isStack,
+  itemChanges,
   readiness,
   SECTIONS,
 } from "./rules.ts";
@@ -87,7 +88,7 @@ function replaceSection(body: string, name: string, text: string) {
 }
 
 const IN_PROGRESS =
-  "A run already started for it holds the copy of the item it read when it started: its planner, reviewers and coder keep working from that copy, and sending the plan back does not re-read the item. To carry the correction into the run, send the plan back on the board and say what changed, or abandon the run and start the item again so it reads the corrected item.";
+  "A run already started for it holds the copy of the item it read when it started. Before its plan is approved, sending the plan back on the board re-reads the item, so the planner revises against the correction. After approval the run keeps its copy (its acceptance criteria are what the tester judges): abandon the run and start the item again so it reads the corrected item; the board's card offers Abandon and restart.";
 
 const list = (items: unknown[] | undefined, line: (x: any) => string) =>
   items?.length ? items.map((x) => `- ${line(x)}`).join("\n") : "";
@@ -95,7 +96,7 @@ const list = (items: unknown[] | undefined, line: (x: any) => string) =>
 /** What a run is at and what it needs from the developer, as the board's card and modal show it. */
 async function describeRun(
   run: NonNullable<Awaited<ReturnType<typeof runOf>>>,
-  body: string,
+  item: { title: string; body: string; comments: string[] },
 ) {
   const { STEPS, ASKS, STUCK } = await import("./board.ts");
   const { v, lane, stack } = run;
@@ -106,7 +107,8 @@ async function describeRun(
     | undefined;
 
   const findings = (w?.findings ?? []) as { severity: string; description: string; file?: string; line?: number }[];
-  const copy = lane?.issue?.body ?? (stack?.issue as { body?: string } | undefined)?.body;
+  const copy = (lane?.issue ?? stack?.issue) as typeof item | undefined;
+  const changed = copy ? itemChanges(copy, item) : [];
 
   return [
     `## Run ${v.runId}`,
@@ -139,9 +141,8 @@ async function describeRun(
     stack?.members?.length &&
       `### PRs in order${stack.branch ? ` on ${stack.branch}` : ""}\n${stack.members.map((m: any, i: number) => `${i + 1}. ${m.title}${m.byHand ? " (by hand)" : ""}${m.number ? ` [${m.number}]` : ""}${i < stack.current ? " (done)" : i === stack.current ? " (now)" : ""}`).join("\n")}`,
     w?.proposed?.length && `### The reviewers' proposed PR list\n${list(w.proposed, (m) => m.title)}`,
-    copy !== undefined &&
-      copy.trim() !== body.trim() &&
-      "The run works from the copy of the item it read when it started, which differs from the item above: it does not see later corrections.",
+    changed.length &&
+      `The run works from the copy of the item it read when it started, which differs from the item above (${changed.join(", ")}). ${!stack && !lane?.plan ? "Sending the plan back on the board re-reads the item." : "The run keeps its copy: abandon it and start the item again to use the corrected item."}`,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -277,7 +278,7 @@ export const tools: Record<string, Tool> = {
         item.url,
         item.body,
         comments.length && `## Comments\n\n${comments.join("\n\n---\n\n")}`,
-        run ? await describeRun(run, item.body) : "## Run\n\nNot started.",
+        run ? await describeRun(run, item) : "## Run\n\nNot started.",
       ]
         .filter(Boolean)
         .join("\n\n");

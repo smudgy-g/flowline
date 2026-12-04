@@ -682,6 +682,36 @@ export function readiness(issue: { title: string; body: string }): string[] {
 export const notReadyComment = (missing: string[]) =>
   `Not ready to start. Fix these in the work item, then retry:\n\n${missing.map((m) => `- ${m}`).join("\n")}`;
 
+type ItemText = { title: string; body: string; comments: string[] };
+
+/**
+ * What changed between the copy of an item a run read and the item now: "title" and each `###` section that differs
+ * ("text" for anything above the first). The trackers append comments to the body; they don't count. [] when the same.
+ */
+export function itemChanges(was: ItemText, now: ItemText): string[] {
+  const sections = (i: ItemText) => {
+    const comments = i.comments.map((c) => `\n\n---\n\n${c}`).join("");
+    const own = comments && i.body.endsWith(comments) ? i.body.slice(0, -comments.length) : i.body;
+    const [lead, ...rest] = own.split(/^### /m);
+
+    return new Map([
+      ["text", lead.trim()],
+      ...rest.map((s) => {
+        const [heading, ...text] = s.split("\n");
+        return [heading.trim(), text.join("\n").trim()] as [string, string];
+      }),
+    ]);
+  };
+
+  const a = sections(was);
+  const b = sections(now);
+
+  return [
+    ...(was.title.trim() === now.title.trim() ? [] : ["title"]),
+    ...[...new Set([...a.keys(), ...b.keys()])].filter((k) => a.get(k) !== b.get(k)),
+  ];
+}
+
 /** The New item (or New stack) body: the sections to fill in. Acceptance mode waits for acceptance levels. */
 export function itemTemplate(stack: boolean): string {
   const start: Partial<Record<keyof typeof SECTIONS, string>> = {

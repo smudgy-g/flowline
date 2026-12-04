@@ -413,7 +413,7 @@ function detail(c) {
   if (w.kind === "plan-approval") {
     const proposed = w.proposedPrs ?? [];
     return [
-      `<div class="ask">This is what the coder will be told to do. <b>Approve it</b>, or send it back with what to change; the planner revises it.</div>${w.scope ? `<div class="why">This PR is one part of a split: <b>${esc(w.scope)}</b></div>` : ""}${w.questions?.length ? `<h3>Open questions (the plan uses the defaults given)</h3>${w.questions.map((q) => `<p>• ${esc(q)}</p>`).join("")}` : ""}${reviewBlock(w)}${planBlock(w.plan)}${w.reliedOn?.length ? `<p class="muted">Relies on ADRs ${esc(w.reliedOn.join(", "))}.</p>` : ""}${w.usesPrimitives?.length ? `<p class="muted">Uses primitives: ${esc(w.usesPrimitives.join(", "))}.</p>` : ""}${w.adrs?.length ? `<h3>Decisions to record: approving the plan approves ${w.adrs.length > 1 ? "these ADRs" : "this ADR"}, committed when the change is delivered</h3>${w.adrs.map((a) => `<div class="why" style="white-space:pre-wrap">${esc(a)}</div>`).join("")}` : ""}${w.newPrimitives?.length ? `<h3>Building blocks to add to the catalog: proposed with the plan, confirmed when you approve the outcome if ${w.newPrimitives.length > 1 ? "their path is" : "its path is"} in the change, then committed with the ADRs</h3>${w.newPrimitives.map((p) => `<div class="why"><b>${esc(p.name)}</b> · ${esc(p.path)}: ${esc(p.use)}${p.not ? ` Not for: ${esc(p.not)}` : ""}</div>`).join("")}` : ""}
+      `<div class="ask">This is what the coder will be told to do. <b>Approve it</b>, or send it back with what to change; the planner revises it.</div>${w.itemProblems?.length ? `<div class="why red"><b>The corrected item can't be used yet.</b> This plan is still from the run's earlier copy. Fix the item, then send the plan back again.${w.itemProblems.map((p) => `<p>• ${esc(p)}</p>`).join("")}</div>` : ""}${w.scope ? `<div class="why">This PR is one part of a split: <b>${esc(w.scope)}</b></div>` : ""}${w.questions?.length ? `<h3>Open questions (the plan uses the defaults given)</h3>${w.questions.map((q) => `<p>• ${esc(q)}</p>`).join("")}` : ""}${reviewBlock(w)}${planBlock(w.plan)}${w.reliedOn?.length ? `<p class="muted">Relies on ADRs ${esc(w.reliedOn.join(", "))}.</p>` : ""}${w.usesPrimitives?.length ? `<p class="muted">Uses primitives: ${esc(w.usesPrimitives.join(", "))}.</p>` : ""}${w.adrs?.length ? `<h3>Decisions to record: approving the plan approves ${w.adrs.length > 1 ? "these ADRs" : "this ADR"}, committed when the change is delivered</h3>${w.adrs.map((a) => `<div class="why" style="white-space:pre-wrap">${esc(a)}</div>`).join("")}` : ""}${w.newPrimitives?.length ? `<h3>Building blocks to add to the catalog: proposed with the plan, confirmed when you approve the outcome if ${w.newPrimitives.length > 1 ? "their path is" : "its path is"} in the change, then committed with the ADRs</h3>${w.newPrimitives.map((p) => `<div class="why"><b>${esc(p.name)}</b> · ${esc(p.path)}: ${esc(p.use)}${p.not ? ` Not for: ${esc(p.not)}` : ""}</div>`).join("")}` : ""}
      <details${proposed.length ? " open" : ""}><summary>${proposed.length ? "The reviewers propose splitting this into PRs" : "Split this into PRs"}</summary><div style="padding:0 12px 12px"><p class="muted">One PR per line, in order. This card keeps the first and replans for it; ${/^stack\//.test(c.lane?.base ?? "") ? "the rest become sub-issues right after it when it finishes." : "the rest become new factory issues."}</p><textarea id="parts" rows="4">${esc(proposed.map((p, i) => `${i + 1}. ${p}`).join("\n"))}</textarea><button class="btn" onclick="act('split')">Split into PRs</button></div></details>${issueBlock(c)}`,
       decision(
         "Approve plan",
@@ -696,7 +696,7 @@ function openCard(id) {
   document.getElementById("drawer-body").innerHTML = `
     <div class="top"><div><div class="sub">${esc(c.issue)}${c.many && c.column !== "Items" ? ` · on ${esc(c.factory)}` : ""}${c.url ? ` · <a href="${esc(c.url)}" target="_blank">work item</a>` : ""}${c.lane?.workItem ? ` · branch <code>${esc(c.lane.workItem)}</code>` : ""}</div><h2>${esc(c.title)}</h2></div>
 <button class="close" onclick="closeCard()">×</button></div>
-    ${stepsBar(c)}<div class="content">${body}${frictionBlock(c)}</div>`;
+    ${stepsBar(c)}<div class="content"><div id="item-changed"></div>${body}${frictionBlock(c)}</div>`;
   document.getElementById("actions").innerHTML =
     actions +
     pauseButtons(c) +
@@ -707,6 +707,38 @@ function openCard(id) {
 
   loadLog();
   loadItem(c);
+  loadChanged(c);
+}
+
+// A started card says when its work item was corrected since the run read it: read when the card opens, not polled.
+async function loadChanged(c) {
+  if (!c.lane) return;
+
+  const r = await fetch(`${c.at}/board/changed/${c.issue}`).catch(() => null);
+  const changed = r?.ok ? (await r.json()).changed : [];
+  const el = document.getElementById("item-changed");
+
+  if (!el || !changed?.length || opened()?.id !== c.id) return;
+
+  const what = `<b>The item changed since this run read it</b> (${esc(changed.join(", "))}).`;
+
+  el.innerHTML = c.lane.plan
+    ? `<div class="why red">${what} The plan is approved, so the run keeps its copy: its acceptance is what the tester judges. To build the corrected item, abandon and restart.${c.kind === "running" || c.merged ? "" : `<p><button class="btn" onclick="abandonAndRestart()">Abandon and restart…</button></p>`}</div>`
+    : `<div class="why">${what} Send the plan back and the planner revises against the corrected item.</div>`;
+}
+
+async function abandonAndRestart() {
+  if (
+    !confirm(
+      "Abandon this run and start the item again? Its worktree, local branch and any uncommitted changes are deleted; the new run reads the corrected item and you agree a new plan.",
+    )
+  )
+    return;
+
+  const c = opened();
+
+  if (await post(`${c.at}/board/cleanup/${c.issue}`, { abandon: true }))
+    await startItem(c.at, c.issue);
 }
 
 // A card not yet started shows the work item itself, read through the tracker when opened.
