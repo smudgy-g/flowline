@@ -695,7 +695,7 @@ export async function offlineAcceptance(
 
     if (result.code !== 0)
       throw Error(
-        `Acceptance adapter failed (${result.code}): ${result.output.slice(-3000)}`,
+        `Acceptance adapter failed (${result.code}):\n${result.output.length > 3000 ? result.output.slice(-3000).replace(/^[^\n]*\n/, "") : result.output}`,
       );
 
     return z
