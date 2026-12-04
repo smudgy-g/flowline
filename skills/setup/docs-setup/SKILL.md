@@ -1,11 +1,16 @@
 ---
 name: docs-setup
-description: Read a repository and write the two docs Flowline's agents read with every work item, the primitives catalog (`.factory/docs/primitives.yaml`) and the project's terms (`.factory/docs/context.md`). Use when setting up a project for Flowline, or when agents keep writing helpers beside existing ones. `flowline setup docs` runs this and shows the result before anything is written.
+description: Read a repository and write the two docs Flowline's agents read with every work item, the primitives catalog (`.factory/docs/primitives.yaml`) and the project's terms (`.factory/docs/context.md`), plus a general `AGENTS.md` when the project has no agent instructions file. Use when setting up a project for Flowline, or when agents keep writing helpers beside existing ones. `flowline setup docs` runs this and shows the result before anything is written.
 ---
 
 # Docs setup
 
-Flowline's planner, coder and reviewers read these two files with every work item, so they reuse what exists and use the project's words. You can read the repository but not run anything, and you may write only these two files. A human reads both before they are written.
+Flowline's planner, coder and reviewers read these two files with every work item, so they reuse what exists and use the project's words. You can read the repository but not run anything, and you may write only these two files, and `AGENTS.md` when the prompt asks for it. A human reads them before they are written.
+
+The prompt says which case you are in:
+
+- **The project has agent instructions** (`AGENTS.md`, `CLAUDE.md` or `.github/copilot-instructions.md`; the prompt names it). Read it first and build on it: the catalog and context.md add what it lacks and do not repeat it. Never change it, and do not write an `AGENTS.md` beside it.
+- **It has none.** Also write a root `AGENTS.md` (section 4).
 
 ## 1. Read the repository
 
@@ -35,6 +40,16 @@ If the file already exists, start from it: keep the entries that are still right
 
 The project's terms and what they mean, in plain Markdown: one short line per term, under a heading per area when there are many. Take the words from the code and the docs, and say where the two differ (for example "the docs say order, the code calls it basket"). Domain terms only: what a newcomer would misread. No architecture tour, no setup instructions. If a `CONTEXT.md` or glossary exists, keep its terms.
 
-## 4. When a try fails
+## 4. Write `AGENTS.md` (only when the project has none)
 
-You get what is wrong with the catalog (YAML that does not parse, or an entry missing a required field). Fix it and write both files again.
+Short (under about 60 lines) and general, for any agent working in the repository. Only what a file in the repository backs; no invented rules or conventions.
+
+- What the project is, in two lines.
+- How to install, check and test: the commands from `.factory/config.json` and the package scripts (or Makefile, etc.), as commands only.
+- Where things live: the top-level folders, one line each.
+- Testing conventions, as the existing tests show them: where tests go, how they are named, the framework.
+- Pointers: `.factory/docs/context.md` for the project's terms, `.factory/docs/primitives.yaml` for the building blocks to reuse, and `.factory/docs/adrs/` for decisions.
+
+## 5. When a try fails
+
+You get what is wrong: a catalog that does not parse or an entry missing a required field, a missing `AGENTS.md`, or a file you should not have written. Fix it and write your files again.

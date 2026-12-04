@@ -786,7 +786,8 @@ export async function withSetupCheckout<T>(
   work: (
     dir: string,
     tools: {
-      ask(prompt: string): Promise<string>;
+      /** Runs the setup agent, which may write only `scope` (by default, `files`). */
+      ask(prompt: string, scope?: string[]): Promise<string>;
       untracked(): Promise<string[]>;
       /** Archives the checkout's commit (not the agent's files) to `file`; returns the commit. */
       archive(file: string): Promise<string>;
@@ -816,7 +817,7 @@ export async function withSetupCheckout<T>(
       );
 
     return await work(dir, {
-      async ask(prompt) {
+      async ask(prompt, scope = files) {
         await checkWorktree(dir);
         return run(
           installRoot,
@@ -824,7 +825,7 @@ export async function withSetupCheckout<T>(
           [`${installRoot}/scripts/factory-pi.mjs`, dir, "setup", prompt],
           {
             FACTORY_PROJECT: projectRoot,
-            FACTORY_SETUP_FILES: JSON.stringify(files),
+            FACTORY_SETUP_FILES: JSON.stringify(scope),
             ...(planner
               ? { FACTORY_MODEL_POLICY: JSON.stringify(planner) }
               : {}),

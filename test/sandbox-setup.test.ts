@@ -8,7 +8,7 @@ import test from 'node:test';
 import './workflow-profile.ts';
 import { projectRoot, stateRoot } from '../src/config.ts';
 import { overlayFactory } from '../src/ops.ts';
-import { blockedHosts, changesSummary, docsSummary, excerpt, merge, mergeAcceptance, setupDocs, setupSandbox, stage, tryProposal } from '../src/sandbox-setup.ts';
+import { blockedHosts, changesSummary, docsSummary, excerpt, instructionsFile, merge, mergeAcceptance, setupDocs, setupSandbox, stage, tryProposal } from '../src/sandbox-setup.ts';
 
 const profile = {
   base: 'main', paths: { tests: ['test/**'] },
@@ -78,46 +78,94 @@ test('staging runs stage.sh with network and the assets directory mounted writab
     ['bash .factory/acceptance/stage.sh', '/state/cache/assets-x'], ['remove', 'assets-1']]);
 });
 
-test('setup docs: the agent may write only the two docs, a bad catalog is retried, and nothing is written until you agree', async (t) => {
-  const catalog = '- name: http client\n  path: src/lib/http.ts\n  use: every outbound call\n';
-  const config = await readFile(join(projectRoot, '.factory/config.json'), 'utf8');
-  const prompts: string[] = [];
-  const scopes: string[][] = [];
-  let replies: string[] = [];
+const catalog = '- name: http client\n  path: src/lib/http.ts\n  use: every outbound call\n';
 
-  // A fake setup checkout: each agent call writes its catalog reply, context.md and a stray file.
-  const checkout = (async (work: any, files: string[] = []) => {
-    scopes.push(files);
+// A fake setup checkout (holding `existing`): each agent call writes its catalog reply, context.md, a stray file and,
+// when its scope allows, AGENTS.md; `untracked` lists the files named in `left`.
+function docsCheckout(t: any, replies: string[], existing: Record<string, string> = {}, left: string[] = []) {
+  const seen = { prompts: [] as string[], scopes: [] as string[][], dirs: [] as string[] };
+
+  const checkout = (async (work: any) => {
     const dir = await mkdtemp(join(tmpdir(), 'docs-setup-'));
+    seen.dirs.push(dir);
     t.after(() => rm(dir, { recursive: true, force: true }));
     await mkdir(join(dir, '.factory/docs'), { recursive: true });
 
+    for (const [file, text] of Object.entries(existing)) await writeFile(join(dir, file), text);
+
     return work(dir, {
-      ask: async (prompt: string) => {
-        prompts.push(prompt);
+      ask: async (prompt: string, scope: string[]) => {
+        seen.prompts.push(prompt);
+        seen.scopes.push(scope);
         await writeFile(join(dir, '.factory/docs/primitives.yaml'), replies.shift()!);
         await writeFile(join(dir, '.factory/docs/context.md'), '- basket: an order\n');
         await writeFile(join(dir, 'stray.ts'), 'never copied');
+
+        if (scope.includes('AGENTS.md')) await writeFile(join(dir, 'AGENTS.md'), '# Example\n');
+
         return '';
       },
-      untracked: async () => [],
+      untracked: async () => left,
       archive: async () => '',
     });
   }) as any;
 
-  replies = ['- name: no use\n', catalog];
+  return { checkout, seen };
+}
+
+test('setup docs: the agent may write only the docs and a general AGENTS.md, a bad catalog is retried, and nothing is written until you agree', async (t) => {
+  const config = await readFile(join(projectRoot, '.factory/config.json'), 'utf8');
+  const { checkout, seen } = docsCheckout(t, ['- name: no use\n', catalog, catalog]);
+  const { scopes, prompts } = seen;
+  const logs: string[] = [];
+  t.mock.method(console, 'log', (line: string) => logs.push(line));
+
   await setupDocs({ checkout, confirm: async () => false });
-  assert.deepEqual(scopes[0], ['.factory/docs/primitives.yaml', '.factory/docs/context.md'], 'the agent may write only these');
+  assert.deepEqual(scopes[0], ['.factory/docs/primitives.yaml', '.factory/docs/context.md', 'AGENTS.md'], 'the agent may write only these');
+  assert.match(prompts[0], /no agent instructions file: also write a general root AGENTS\.md/);
+  assert.ok(logs.some(l => /writes \.factory\/docs\/primitives\.yaml, \.factory\/docs\/context\.md, AGENTS\.md/.test(l)), 'the summary names AGENTS.md');
   assert.match(prompts[1], /Your last proposal failed:[\s\S]*primitives\.yaml is invalid/);
   assert.ok(!existsSync(join(projectRoot, '.factory/docs')), 'declined: nothing written');
   assert.equal(await readFile(join(stateRoot, 'docs-setup/.factory/docs/primitives.yaml'), 'utf8'), catalog, 'kept under the state dir');
 
-  replies = [catalog];
   await setupDocs({ checkout, confirm: async () => true });
+  t.after(() => rm(join(projectRoot, 'AGENTS.md'), { force: true }));
   assert.equal(await readFile(join(projectRoot, '.factory/docs/primitives.yaml'), 'utf8'), catalog);
   assert.equal(await readFile(join(projectRoot, '.factory/docs/context.md'), 'utf8'), '- basket: an order\n');
+  assert.equal(await readFile(join(projectRoot, 'AGENTS.md'), 'utf8'), '# Example\n');
   assert.ok(!existsSync(join(projectRoot, 'stray.ts')));
   assert.equal(await readFile(join(projectRoot, '.factory/config.json'), 'utf8'), config, 'config.json untouched');
+  assert.ok(logs.some(l => /Commit .*AGENTS\.md/.test(l)), 'AGENTS.md is in the files to commit');
+});
+
+test("setup docs builds on the project's own instructions and never writes AGENTS.md beside them", async (t) => {
+  const logs: string[] = [];
+  t.mock.method(console, 'log', (line: string) => logs.push(line));
+  const { checkout, seen } = docsCheckout(t, [catalog], { 'CLAUDE.md': '# Ours\n' });
+
+  await setupDocs({ checkout, confirm: async () => false });
+  assert.deepEqual(seen.scopes[0], ['.factory/docs/primitives.yaml', '.factory/docs/context.md'], 'AGENTS.md is not allowed');
+  assert.match(seen.prompts[0], /instructions are in CLAUDE\.md: build on them/);
+  assert.ok(logs.includes("Using the project's CLAUDE.md (not changed)"));
+  assert.ok(!logs.some(l => /writes .*AGENTS\.md/.test(l)), 'AGENTS.md is not proposed');
+  assert.ok(!existsSync(join(seen.dirs[0]!, 'AGENTS.md')), 'no AGENTS.md is created beside CLAUDE.md');
+
+  // An AGENTS.md left beside the project's own file is refused as a stray, on every try.
+  const stray = docsCheckout(t, [catalog, catalog, catalog], { 'CLAUDE.md': '# Ours\n' }, ['AGENTS.md']);
+  await setupDocs({ checkout: stray.checkout, confirm: async () => true });
+  assert.match(stray.seen.prompts[1]!, /Docs setup writes only .*; it also left: AGENTS\.md/);
+  assert.equal(process.exitCode, 1);
+  process.exitCode = 0;
+  assert.ok(!existsSync(join(projectRoot, 'AGENTS.md')));
+});
+
+test("a gitignored AGENTS.md in the project checkout is the project's instructions in the setup checkout", async (t) => {
+  await writeFile(join(projectRoot, 'AGENTS.md'), '# Local\n');
+  t.after(() => rm(join(projectRoot, 'AGENTS.md'), { force: true }));
+  const dir = await mkdtemp(join(tmpdir(), 'docs-setup-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  assert.equal(await instructionsFile(dir), 'AGENTS.md');
+  assert.equal(await readFile(join(dir, 'AGENTS.md'), 'utf8'), '# Local\n');
 });
 
 test('a docs proposal is shown as catalog names and paths, and context.md headings with their terms', () => {

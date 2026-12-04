@@ -182,7 +182,7 @@ Coding agents run in the item's sandbox instead of on the host, so the sandbox, 
 4. **Models:** first "the same model for every role?"; only if not, a choice per role. A choice is an **agent and a model**, since a model needs an agent that can run it; the list shows only the selected agents' models, grouped by agent (`opencode models` and `pi --list-models` list theirs; Claude Code and Codex use a shipped list plus free entry). Several agents allow review by a different model family and fallbacks across providers. Each role's choice is confirmed by one tiny call through the real sandbox path.
 5. **Sandbox:** today's `flowline setup sandbox`, run by the chosen agent.
 6. **Acceptance:** today's `flowline setup acceptance`.
-7. **Docs:** `flowline setup docs` proposes `primitives.yaml` and `context.md` (section 4).
+7. **Docs:** `flowline setup docs` proposes `primitives.yaml` and `context.md` (section 4), building on the project's own agent instructions file (`AGENTS.md`, `CLAUDE.md` or `.github/copilot-instructions.md`) without changing it, or, when there is none, also proposing a short, general root `AGENTS.md`.
 8. **Secrets** (optional): secrets the project's tests need, as host and header; setup runs `sbx secret set-custom` attached to the terminal, and Flowline binds them to each item's sandbox (section 7).
 9. **Board:** `flowline board start`.
 
