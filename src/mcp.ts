@@ -2,10 +2,10 @@
 // agent: it reads the project's knowledge, checks a draft work item and files a ready one through the tracker
 // (docs/spec-agent-knowledge.md, section 6; docs/mcp.md). stdout carries only protocol messages; anything else
 // goes to stderr.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { z } from "zod";
-import { config } from "./config.ts";
+import { config, stateRoot } from "./config.ts";
 import { realOps } from "./ops.ts";
 import {
   ADR_DIR,
@@ -18,6 +18,7 @@ import {
   PRIMITIVES_USE,
   isStack,
   readiness,
+  SECTIONS,
 } from "./rules.ts";
 import { tracker } from "./tracker.ts";
 
@@ -28,7 +29,7 @@ const { version } = JSON.parse(
 );
 
 const INSTRUCTIONS =
-  "Flowline is the software factory for this repository: the developer defines the work, Flowline proves it (sandbox, checks, review, acceptance, human approval). Before drafting a work item, read the project's decisions (ADRs) and primitives catalog with read_docs, and follow them: reuse a listed primitive rather than writing a new one. Fill the template from read_template, and run check_item on the draft. Create an item with create_item only when the developer asked for it, once check_item says it is ready; the tracker files it, never write .factory/items yourself.";
+  "Flowline is the software factory for this repository: the developer defines the work, Flowline proves it (sandbox, checks, review, acceptance, human approval). Before drafting a work item, read the project's decisions (ADRs) and primitives catalog with read_docs, and follow them: reuse a listed primitive rather than writing a new one. Fill the template from read_template, and run check_item on the draft. Create an item with create_item only when the developer asked for it, once check_item says it is ready; the tracker files it, never write .factory/items yourself. read_item shows an item and its run (the plan, what it waits on). Correct an item with update_item only as the developer asked; approvals and send-backs are the developer's, on the board.";
 
 /** The base branch's knowledge, pinned like the runs read it. */
 const knowledge = () =>
@@ -41,8 +42,110 @@ const knowledge = () =>
     throw e;
   });
 
-/** The tracker create_item files through; a test swaps it for a fake. */
-export const using = { tracker };
+/** A run as the board loads it, read-only: its view, lane state and stack state. null when there is none. */
+async function runOf(id: string) {
+  // No database yet: nothing ever ran here, and opening one would create it.
+  if (!existsSync(`${stateRoot}/factory.db`)) return null;
+
+  const runs = await import("./runs.ts");
+  // The board process may hold the same database open: libsql sets WAL and a busy timeout, and this only reads.
+  factory ??= runs.createFactory(realOps, (await import("./database.ts")).databaseUrl);
+  const runId = runs.runIdFor(id);
+  const v = await runs.view(factory, runId);
+
+  if (!v) return null;
+
+  return {
+    v,
+    lane: v.workflow === "fastLane" ? await runs.laneState(factory, runId) : null,
+    stack: v.workflow === "stack" ? await runs.stackState(factory, runId) : null,
+  };
+}
+
+let factory: import("./runs.ts").Factory | undefined;
+
+/** The tracker the item tools go through, and where runs are read from; a test swaps them for fakes. */
+export const using = { tracker, runOf };
+
+/** The tracker's section names a correction may replace. */
+const SECTION_NAMES: string[] = Object.values(SECTIONS);
+
+/**
+ * `body` with the text under `### <name>` replaced, as trackers/local.mjs's section verb does it: up to the next
+ * `##`/`###` heading (a local item's comments start with `## comment`; tracker.read joins them with `---`).
+ */
+function replaceSection(body: string, name: string, text: string) {
+  const heading = new RegExp(`^###\\s+${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`, "m");
+  const match = heading.exec(body);
+
+  if (!match) return null;
+
+  const start = match.index + match[0].length;
+  const next = body.slice(start).search(/^(?:#{2,3}\s+|---\s*$)/m);
+
+  return `${body.slice(0, start).trimEnd()}\n\n${text.trim()}\n\n${next === -1 ? "" : body.slice(start + next)}`;
+}
+
+const IN_PROGRESS =
+  "A run already started for it holds the copy of the item it read when it started: its planner, reviewers and coder keep working from that copy, and sending the plan back does not re-read the item. To carry the correction into the run, send the plan back on the board and say what changed, or abandon the run and start the item again so it reads the corrected item.";
+
+const list = (items: unknown[] | undefined, line: (x: any) => string) =>
+  items?.length ? items.map((x) => `- ${line(x)}`).join("\n") : "";
+
+/** What a run is at and what it needs from the developer, as the board's card and modal show it. */
+async function describeRun(
+  run: NonNullable<Awaited<ReturnType<typeof runOf>>>,
+  body: string,
+) {
+  const { STEPS, ASKS, STUCK } = await import("./board.ts");
+  const { v, lane, stack } = run;
+  const w = v.waiting as Record<string, any> | undefined;
+
+  const plan = (w?.kind === "plan-approval" ? w.plan : lane?.plan) as
+    | { summary: string; tests: string }
+    | undefined;
+
+  const findings = (w?.findings ?? []) as { severity: string; description: string; file?: string; line?: number }[];
+  const copy = lane?.issue?.body ?? (stack?.issue as { body?: string } | undefined)?.body;
+
+  return [
+    `## Run ${v.runId}`,
+    `${v.workflow === "stack" ? "A stack" : `Column: ${v.status === "success" ? "Draft PR" : (STEPS[v.step ?? ""] ?? STEPS.intake).column}`}; status: ${v.status}${v.step ? `, at step ${v.step}` : ""}${lane?.lane ? `; ${lane.lane} lane` : ""}.`,
+    w &&
+      `Waiting on the developer: ${ASKS[w.kind] ?? STUCK[w.kind] ?? w.kind} (${w.kind}). ${w.message ?? ""}${ASKS[w.kind] ? " Approve or send it back on the board." : ""}`,
+    v.error && `Error: ${v.error}`,
+    v.prUrl && `Delivered: ${v.prUrl}`,
+    w?.scope && `This PR is one part of a split: ${w.scope}`,
+    w?.questions?.length &&
+      `### Open questions (the plan uses the defaults given)\n${list(w.questions, String)}`,
+    plan && `### What changes\n${plan.summary}\n\n### How it's tested\n${plan.tests}`,
+    w?.reliedOn?.length && `Relies on ADRs: ${w.reliedOn.join(", ")}.`,
+    w?.usesPrimitives?.length && `Uses primitives: ${w.usesPrimitives.join(", ")}.`,
+    w?.adrs?.length &&
+      `### Decisions to record (approving the plan approves them)\n${w.adrs.join("\n\n")}`,
+    w?.newPrimitives?.length &&
+      `### Building blocks proposed for the catalog\n${list(w.newPrimitives, (p) => `${p.name} · ${p.path}: ${p.use}${p.not ? ` Not for: ${p.not}` : ""}`)}`,
+    w?.findings &&
+      `### Reviewers: ${findings.length ? `${findings.length} still open` : "nothing open"}\n${list(findings, (f) => `${f.severity}: ${f.description}${f.file && f.file !== "issue" ? ` (${f.file}:${f.line})` : ""}`)}`,
+    w?.unreviewed?.length && `No readable findings from ${w.unreviewed.join(", ")}.`,
+    w?.proposedPrs?.length && `### The reviewers propose splitting it into PRs\n${list(w.proposedPrs, String)}`,
+    (w?.lowNotes ?? lane?.lowNotes)?.length &&
+      `### Review notes (not blocking)\n${list(w?.lowNotes ?? lane?.lowNotes, String)}`,
+    w?.kind === "outcome-approval" && w.files?.length && `### Changed files\n${list(w.files, String)}`,
+    w?.kind === "findings" && w.reply && `### What the reviewer wrote\n${w.reply}`,
+    lane?.coderReply && `### What the coder said last\n${lane.coderReply}`,
+    (w?.design ?? w?.draft ?? stack?.design) &&
+      `### Design${w?.kind === "design" ? " (draft)" : ""}\n${w?.design ?? w?.draft ?? stack?.design}`,
+    stack?.members?.length &&
+      `### PRs in order${stack.branch ? ` on ${stack.branch}` : ""}\n${stack.members.map((m: any, i: number) => `${i + 1}. ${m.title}${m.byHand ? " (by hand)" : ""}${m.number ? ` [${m.number}]` : ""}${i < stack.current ? " (done)" : i === stack.current ? " (now)" : ""}`).join("\n")}`,
+    w?.proposed?.length && `### The reviewers' proposed PR list\n${list(w.proposed, (m) => m.title)}`,
+    copy !== undefined &&
+      copy.trim() !== body.trim() &&
+      "The run works from the copy of the item it read when it started, which differs from the item above: it does not see later corrections.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
 
 const unready = (missing: string[]) =>
   `The item is not ready:\n${missing.map((m) => `  - ${m}`).join("\n")}`;
@@ -156,6 +259,84 @@ export const tools: Record<string, Tool> = {
       return isStack(body)
         ? `Created stack ${id}. Start it from the board.`
         : `Created item ${id}. Start it from the board, or with \`flowline start ${id}\`.`;
+    },
+  }),
+
+  read_item: tool({
+    description:
+      "A work item (title, body, comments) and its run, if one started: the stage, what it waits on the developer for, the current plan (what changes, how it's tested, ADRs and primitives used and proposed), open review findings, and a stack's design and PRs. Read-only: it never starts, approves or changes a run.",
+    input: z.object({ id: z.string() }),
+    async run({ id }) {
+      const item = await using.tracker.read(id);
+      const run = await using.runOf(item.id);
+      // The shipped trackers already append the comments to the body, after `---`.
+      const comments = item.comments.filter((c) => !item.body.includes(c.trim()));
+
+      return [
+        `# ${item.title} (${item.id})`,
+        item.url,
+        item.body,
+        comments.length && `## Comments\n\n${comments.join("\n\n---\n\n")}`,
+        run ? await describeRun(run, item.body) : "## Run\n\nNot started.",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+    },
+  }),
+
+  update_item: tool({
+    description: `Corrects a work item through the tracker: a new title and/or new text for its sections (${SECTION_NAMES.join(", ")}). Only what the developer asked to change. Each section must already be in the item; a correction that would leave the item not ready is refused and nothing is written. It never approves, sends back or answers a run: those are the developer's, on the board.`,
+    input: z.object({
+      id: z.string(),
+      title: z.string().optional(),
+      sections: z
+        .record(z.string(), z.string())
+        .optional()
+        .describe("Section name (as its ### heading) to its new text"),
+    }),
+    async run({ id, title, sections = {} }) {
+      const item = await using.tracker.read(id);
+      let body = item.body;
+
+      for (const [name, text] of Object.entries(sections)) {
+        if (!SECTION_NAMES.includes(name))
+          throw new Error(`Unknown section "${name}": use one of ${SECTION_NAMES.join(", ")}`);
+
+        const next = replaceSection(body, name, text);
+
+        if (next === null) throw new Error(`Work item ${item.id} has no "### ${name}" section`);
+
+        body = next;
+      }
+
+      const newTitle = title?.trim() ?? item.title;
+
+      const missing = [
+        ...(newTitle ? [] : ["A title is required"]),
+        ...readiness({ title: newTitle, body }),
+      ];
+
+      if (missing.length) throw new Error(unready(missing));
+
+      if (title !== undefined && newTitle !== item.title)
+        await using.tracker.retitle(item.id, newTitle);
+
+      for (const [name, text] of Object.entries(sections))
+        await using.tracker.section(item.id, name, text.trim());
+
+      const changed = [
+        ...(title !== undefined && newTitle !== item.title ? ["title"] : []),
+        ...Object.keys(sections),
+      ];
+
+      return [
+        changed.length
+          ? `Updated ${item.id}: ${changed.join(", ")}.`
+          : `Nothing to change in ${item.id}.`,
+        changed.length && (await using.runOf(item.id)) && IN_PROGRESS,
+      ]
+        .filter(Boolean)
+        .join(" ");
     },
   }),
 };

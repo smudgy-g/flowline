@@ -1,6 +1,6 @@
 # Flowline over MCP for your own agent
 
-`flowline mcp` is an MCP server on stdio for the agent you already work with (Claude Code, Codex, or any agent that speaks MCP). It lets that agent read the project's decisions and building blocks, fill in a work item from the template, check it, and file it through the configured tracker. It changes nothing else: runs, approvals and other items stay on the board and the CLI.
+`flowline mcp` is an MCP server on stdio for the agent you already work with (Claude Code, Codex, or any agent that speaks MCP). It lets that agent read the project's decisions and building blocks, fill in a work item from the template, check it, and file it through the configured tracker. It can also read an item with its run, and correct an item. It changes nothing else: runs and approvals stay on the board and the CLI.
 
 ## Register it
 
@@ -20,11 +20,17 @@ Claude Code stores it for this project only (its default `local` scope). For ano
 | `read_template` | `kind`: `item`, `stack` or `adr` | The body to fill in for a work item or a stack, or the ADR template. |
 | `check_item` | `title`, `body` | Ready, or each missing or invalid section, as `flowline check` reports it. Read-only. |
 | `create_item` | `title`, `body` | Files the item (a stack when the body has `### PRs in order`) through the tracker, as the board's **New item** does, and returns its id. An item that is not ready is refused and nothing is created. |
+| `read_item` | `id` | The item (title, body, comments) and its run if one started: its column and status, what it waits on you for, the plan with its open questions, ADRs and primitives, open review findings, and a stack's design and PRs. Otherwise "Not started". Read-only. |
+| `update_item` | `id`, `title`?, `sections`? (`### ` heading name to new text) | Corrects the item through the tracker (`retitle`, `section`). A section must already be in the item; a correction that would leave it not ready is refused and nothing is written. |
+
+A run holds the copy of the item it read when it started: correcting the item does not change that run, and sending the plan back does not re-read it. To carry a correction into a run, send the plan back on the board and say what changed, or abandon the run and start the item again. `update_item` says so when the item has a run. Approvals and send-backs stay yours, on the board.
 
 The server tells the agent to create an item only when you asked for one, after `check_item` says it is ready. Start the new item from the board, or a single item with `flowline start <id>`.
 
 ## What it reads and writes
 
 Docs and templates are read from the base branch (`base` in `.factory/config.json`), committed, as the runs see them: uncommitted edits to `.factory/docs/` are not shown. If the base branch does not exist locally, fetch it first.
+
+`read_item` only reads runs from this machine's run database, which is in WAL mode with a busy timeout, so it is safe while the board runs.
 
 Items go through the configured [tracker](tracker.md), never straight into files: with `local` that writes `.factory/items/<id>.md`; with `github`, an issue.

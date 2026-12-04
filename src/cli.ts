@@ -10,7 +10,7 @@
 //   flowline assets                       restage acceptance assets with the committed stage.sh (after a lockfile change)
 //   flowline board                        foreground board (Ctrl-C stops it)
 //   flowline board start|stop             background board for this repo, with its own port
-//   flowline mcp                          MCP server on stdio for your own agent: docs, templates, item check
+//   flowline mcp                          MCP server on stdio for your own agent: docs, templates, items and their runs
 //   flowline model <role> <provider/model>  switch planner/coder/review/tester, even while the board runs
 //   flowline check <item|file>            is a work item ready to start? names what is missing (read-only)
 //   flowline check docs                   bad catalog ids, and catalog paths and ADR links in .factory/docs/ that no longer resolve

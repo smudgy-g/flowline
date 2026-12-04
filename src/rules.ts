@@ -588,7 +588,7 @@ export const Stack = WorkItem.extend({
 export type Stack = z.infer<typeof Stack>;
 
 /** Each field's `###` heading, in the order the template writes them. */
-const SECTIONS = {
+export const SECTIONS = {
   why: "Why",
   outcome: "Outcome",
   acceptance: "Acceptance",
