@@ -210,6 +210,31 @@ test("a member's sub-issue carries its own criteria and sections and the stack's
   assert.deepEqual(readiness({ title: "T", body: itemTemplate(true) }).at(-1), 'PR 1 "First PR": ##### Acceptance: no criteria');
 });
 
+test("the board's New item form writes the body intake reads back", async () => {
+  const { readiness, itemBody, parseWorkItem, parseStack } = await import("../src/rules.ts");
+
+  const item = { why: "W", outcome: "O", acceptance: ["A", "B"], implementationPlan: "1. Do it.", lane: "standard" as const };
+  const body = itemBody(item);
+  assert.deepEqual(readiness({ title: "T", body }), []);
+  assert.deepEqual(parseWorkItem({ title: "T", body }), { title: "T", ...item, outOfScope: undefined, acceptanceMode: undefined });
+
+  const stack = itemBody({
+    ...item,
+    implementationPlan: undefined,
+    items: [
+      { title: "Schema", byHand: true },
+      { title: "API", byHand: false, acceptance: ["Returns offers"] },
+    ],
+  });
+
+  assert.deepEqual(readiness({ title: "T", body: stack }), []);
+  assert.deepEqual(
+    parseStack(stack).members.map((m) => [m.title, m.byHand, m.acceptance]),
+    [["Schema", true, undefined], ["API", false, ["Returns offers"]]],
+  );
+  assert.match(readiness({ title: "T", body: itemBody({ ...item, items: [{ title: "API", byHand: false }] }) }).join("\n"), /PR 1 "API": ##### Acceptance: no criteria/);
+});
+
 test("agents get accepted ADRs in full and a superseded one only as a pointer to its successor", () => {
   const section = adrSection([
     { name: "0001-no-queue.md", text: "# 0001: No queue\n\n- **Status:** superseded by 0002\n\n## Decision\n\nUse cron." },

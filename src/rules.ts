@@ -903,6 +903,15 @@ export const membersText = (members: StackMember[]) =>
     )
     .join("\n\n");
 
+/** The board's New item form as an issue body: the item's sections, and a stack's PRs under `PRs in order`. */
+export function itemBody(item: Partial<WorkItem> & { items?: StackMember[] }): string {
+  const { items, ...own } = item;
+
+  return [sectionsText(own), items?.length && `### ${SECTIONS.items}\n\n${membersText(items)}`]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
 /** A new Factory task issue for one part of a split issue. */
 export function splitIssue(parent: Issue, part: string, lane: Lane) {
   return {

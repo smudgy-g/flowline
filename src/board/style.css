@@ -248,24 +248,38 @@ header .right {
   background: rgba(0, 0, 0, 0.5);
   display: none;
 }
+/* A card opens as a near-full-screen modal: room to read, the board still behind it. */
 .drawer {
   position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: min(820px, 100vw);
+  inset: 24px;
+  max-width: 1100px;
+  margin: 0 auto;
   background: var(--col);
-  border-left: 1px solid var(--line);
+  border: 1px solid var(--line);
+  border-radius: 10px;
   overflow-y: auto;
-  transform: translateX(100%);
-  transition: transform 0.2s;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(8px);
+  transition:
+    opacity 0.15s,
+    transform 0.15s,
+    visibility 0.15s;
   display: flex;
   flex-direction: column;
+}
+@media (max-width: 700px) {
+  .drawer {
+    inset: 0;
+    border-radius: 0;
+  }
 }
 .open .scrim {
   display: block;
 }
 .open .drawer {
+  opacity: 1;
+  visibility: visible;
   transform: none;
 }
 .top {
@@ -324,7 +338,9 @@ header .right {
   font-weight: 600;
 }
 .content {
-  padding: 16px 22px 20px;
+  padding: 20px 32px 28px;
+  font-size: 15px;
+  line-height: 1.55;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
@@ -452,6 +468,13 @@ pre.diff .d {
 pre.diff .h {
   color: var(--blue);
 }
+.open-diff {
+  display: flex;
+  gap: 10px;
+}
+.open-diff .btn {
+  text-decoration: none;
+}
 .checks {
   display: flex;
   gap: 16px;
@@ -566,4 +589,104 @@ code {
   background: #1d2024;
   padding: 1px 5px;
   border-radius: 4px;
+}
+
+/* New item and New stack. */
+.form {
+  max-width: 760px;
+  width: 100%;
+  margin: 0 auto;
+  gap: 4px;
+}
+.field .hint {
+  display: block;
+  margin-top: 2px;
+}
+.field select {
+  display: block;
+  margin-top: 6px;
+  font: inherit;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: #0f1012;
+  color: var(--text);
+}
+.form .field textarea {
+  font: inherit;
+  font-size: 14px;
+  min-height: 0;
+}
+.rows {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0;
+}
+.row {
+  display: flex;
+  gap: 6px;
+}
+.row input {
+  flex: 1;
+  margin: 0;
+  font-size: 14px;
+}
+.icon {
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0 10px;
+  font: inherit;
+}
+.icon:hover {
+  color: var(--text);
+}
+.btn.small {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--text);
+  font-size: 14px;
+}
+#new-members {
+  counter-reset: pr;
+  display: grid;
+  gap: 10px;
+  margin: 8px 0;
+}
+.member {
+  counter-increment: pr;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px 14px 10px;
+  position: relative;
+}
+.member legend::before {
+  content: "PR " counter(pr);
+  color: var(--muted);
+  font-size: 12px;
+  padding: 0 4px;
+}
+.member-tools {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  display: flex;
+  gap: 4px;
+}
+
+/* The diff on its own page. */
+.page-body {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 20px 24px 40px;
+  display: grid;
+  gap: 12px;
 }
