@@ -734,6 +734,19 @@ let frictionOpen = false;
 
 const FRICTION_SCOPES = { project: "the project's", factory: "Flowline's" };
 
+/** One item's reports with the same role and kind (a reviewer repeating itself each round) shown once: [entry, index, count]. */
+const collapsed = (reported) => {
+  const first = new Map();
+  reported.forEach((e, i) => {
+    const key = `${e.role} ${e.kind}`;
+    const seen = first.get(key);
+
+    if (seen) seen[2]++;
+    else first.set(key, [e, i, 1]);
+  });
+  return [...first.values()];
+};
+
 function frictionEntry(at, item, e, i, showItem) {
   const scope = `<select onchange="frictionPost('${esc(at)}', '${esc(item)}', ${i}, 'scope', { scope: this.value })">${Object.entries(
     FRICTION_SCOPES,
@@ -767,7 +780,19 @@ function frictionBlock(c) {
     ? `<p class="muted">Blocked by the sandbox: ${esc(f.measured.blockedHosts.join(", "))}</p>`
     : "";
 
-  return `<details><summary>Friction: ${esc(f.lines.join(" · ") || "nothing measured")}${f.reported.length ? ` · ${f.reported.length} reported` : ""}</summary><div style="padding:0 12px 12px">${hosts}<ul class="friction">${f.reported.map((e, i) => frictionEntry(c.at, f.item, e, i, false)).join("")}</ul></div></details>`;
+  return `<details><summary>Friction: ${esc(f.lines.join(" · ") || "nothing measured")}${f.reported.length ? ` · ${f.reported.length} reported` : ""}</summary><div style="padding:0 12px 12px">${hosts}<ul class="friction">${collapsed(
+    f.reported,
+  )
+    .map(([e, i, n]) =>
+      frictionEntry(
+        c.at,
+        f.item,
+        n > 1 ? { ...e, text: `${e.text} (reported ${n} times)` } : e,
+        i,
+        false,
+      ),
+    )
+    .join("")}</ul></div></details>`;
 }
 
 // Across items, grouped by kind, so the same missing doc reported five times stands out. This factory's items only.

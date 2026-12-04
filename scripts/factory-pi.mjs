@@ -170,6 +170,9 @@ export async function loadFactoryResources(worktree, role = 'review') {
 
   const loader = new sdk.DefaultResourceLoader({
     cwd: worktree, agentDir: sdk.getAgentDir(), noExtensions: true,
+    // Only the worktree's skills (the project's and the factory's packs): skills in this machine's home directories
+    // would be listed to the agent, which cannot read files outside the worktree.
+    noSkills: true, additionalSkillPaths: [join(worktree, '.agents/skills')],
     extensionFactories: [sdk.createCodemodeExtension({ models: false }), (pi) => {
       pi.on('tool_call', (event) => authorizeTool(worktree, role, event))
     }],
