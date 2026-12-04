@@ -52,7 +52,7 @@ Start with [the config and first-work-item guide](docs/config.md); [the full set
 
 ## The acceptance adapter
 
-`.factory/acceptance/run.sh` decides whether a change may be delivered, and the shipped stub refuses everything until you write it.
+`.factory/acceptance/run.sh` decides whether a change may be delivered. There is none until `flowline setup acceptance` writes one, and nothing is delivered without it.
 
 It runs in a **sandbox created with no network at all**, against `$PROJECT_ARCHIVE`, a git archive of the **pushed commit**. It is pinned to the copy on your **base branch**, so a task cannot influence its own acceptance. It gets `$REPO`, `$REF`, `$COMMIT`, `$INPUTS`, and `$ASSETS` when `acceptance.assets` names a read-only directory of pre-staged fixtures — which is how a toolchain reaches a sandbox that cannot download one.
 

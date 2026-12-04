@@ -3,14 +3,13 @@
 // steps that need an agent (`setup sandbox`, `acceptance`, `docs`), each also a command of its own.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { copyFile, mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fail, info, intro, note, ok, outro, warn, yesNo } from "./ui.ts";
 import { gitHint, promptlessGit } from "./worktree-git.ts";
 
 const installRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const STUB = join(installRoot, "templates/acceptance/run.sh");
 
 export type Step = { name: string; done(): boolean; run(): Promise<void> };
 
@@ -51,11 +50,7 @@ const steps = (root: string): Step[] => {
     },
     {
       name: "acceptance",
-      // The adapter is no longer the shipped stub.
-      done: () => {
-        const adapter = read(join(root, ".factory/acceptance/run.sh"));
-        return adapter !== undefined && adapter !== read(STUB);
-      },
+      done: () => existsSync(join(root, ".factory/acceptance/run.sh")),
       run: async () => (await later()).setupAcceptance(),
     },
     {
@@ -148,19 +143,6 @@ export async function setup(baseArg?: string) {
   }
 
   await mkdir(join(dir, "items"), { recursive: true });
-  await mkdir(join(dir, "acceptance"), { recursive: true });
-  const adapter = join(dir, "acceptance/run.sh");
-
-  if (existsSync(adapter))
-    warn(
-      read(adapter) === read(STUB)
-        ? ".factory/acceptance/run.sh is still the stub that refuses to pass; `flowline setup acceptance` writes a real one"
-        : ".factory/acceptance/run.sh exists; leaving it alone",
-    );
-  else {
-    await copyFile(join(installRoot, "templates/acceptance/run.sh"), adapter);
-    ok(".factory/acceptance/run.sh (a stub that refuses to pass)");
-  }
 
   for (const [what, check] of checks(root)) (check() ? ok : fail)(what);
 

@@ -255,6 +255,29 @@ test("fast lane: plan, retry on test failure, approve, UAT replan, draft PR", as
   ]);
 });
 
+test("a run with no acceptance adapter on the base branch waits at intake, and Retry picks it up once pushed", async () => {
+  const { ops, calls } = fakeWorld();
+  const missing = "No acceptance adapter on main: run `flowline setup acceptance`, commit and push .factory/acceptance/, then Retry.";
+  let pushed = false;
+
+  ops.uatBaseline = async () => {
+    if (!pushed) throw new Error(missing);
+
+    return "f".repeat(40);
+  };
+
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const v = await start(createFactory(ops, db), "9");
+  assert.equal(v.waiting?.kind, "error");
+  assert.equal(v.waiting?.step, "intake");
+  assert.match(v.waiting!.message, /No acceptance adapter on main: run `flowline setup acceptance`/);
+  assert.ok(!calls.some((c) => c.startsWith("provision")));
+
+  pushed = true;
+  const next = await resume(createFactory(ops, db), v.runId, { retry: true });
+  assert.notEqual(next.waiting?.kind, "error");
+});
+
 test("an item without acceptance criteria stops at intake with a comment naming what is missing", async () => {
   const { ops, calls, world } = fakeWorld();
   world.issueBody = "### Outcome\n\nInquiries answer within a second.\n\n### Acceptance\n\n- \n\n### Lane\n\nfast lane";
