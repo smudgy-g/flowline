@@ -20,6 +20,7 @@ import {
   coderPrompt,
   findingsFormatPrompt,
   parsePlan,
+  protectedEdit,
   planPrompt,
   parseSteps,
   parseUnfinished,
@@ -743,6 +744,7 @@ export function createFastLane(ops: Ops) {
         answers: state.answers ?? [],
         template: known.adrTemplate,
         docs: docsSection(known, PRIMITIVES_USE.plan),
+        protectedPaths: config.paths.protected,
       };
 
       // An agent never records a decision the human did not make: no answer, no ADR.
@@ -764,11 +766,17 @@ export function createFastLane(ops: Ops) {
         ),
       );
 
-      if (!drafted)
+      // A plan that edits a protected path is as unusable as none: a work item can't change them.
+      const refused = (d: typeof drafted) =>
+        d && protectedEdit(d.plan.summary, config.paths.protected);
+
+      const refusal = refused(drafted);
+
+      if (!drafted || refusal)
         // The planner gave nothing usable: the human or the driver writes it, as before.
         return suspend({
           kind: "plan",
-          message: `The planner gave no usable plan. Write it here, or ask the driver.${why ? `\n${why}` : ""}`,
+          message: `${refusal || "The planner gave no usable plan."} Write it here, or ask the driver.${why ? `\n${why}` : ""}`,
           issue: state.issue,
         });
 
@@ -830,7 +838,7 @@ export function createFastLane(ops: Ops) {
             ),
           );
 
-          if (!revised) break;
+          if (!revised || refused(revised)) break;
 
           drafted = revised;
           await measure(state, { planRevisions: 1 });
