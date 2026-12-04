@@ -11,7 +11,7 @@ writeFileSync(
     repo: "example/service",
     base: "main",
     paths: { tests: ["**/*_test.go"], protected: [".factory/**"], sensitive: ["go.mod"] },
-    sandbox: { kit: "shell", cpus: 2, memory: "2g", allowlist: [], maxConcurrent: 1 },
+    sandbox: { kit: "docker.io/sbx/shell:1.0.3", cpus: 2, memory: "2g", allowlist: [], maxConcurrent: 1 },
     commands: {
       changedCode: ["**/*.go"],
       setup: [["go", "mod", "download"]],

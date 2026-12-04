@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { pinned, SHELL_KIT } from "./kit.ts";
 
 /** Where the factory's own code, skills and trackers live. */
 export const installRoot = resolve(
@@ -110,7 +111,10 @@ export const Config = z.strictObject({
     kit: z
       .string()
       .min(1)
-      .regex(/^[a-zA-Z0-9][a-zA-Z0-9_./:@-]*$/),
+      .regex(/^[a-zA-Z0-9][a-zA-Z0-9_./:@-]*$/)
+      .refine(pinned, {
+        message: `pin a kit version (for example ${SHELL_KIT}): a bare name or :latest follows whatever is published that day`,
+      }),
     cpus: z.number().int().positive(),
     memory: z
       .string()

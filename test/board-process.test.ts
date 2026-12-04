@@ -18,7 +18,7 @@ test('background boards are per-project; stopping one never stops another or an 
     await mkdir(join(root, '.factory'), { recursive: true });
     await writeFile(join(root, '.factory/config.json'), JSON.stringify({
       base: 'main', paths: { tests: ['**/*.test.ts'] },
-      sandbox: { kit: 'shell', cpus: 1, memory: '2g', maxConcurrent: 1 },
+      sandbox: { kit: 'docker.io/sbx/shell:1.0.3', cpus: 1, memory: '2g', maxConcurrent: 1 },
       commands: { changedCode: ['**/*.ts'], gates: [['node', '--test']] },
     }));
     return root;

@@ -1,3 +1,4 @@
+import { pinned } from '../src/kit.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -110,4 +111,12 @@ test('the editor setup offers opens the worktree without plugins, Neovim in the 
   assert.deepEqual(editorCommand('nvim', '/usr/bin/xdg-terminal-exec'), ['/usr/bin/xdg-terminal-exec', 'nvim', '--clean']);
   assert.deepEqual(editorCommand('nvim', 'ghostty'), ['ghostty', '-e', 'nvim', '--clean']);
   assert.equal(editorCommand('nvim', ''), undefined);
+});
+
+test('a sandbox kit must name its version', () => {
+  assert.ok(pinned('docker.io/sbx/shell:1.0.3'));
+  assert.ok(pinned(`myorg/kit@sha256:${'a'.repeat(64)}`));
+  assert.ok(!pinned('shell'));
+  assert.ok(!pinned('docker.io/sbx/shell:latest'));
+  assert.ok(!pinned('localhost:5000/kit'));
 });

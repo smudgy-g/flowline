@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SHELL_KIT } from "./kit.ts";
 import { choose, fail, info, intro, note, ok, outro, warn, yesNo } from "./ui.ts";
 import { gitHint, promptlessGit } from "./worktree-git.ts";
 
@@ -106,7 +107,7 @@ const template = (base: string) => ({
     sensitive: [],
   },
   sandbox: {
-    kit: "shell",
+    kit: SHELL_KIT,
     cpus: 2,
     memory: "2g",
     allowlist: [],
