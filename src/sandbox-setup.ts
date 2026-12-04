@@ -261,7 +261,9 @@ export function excerpt(output: string, n = 4) {
   const lines = output
     .split("\n")
     .map((l) => l.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    // Chromium's own log lines ("[30:30:1204/102220.084491:ERROR:dbus/…]") are noise, not the failure.
+    .filter((l) => !/^\[\d+:\d+:\d+\/[\d.]+:[A-Z]+:/.test(l));
 
   if (/^Node\.js v\d/.test(lines.at(-1) ?? "")) lines.pop();
 

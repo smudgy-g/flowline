@@ -183,6 +183,7 @@ test('a failure is summarised by its error lines, not the Node version a crash e
 
   assert.deepEqual(excerpt(crash), ["Error: Cannot find module '/home/agent/work/node_modules/pnpm/bin/pnpm.cjs'"]);
   assert.deepEqual(excerpt('a\nb\nc\nd\ne\n\nNode.js v24.14.0\n'), ['b', 'c', 'd', 'e'], 'no error lines: the last few');
+  assert.deepEqual(excerpt('[30:30:1204/102220.084491:ERROR:dbus/object_proxy.cc:573] Failed to call method\nrm: cannot remove \'x\': Permission denied\n'), ["rm: cannot remove 'x': Permission denied"], 'Chromium log lines are dropped');
 });
 
 test('only bare hostnames not yet allowed are taken from a blocked-host failure', () => {
