@@ -28,6 +28,7 @@ import {
   describeFindings,
   draftPrBody,
   parseFindings,
+  parsePrimitives,
   reviewPrompt,
   workItemName,
   laneOf,
@@ -691,6 +692,8 @@ export function createFastLane(ops: Ops) {
           : state.plan;
 
       const known = await ops.knowledge(state.baseline);
+      const listed = parsePrimitives(known.primitives ?? "");
+      const catalog = Array.isArray(listed) ? listed : [];
 
       const knowledge = {
         adrs: adrSection(known.adrs),
@@ -806,7 +809,10 @@ export function createFastLane(ops: Ops) {
         questions: drafted.questions,
         reliedOn: drafted.reliedOn,
         adrs: drafted.adrs,
-        usesPrimitives: drafted.usesPrimitives,
+        usesPrimitives: drafted.usesPrimitives.map((id) => {
+          const entry = catalog.find((p) => p.id === id);
+          return entry ? `${entry.name} (${id})` : id;
+        }),
         newPrimitives: drafted.newPrimitives,
         ...(reviews && {
           findings: reviews.findings,
@@ -1283,7 +1289,7 @@ export function createFastLane(ops: Ops) {
             await ops.record(
               state.worktree,
               `Dropped ${dropped.length} proposed catalog entr${dropped.length > 1 ? "ies" : "y"}`,
-              dropped.map((c) => `${c.entry.name}: ${c.dropped}`).join("\n"),
+              dropped.map((c) => `${c.entry.id}: ${c.dropped}`).join("\n"),
             );
 
           await setState({

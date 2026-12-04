@@ -21,20 +21,22 @@ Read whatever exists: the README and contributing guide, `AGENTS.md`, `CLAUDE.md
 A YAML list. Each entry:
 
 ```yaml
-- name: http client
+- id: http-client
+  name: HTTP client
   path: src/lib/http.ts
   use: every outbound HTTP call; retries and auth headers are already here
   not: browser fetches from the UI (use src/ui/api.ts)
   adrs: ["0004"]
 ```
 
-- `name`, `path` and `use` are required; `not` and `adrs` only when they say something.
+- `id`, `name`, `path` and `use` are required; `not` and `adrs` only when they say something.
+- `id` is the entry's key: kebab-case (`http-client`), unique in the file, and never changed once written, since plans refer to it. `name` is the label people read.
 - `path` is a real file or folder, relative to the repository root.
 - `use` says when to reach for it and what it already does, so nobody writes it again. `not` says where it is the wrong choice, and what to use instead.
 - `adrs` lists the numbers of the ADRs in `.factory/docs/adrs/` that decided it, quoted.
 - **Keep it short:** real reusable building blocks only, usually 5 to 20. Not every file, not every exported function, not framework features anyone would know. When unsure, leave it out.
 
-If the file already exists, start from it: keep the entries that are still right, fix the wrong ones, drop the ones whose path is gone.
+If the file already exists, start from it: keep the entries that are still right (and their ids), fix the wrong ones, drop the ones whose path is gone.
 
 ## 3. Write `.factory/docs/context.md`
 

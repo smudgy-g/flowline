@@ -282,8 +282,14 @@ export const CONTEXT_PATH = ".factory/docs/context.md";
 
 const text = z.string().trim().min(1);
 
-/** One catalog entry. ADR numbers stay strings: the catalog is read with YAML's failsafe schema, so `0004` stays 0004. */
+/**
+ * One catalog entry: `id` is its stable kebab-case key (plans and dedupe use it; it never changes), `name` a label.
+ * ADR numbers stay strings: the catalog is read with YAML's failsafe schema, so `0004` stays 0004.
+ */
 export const Primitive = z.object({
+  id: z
+    .string()
+    .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "id must be kebab-case, like http-client"),
   name: text,
   path: text,
   use: text,
@@ -299,6 +305,11 @@ export function parsePrimitives(yaml: string): Primitive[] | { error: string } {
       .array(Primitive)
       .safeParse(parseYaml(yaml, { schema: "failsafe" }) ?? []);
 
+    const ids = parsed.success ? parsed.data.map((p) => p.id) : [];
+    const duplicate = ids.find((id, i) => ids.indexOf(id) !== i);
+
+    if (duplicate) return { error: `id ${duplicate} is listed twice` };
+
     return parsed.success
       ? parsed.data
       : {
@@ -313,7 +324,7 @@ export function parsePrimitives(yaml: string): Primitive[] | { error: string } {
 
 /** What each role is told to do with the catalog. */
 export const PRIMITIVES_USE = {
-  plan: 'Name the primitives this plan uses in the json block\'s usesPrimitives, by name. If the plan adds a reusable module the rest of the project should use too, propose its catalog entry in newPrimitives, in the catalog\'s shape ({"name","path","use","not"?,"adrs"?}); the human confirms it with the outcome if its path is in the change. When the issue, the human\'s answers or an ADR you draft say a new module is meant for reuse, propose it. Most plans add none: then newPrimitives is [].',
+  plan: 'Name the primitives this plan uses in the json block\'s usesPrimitives, by id. If the plan adds a reusable module the rest of the project should use too, propose its catalog entry in newPrimitives, in the catalog\'s shape ({"id","name","path","use","not"?,"adrs"?}, with a new kebab-case id the catalog does not list); the human confirms it with the outcome if its path is in the change. When the issue, the human\'s answers or an ADR you draft say a new module is meant for reuse, propose it. Most plans add none: then newPrimitives is [].',
   code: "Reuse a listed primitive rather than writing a new one.",
   review:
     "New code that duplicates a listed primitive is a finding naming the primitive to use instead; its severity is your call.",
@@ -358,10 +369,10 @@ export function docsFindings(
 
   return [
     ...catalog.flatMap((p) => [
-      ...(exists(p.path) ? [] : [`${p.name}: ${p.path} does not exist`]),
+      ...(exists(p.path) ? [] : [`${p.id}: ${p.path} does not exist`]),
       ...(p.adrs ?? [])
         .filter((n) => !resolves(n))
-        .map((n) => `${p.name}: ADR ${n} does not exist`),
+        .map((n) => `${p.id}: ADR ${n} does not exist`),
     ]),
     ...adrs.flatMap(({ name, text }) => {
       const to = /superseded by\W*(\d+)/i.exec(

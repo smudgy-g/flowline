@@ -12,7 +12,7 @@
 //   flowline board start|stop             background board for this repo, with its own port
 //   flowline model <role> <provider/model>  switch planner/coder/review/tester, even while the board runs
 //   flowline check <item|file>            is a work item ready to start? names what is missing (read-only)
-//   flowline check docs                   catalog paths and ADR links in .factory/docs/ that no longer resolve
+//   flowline check docs                   bad catalog ids, and catalog paths and ADR links in .factory/docs/ that no longer resolve
 //   flowline start <item>                 start a run for a work item
 //   flowline status [<item>]              list runs, or show what one is waiting for
 //   flowline inspect <item> [--diff]      the item's worktree, sandbox and changed files; --diff prints the diff

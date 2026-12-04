@@ -841,7 +841,7 @@ test("the base branch's ADRs reach the planner, coder and reviewer, a superseded
 test("the catalog and context.md reach the planner, coder and reviewer; a missing one leaves the prompts as before", async () => {
   const { ops, world } = fakeWorld();
   world.gateFailures = 0;
-  world.primitives = "- name: job queue\n  path: src/jobs/queue.ts\n  use: any work slower than a request\n";
+  world.primitives = "- id: job-queue\n  name: job queue\n  path: src/jobs/queue.ts\n  use: any work slower than a request\n";
   world.context = "- basket: what the docs call an order";
   world.plannerReply = "```json\n" + JSON.stringify({ summary: "s", tests: "t" }) + "\n```";
   const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
@@ -870,16 +870,16 @@ test("a catalog entry proposed with the plan is shown, confirmed with the outcom
   world.gateFailures = 0;
   world.files = ["src/slack.ts"];
   world.uatResults = ["passed"];
-  world.primitives = "- name: job queue\n  path: src/jobs/queue.ts\n  use: slow work\n";
-  const entry = { name: "slack client", path: "src/slack.ts", use: "every Slack call; fails fast" };
+  world.primitives = "- id: job-queue\n  name: Job queue\n  path: src/jobs/queue.ts\n  use: slow work\n";
+  const entry = { id: "slack-client", name: "slack client", path: "src/slack.ts", use: "every Slack call; fails fast" };
   world.plannerReply =
-    "```json\n" + JSON.stringify({ summary: "s", tests: "t", usesPrimitives: ["job queue"], newPrimitives: [entry, { name: "no path" }] }) + "\n```";
+    "```json\n" + JSON.stringify({ summary: "s", tests: "t", usesPrimitives: ["job-queue", "gone"], newPrimitives: [entry, { id: "no-path", name: "no path" }] }) + "\n```";
   const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
   const fx = () => createFactory(ops, db);
   const id = runIdFor("19");
 
   let v = await start(fx(), "19");
-  assert.deepEqual(v.waiting?.usesPrimitives, ["job queue"]);
+  assert.deepEqual(v.waiting?.usesPrimitives, ["Job queue (job-queue)", "gone"], "shown as name (id)");
   assert.deepEqual(v.waiting?.newPrimitives, [entry], "an entry missing a required field is dropped");
   v = await resume(fx(), id, { approve: true });
   assert.deepEqual(v.waiting?.catalog, [{ entry }]);
@@ -895,9 +895,9 @@ test("a proposed catalog entry whose path is not in the change is dropped at the
   const { ops, world } = fakeWorld();
   world.gateFailures = 0;
   world.uatResults = ["passed"];
-  const slack = { name: "slack client", path: "src/slack.ts", use: "every Slack call" };
-  const cache = { name: "cache", path: "src/lib/cache.ts", use: "memoised lookups" };
-  const queue = { name: "job queue", path: "src/jobs/", use: "slow work" };
+  const slack = { id: "slack-client", name: "slack client", path: "src/slack.ts", use: "every Slack call" };
+  const cache = { id: "cache", name: "cache", path: "src/lib/cache.ts", use: "memoised lookups" };
+  const queue = { id: "job-queue", name: "job queue", path: "src/jobs/", use: "slow work" };
   world.plannerReply =
     "```json\n" + JSON.stringify({ summary: "s", tests: "t", newPrimitives: [slack, cache, queue] }) + "\n```";
   world.files = ["server/a.ts", "src/lib/cache.ts"];
