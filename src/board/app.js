@@ -376,7 +376,7 @@ function detail(c) {
   if (c.kind === "running")
     return [
       `${overdue(c) ? `<div class="why red"><b>This is taking much longer than usual.</b> Check the worker and the latest output below. Tests are stopped after 40 min.</div>` : ""}
-     <div class="why blue">${esc(c.status)} for ${esc(ago(c.since))}. Nothing for you to do yet; the card moves when it's done.${c.lane?.cycles ? `\nBuild round ${c.lane.cycles}.` : ""}</div>
+     <div class="why blue">${esc(c.status)}${ago(c.since) && ago(c.since) !== "just now" ? ` for ${esc(ago(c.since))}` : ""}. Nothing for you to do yet; the card moves when it's done.${c.lane?.cycles ? `\nBuild round ${c.lane.cycles}.` : ""}</div>
      ${c.column === "Tests" ? `<h3>Live output</h3><pre class="diff" id="log" style="max-height:340px;overflow-y:auto;border:1px solid var(--line);border-radius:6px"></pre>` : ""}
      ${historyBlock(c)}${stepsBlock(c)}${coderBlock(c)}${planBlock(c.lane?.plan)}${issueBlock(c)}`,
       "",
@@ -694,7 +694,7 @@ function openCard(id) {
   shown = key(c);
   const [body, actions] = detail(c);
   document.getElementById("drawer-body").innerHTML = `
-    <div class="top"><div><div class="sub">${esc(c.issue)}${c.many && c.column !== "Items" ? ` · on ${esc(c.factory)}` : ""}${c.url ? ` · <a href="${esc(c.url)}" target="_blank">work item</a>` : ""}${c.lane?.workItem ? ` · ${esc(c.lane.workItem)}` : ""}</div><h2>${esc(c.title)}</h2></div>
+    <div class="top"><div><div class="sub">${esc(c.issue)}${c.many && c.column !== "Items" ? ` · on ${esc(c.factory)}` : ""}${c.url ? ` · <a href="${esc(c.url)}" target="_blank">work item</a>` : ""}${c.lane?.workItem ? ` · branch <code>${esc(c.lane.workItem)}</code>` : ""}</div><h2>${esc(c.title)}</h2></div>
 <button class="close" onclick="closeCard()">×</button></div>
     ${stepsBar(c)}<div class="content">${body}${frictionBlock(c)}</div>`;
   document.getElementById("actions").innerHTML =
