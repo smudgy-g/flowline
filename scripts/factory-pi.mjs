@@ -1,4 +1,5 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { basename, dirname, join, matchesGlob, relative, resolve, sep } from 'node:path'
@@ -39,7 +40,7 @@ const setupFiles = SETUP_FILES.filter(f => !setupScope || setupScope.includes(f)
 const inside = (dir, file) => file === dir || file.startsWith(`${dir}${sep}`)
 
 // Shell is deliberately unavailable: shell grammar cannot be reliably guarded by a
-// deny-list, and would permit out-of-worktree writes.
+// deny-list, and would permit out-of-worktree writes. `delete` (ours, below) is guarded as a write.
 // Reads stay in the worktree (and the migrations) so a session never reaches the
 // VM's logins, the factory's UAT specs, or other tasks.
 // `codemode` runs a script whose tool calls come back through this guard one by one (Pi's nested tool calls),
@@ -47,12 +48,12 @@ const inside = (dir, file) => file === dir || file.startsWith(`${dir}${sep}`)
 export function authorizeTool(worktree, role, event, readRoots = readable, tests = testPaths, setup = setupFiles) {
   if (event.toolName === 'codemode') return undefined
 
-  if (event.toolName === 'bash' || !['read', 'grep', 'find', 'ls', 'edit', 'write'].includes(event.toolName))
+  if (event.toolName === 'bash' || !['read', 'grep', 'find', 'ls', 'edit', 'write', 'delete'].includes(event.toolName))
     return { block: true, reason: 'Unapproved tool' }
 
   const root = realpathSync(worktree)
 
-  if (!['edit', 'write'].includes(event.toolName)) {
+  if (!['edit', 'write', 'delete'].includes(event.toolName)) {
     const target = realish(toolPath(root, event.input.path))
     const roots = [root, ...readRoots.filter(existsSync).map(dir => realpathSync(dir))]
     return roots.some(dir => inside(dir, target)) ? undefined : { block: true, reason: 'Outside worktree' }
@@ -90,6 +91,20 @@ export function authorizeTool(worktree, role, event, readRoots = readable, tests
     return { block: true, reason: 'Tester writes tests only' }
 
   return undefined
+}
+
+/** The `delete` tool: one file, or an empty directory, at a path authorizeTool allowed. Never recursive. */
+export function deletePath(worktree, path) {
+  const file = toolPath(realpathSync(worktree), path)
+  const stat = lstatSync(file, { throwIfNoEntry: false })
+
+  if (!stat) throw new Error(`${path} does not exist`)
+
+  if (!stat.isDirectory()) unlinkSync(file)
+  else if (readdirSync(file).length) throw new Error(`${path} is not empty: delete its files first`)
+  else rmdirSync(file)
+
+  return `Deleted ${path}`
 }
 
 // What the task changed: uncommitted files, and commits since the base.
@@ -165,6 +180,9 @@ export async function loadFactoryResources(worktree, role = 'review') {
 
   const sdk = await import(pathToFileURL(join(dist, 'index.js')).href)
 
+  // Pi's own TypeBox, for the delete tool's schema.
+  const { Type } = await import(pathToFileURL(createRequire(join(dist, 'index.js')).resolve('typebox')).href)
+
   // As the pi CLI does at start-up: honour HTTPS_PROXY (the factory VM's egress proxy). No-op without one.
   ;(await import(pathToFileURL(join(dist, 'core/http-dispatcher.js')).href)).configureHttpDispatcher()
 
@@ -174,7 +192,20 @@ export async function loadFactoryResources(worktree, role = 'review') {
     // would be listed to the agent, which cannot read files outside the worktree.
     noSkills: true, additionalSkillPaths: [join(worktree, '.agents/skills')],
     extensionFactories: [sdk.createCodemodeExtension({ models: false }), (pi) => {
+      // Every call, nested codemode calls and our own `delete` included, passes Pi's tool_call hook.
       pi.on('tool_call', (event) => authorizeTool(worktree, role, event))
+      pi.registerTool({
+        name: 'delete', label: 'delete', description: 'Delete a file, or an empty directory, in the worktree.',
+        promptSnippet: 'Delete a file or an empty directory',
+        parameters: Type.Object({ path: Type.String({ description: 'Path to the file or empty directory to delete' }) }),
+        async execute(_id, { path }) {
+          const denied = authorizeTool(worktree, role, { toolName: 'delete', input: { path } })
+
+          if (denied) throw new Error(denied.reason)
+
+          return { content: [{ type: 'text', text: deletePath(worktree, path) }], details: undefined }
+        },
+      })
     }],
   })
 
@@ -317,7 +348,7 @@ async function main() {
   const { session } = await sdk.createAgentSession({
     cwd: worktree, model, modelRuntime: runtime, resourceLoader: loader,
     tools: role === 'review' || role === 'planner' ? ['read', 'grep', 'find', 'ls', 'codemode']
-      : ['read', 'grep', 'find', 'ls', 'edit', 'write', 'codemode'],
+      : ['read', 'grep', 'find', 'ls', 'edit', 'write', 'delete', 'codemode'],
     sessionManager: sdk.SessionManager.inMemory(),
   })
 

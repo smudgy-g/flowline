@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import { strict as assert } from 'node:assert'
-import { mkdtempSync, mkdirSync, symlinkSync, rmSync, writeFileSync, chmodSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, symlinkSync, rmSync, writeFileSync, chmodSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { authorizeTool, coderSkills, fallbackReason, modelPolicy, piDist, promptWithFallback, requireSkills } from './factory-pi.mjs'
+import { authorizeTool, coderSkills, deletePath, fallbackReason, modelPolicy, piDist, promptWithFallback, requireSkills } from './factory-pi.mjs'
 
 test('Pi SDK resolves a normal global install, then a managed install', () => {
   const root = mkdtempSync(join(tmpdir(), 'factory-pi-install-'))
@@ -90,9 +90,33 @@ test('Pi tool guard restricts writes, symlinks, shell, and review roles', () => 
     assert.match(authorizeTool(root, 'coder', call('write', '.agents/artefacts/factory'))?.reason, /history is read-only/)
     assert.match(authorizeTool(root, 'coder', call('edit', '.agents/artefacts/stack/design.md'))?.reason, /history is read-only/)
     assert.equal(authorizeTool(root, 'coder', call('write', '.agents/artefacts/notes.md')), undefined)
+    assert.equal(authorizeTool(root, 'coder', call('delete', 'tests')), undefined)
+    assert.match(authorizeTool(root, 'coder', call('delete', '.'))?.reason, /Outside/)
+    assert.match(authorizeTool(root, 'coder', call('delete', '../outside'))?.reason, /Outside/)
+    assert.match(authorizeTool(root, 'coder', call('delete', '.git/HEAD'))?.reason, /Git metadata/)
+    assert.match(authorizeTool(root, 'coder', call('delete', 'escape'))?.reason, /Symlink/)
+    assert.match(authorizeTool(root, 'coder', call('delete', '.agents/artefacts/factory/history.md'))?.reason, /history is read-only/)
+    assert.match(authorizeTool(root, 'review', call('delete', 'tests'))?.reason, /Read-only/)
+    assert.match(authorizeTool(root, 'planner', call('delete', 'tests'))?.reason, /Read-only/)
+    assert.match(authorizeTool(root, 'tester', call('delete', 'app.vue'), [], ['**/*_test.go'])?.reason, /Tester/)
+    assert.equal(authorizeTool(root, 'tester', call('delete', 'main_test.go'), [], ['**/*_test.go']), undefined)
     // Pi drops a leading '@' and expands '~', so these are the home folder and /etc, not the worktree.
     assert.match(authorizeTool(root, 'coder', call('write', '~/.bashrc'))?.reason, /Outside/)
     assert.match(authorizeTool(root, 'coder', call('write', '@/etc/hosts'))?.reason, /Outside/)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('delete removes a file or an empty directory, never a non-empty one', () => {
+  const root = mkdtempSync(join(tmpdir(), 'factory-delete-'))
+
+  try {
+    mkdirSync(join(root, 'dir'))
+    writeFileSync(join(root, 'dir/file.ts'), '')
+    assert.throws(() => deletePath(root, 'dir'), /not empty/)
+    assert.equal(deletePath(root, 'dir/file.ts'), 'Deleted dir/file.ts')
+    assert.equal(deletePath(root, 'dir'), 'Deleted dir')
+    assert.equal(existsSync(join(root, 'dir')), false)
+    assert.throws(() => deletePath(root, 'dir'), /does not exist/)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
