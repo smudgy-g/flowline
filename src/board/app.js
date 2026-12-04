@@ -253,7 +253,7 @@ function historyBlock(c) {
     .filter((entry) => entry.trim())
     .reverse();
 
-  return `<details open><summary>History: ${entries.length} entries, newest first</summary><div style="padding:0 12px 12px;max-height:420px;overflow:auto;white-space:pre-wrap;font-size:12px">${entries.map((entry) => esc(entry.trim())).join("\n\n")}</div></details>`;
+  return `<details><summary>History: ${entries.length} entries, newest first</summary><div style="padding:0 12px 12px;max-height:420px;overflow:auto;white-space:pre-wrap;font-size:12px">${entries.map((entry) => esc(entry.trim())).join("\n\n")}</div></details>`;
 }
 
 function stepsBlock(c) {
@@ -437,9 +437,8 @@ function detail(c) {
  ${notes.length ? `<h3>Review notes (medium and low, not blocking: send it back if one matters)</h3><ul>${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
  <h3>Changed files · build round ${c.lane?.cycles ?? "?"}</h3>
  <ul class="files">${files.map((f) => `<li id="stat-${esc(f)}"><span>${esc(f)}</span>${sensitive.includes(f) ? '<span class="tag">sensitive</span>' : isTest(f) ? '<span class="tag test">test</span>' : ""}</li>`).join("")}</ul>
- <div id="diff" class="muted">Loading the diff…</div>
- ${historyBlock(c)}${stepsBlock(c)}${coderBlock(c)}${planBlock(c.lane?.plan)}
- <p class="muted">Or open it in your editor: <code>wx open ${esc(c.lane?.workItem)}</code></p>`,
+ <div class="open-diff"><a class="btn" href="${esc(c.at)}/board/diff/${esc(c.issue)}/page" target="_blank">Open the diff</a>${EDITOR && !c.at ? `<button class="btn" onclick="openEditor()">Open in editor</button>` : ""}</div>
+ ${planBlock(c.lane?.plan)}${historyBlock(c)}${stepsBlock(c)}${coderBlock(c)}`,
       decision(
         "Approve change",
         "To send it back instead, say what's wrong",
@@ -540,10 +539,30 @@ async function pauseRun(on) {
   await post(`${c.at}/board/pause/${c.issue}`, { on });
 }
 
-// The body's sections are what the lane reads, whatever the tracker stores them in: the server fills these in
-// from rules.ts (itemTemplate), the same sections intake checks.
-const TEMPLATES = JSON.parse(decodeURIComponent("{{templates}}"));
-const TEMPLATE = (stack) => TEMPLATES[stack ? "stack" : "item"];
+// New item and New stack: a form, one field per section. The server writes the sections the lane reads
+// (rules.ts itemBody) and checks them as intake does before it creates anything.
+
+// A list field (Acceptance, a PR's Acceptance): one input per entry. Enter adds the next.
+const listRow = (placeholder) =>
+  `<div class="row"><input placeholder="${esc(placeholder)}" onkeydown="if (event.key === 'Enter') { event.preventDefault(); addRow(this.closest('.rows')); }"><button type="button" class="icon" title="Remove" onclick="this.parentElement.remove()">×</button></div>`;
+
+const listField = (cls, label, hint, placeholder) =>
+  `<div class="field">${label}<span class="hint">${hint}</span><div class="rows ${cls}" data-placeholder="${esc(placeholder)}">${listRow(placeholder)}</div><button type="button" class="btn small" onclick="addRow(this.previousElementSibling)">+ Add</button></div>`;
+
+function addRow(rows) {
+  rows.insertAdjacentHTML("beforeend", listRow(rows.dataset.placeholder));
+  rows.lastElementChild.querySelector("input").focus();
+}
+
+const textField = (id, label, hint, rows = 3) =>
+  `<label class="field">${label}<span class="hint">${hint}</span><textarea id="${id}" rows="${rows}"></textarea></label>`;
+
+const memberBlock = () =>
+  `<fieldset class="member"><legend></legend>
+<div class="member-tools"><button type="button" class="icon" title="Move up" onclick="const m = this.closest('.member'); m.previousElementSibling?.before(m)">↑</button><button type="button" class="icon" title="Move down" onclick="const m = this.closest('.member'); m.nextElementSibling?.after(m)">↓</button><button type="button" class="icon" title="Remove" onclick="this.closest('.member').remove()">×</button></div>
+<label class="field">Title<input class="m-title" placeholder="What this PR changes" autocomplete="off"></label>
+<label class="check"><input type="checkbox" class="m-hand"> I'll do this one by hand (the factory skips it, a migration for example)</label>
+${listField("m-acceptance", "Acceptance", "Required unless done by hand.", "An observable fact that shows this PR is done")}</fieldset>`;
 
 function newItem(stack) {
   openId = null;
@@ -551,10 +570,14 @@ function newItem(stack) {
     <div class="top"><div><div class="sub">new ${stack ? "stack" : "work item"}</div>
 <h2>${stack ? "A feature as several changes" : "One outcome to deliver"}</h2></div>
 <button class="close" onclick="closeCard()">×</button></div>
-    <div class="content">
-<div class="why">Say why, the outcome, and the observable facts that show it is done. Out of scope and an implementation plan are optional.${stack ? " Under <code>PRs in order</code>, give each change, in order, a <code>####</code> heading over its own <code>#####</code> sections: Acceptance is required, any other it leaves out is the stack's. Mark any you will do yourself <code>(by hand)</code>." : ""}</div>
+    <div class="content form" id="new-form" data-stack="${stack ? "1" : ""}">
 <label class="field">Title<input id="new-title" placeholder="One line saying what changes" autocomplete="off"></label>
-<label class="field">Description<textarea id="new-body" rows="18" spellcheck="false">${esc(TEMPLATE(stack))}</textarea></label>
+${textField("new-why", "Why", "The problem or need behind it.")}
+${textField("new-outcome", "Outcome", "What is true when it is done.")}
+${listField("new-acceptance", "Acceptance", stack ? "The observable facts that show the whole feature is done." : "The observable facts that show it is done.", "An observable fact that shows it is done")}
+${textField("new-out", "Out of scope", "Optional. What this deliberately leaves alone.", 2)}
+${stack ? `<div class="field">PRs in order<span class="hint">One change each, run one after another. A PR uses the stack's Why, Outcome and Out of scope.</span><div id="new-members">${memberBlock()}</div><button type="button" class="btn small" onclick="document.getElementById('new-members').insertAdjacentHTML('beforeend', memberBlock())">+ Add PR</button></div>` : textField("new-plan", "Implementation plan", "Optional. How you would build it; the planner starts from this.", 4)}
+<label class="field">Lane<span class="hint">Standard adds plan review and a wider code review.</span><select id="new-lane"><option value="fast lane">Fast lane</option><option value="standard">Standard</option></select></label>
 <div id="new-error" class="why red" style="display:none"></div>
     </div>`;
   document.getElementById("actions").innerHTML =
@@ -563,30 +586,57 @@ function newItem(stack) {
   document.getElementById("new-title").focus();
 }
 
+const entries = (rows) =>
+  [...rows.querySelectorAll("input")]
+    .map((i) => i.value.trim())
+    .filter(Boolean);
+
 async function createItem() {
-  const title = document.getElementById("new-title").value.trim();
-  const body = document.getElementById("new-body").value.trim();
+  const form = document.getElementById("new-form");
+  const value = (id) => document.getElementById(id)?.value.trim() || undefined;
+  const title = value("new-title");
 
   const fail = (message) => {
     const el = document.getElementById("new-error");
     el.textContent = message;
     el.style.display = "";
+    el.scrollIntoView({ block: "nearest" });
   };
 
-  if (!title || !body)
-    return fail("A title and a description are both needed.");
+  if (!title) return fail("A title is needed.");
+
+  const item = {
+    why: value("new-why"),
+    outcome: value("new-outcome"),
+    acceptance: entries(form.querySelector(".new-acceptance")),
+    outOfScope: value("new-out"),
+    implementationPlan: value("new-plan"),
+    lane: value("new-lane"),
+    items: form.dataset.stack
+      ? [...form.querySelectorAll(".member")]
+          .map((m) => ({
+            title: m.querySelector(".m-title").value.trim(),
+            byHand: m.querySelector(".m-hand").checked,
+            acceptance: entries(m.querySelector(".m-acceptance")),
+          }))
+          .filter((m) => m.title || m.byHand || m.acceptance.length)
+      : undefined,
+  };
+
+  if (item.items?.some((m) => !m.title)) return fail("Every PR needs a title.");
 
   const r = await fetch("/board/new", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ title, body }),
+    body: JSON.stringify({ title, item }),
   });
 
   const data = await r
     .json()
     .catch(() => ({ error: "The tracker gave no reply" }));
 
-  if (!r.ok) return fail(`Could not create it: ${data.error}`);
+  if (!r.ok)
+    return fail(`Could not create it:\n${data.error.replace(/#+ /g, "")}`);
 
   closeCard();
   refresh();
@@ -815,49 +865,34 @@ function closeCard() {
 
 document.addEventListener("keydown", (e) => e.key === "Escape" && closeCard());
 
+// Only this board's own cards: a tunnelled peer's worktree is on another machine.
+const EDITOR = "{{editor}}" === "1";
+
+async function openEditor() {
+  const r = await fetch(`/board/editor/${opened().issue}`, { method: "POST" });
+
+  if (!r.ok)
+    showError((await r.json().catch(() => ({}))).error ?? r.statusText);
+}
+
+// The changed files' +/− counts; the diff itself opens on its own page (diff.html).
 async function loadDiff(c) {
   const text = await (await fetch(`${c.at}/board/diff/${c.issue}`)).text();
-  const el = document.getElementById("diff");
 
-  if (!el) return;
+  for (const f of text.split(/^(?=diff --git )/m)) {
+    const name = (f.match(/^\+\+\+ b\/(.+)$/m) ??
+      f.match(/^--- a\/(.+)$/m) ??
+      [])[1];
 
-  const files = text
-    .split(/^(?=diff --git )/m)
-    .filter((f) => f.startsWith("diff --git"));
+    const body = f.slice(f.indexOf("\n@@")).split("\n");
 
-  el.className = "";
-  el.innerHTML =
-    files
-      .map((f) => {
-        const name =
-          (f.match(/^\+\+\+ b\/(.+)$/m) ??
-            f.match(/^--- a\/(.+)$/m) ??
-            [])[1] ?? f.split("\n")[0];
-
-        const lines = f.split("\n"),
-          body = lines.slice(lines.findIndex((l) => l.startsWith("@@")));
-
-        const plus = body.filter((l) => l.startsWith("+")).length,
-          minus = body.filter((l) => l.startsWith("-")).length;
-
-        const stat = document.getElementById(`stat-${name}`);
-
-        if (stat)
-          stat.insertAdjacentHTML(
-            "afterbegin",
-            `<span class="plus">+${plus}</span><span class="minus">−${minus}</span>`,
-          );
-
-        const rows = body
-          .map(
-            (l) =>
-              `<div class="${l.startsWith("@@") ? "h" : l.startsWith("+") ? "a" : l.startsWith("-") ? "d" : ""}">${esc(l)}</div>`,
-          )
-          .join("");
-
-        return `<details ${isTest(name) ? "" : "open"}><summary>${esc(name)}</summary><pre class="diff">${rows}</pre></details>`;
-      })
-      .join("") || '<p class="muted">No differences.</p>';
+    document
+      .getElementById(`stat-${name}`)
+      ?.insertAdjacentHTML(
+        "afterbegin",
+        `<span class="plus">+${body.filter((l) => l.startsWith("+")).length}</span><span class="minus">−${body.filter((l) => l.startsWith("-")).length}</span>`,
+      );
+  }
 }
 
 async function act(action) {
