@@ -689,6 +689,19 @@ export function boardRoutes(factory: () => Factory) {
       handler: async (c) => c.html(await readFile(new URL("./board/diff.html", import.meta.url), "utf8")),
     }),
 
+    // The work item's body, for a card that has not started yet.
+    registerApiRoute("/board/item/:issue", {
+      method: "GET",
+      requiresAuth: false,
+      handler: async (c) => {
+        try {
+          return c.text((await tracker.read(itemId(c.req.param("issue")))).body);
+        } catch (err) {
+          return c.json({ error: (err as Error).message }, 500);
+        }
+      },
+    }),
+
     registerApiRoute("/board/log/:issue", {
       method: "GET",
       requiresAuth: false,

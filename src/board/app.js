@@ -357,7 +357,7 @@ function detail(c) {
 
   if (c.column === "Items" && c.stack)
     return [
-      `<div class="ask">A stack, not started. Starting reads its PR list; then you agree one technical design for the whole stack. Approving the design creates the sub-issues, and the PRs run one after another.</div>`,
+      `<div class="ask">A stack, not started. Starting reads its PR list; then you agree one technical design for the whole stack. Approving the design creates the sub-issues, and the PRs run one after another.</div><pre class="design" id="item-body">Reading the work item…</pre>`,
       startButtons(c, "Start stack"),
     ];
 
@@ -369,7 +369,7 @@ function detail(c) {
 
   if (c.column === "Items")
     return [
-      `<div class="ask">Not started. Starting reads the work item and sets up a run; then you agree a plan.</div>`,
+      `<div class="ask">Not started. Starting reads the work item and sets up a run; then you agree a plan.</div><pre class="design" id="item-body">Reading the work item…</pre>`,
       startButtons(c, "Start"),
     ];
 
@@ -706,6 +706,19 @@ function openCard(id) {
   if (c.waiting?.kind === "outcome-approval") loadDiff(c);
 
   loadLog();
+  loadItem(c);
+}
+
+// A card not yet started shows the work item itself, read through the tracker when opened.
+async function loadItem(c) {
+  const el = document.getElementById("item-body");
+
+  if (!el) return;
+
+  const r = await fetch(`${c.at}/board/item/${c.issue}`);
+  el.textContent = r.ok
+    ? await r.text()
+    : `Could not read the work item: ${(await r.json()).error}`;
 }
 
 async function loadLog() {
