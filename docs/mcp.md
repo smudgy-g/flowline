@@ -1,0 +1,30 @@
+# Flowline over MCP for your own agent
+
+`flowline mcp` is an MCP server on stdio for the agent you already work with (Claude Code, Codex, or any agent that speaks MCP). It lets that agent read the project's decisions and building blocks, fill in a work item from the template, check it, and file it through the configured tracker. It changes nothing else: runs, approvals and other items stay on the board and the CLI.
+
+## Register it
+
+Run this in the project, so the server finds its `.factory/config.json`:
+
+```sh
+claude mcp add flowline -- flowline mcp
+```
+
+Claude Code stores it for this project only (its default `local` scope). For another agent, register a stdio server named `flowline` whose command is `flowline mcp`, started in the project; see that agent's own MCP docs.
+
+## Tools
+
+| Tool | Arguments | What it does |
+| --- | --- | --- |
+| `read_docs` | `adr`? (a number such as `4` or `0004`, or a file name) | The terms (`context.md`), the primitives catalog and the list of ADRs; with `adr`, that ADR in full. |
+| `read_template` | `kind`: `item`, `stack` or `adr` | The body to fill in for a work item or a stack, or the ADR template. |
+| `check_item` | `title`, `body` | Ready, or each missing or invalid section, as `flowline check` reports it. Read-only. |
+| `create_item` | `title`, `body` | Files the item (a stack when the body has `### PRs in order`) through the tracker, as the board's **New item** does, and returns its id. An item that is not ready is refused and nothing is created. |
+
+The server tells the agent to create an item only when you asked for one, after `check_item` says it is ready. Start the new item from the board, or a single item with `flowline start <id>`.
+
+## What it reads and writes
+
+Docs and templates are read from the base branch (`base` in `.factory/config.json`), committed, as the runs see them: uncommitted edits to `.factory/docs/` are not shown. If the base branch does not exist locally, fetch it first.
+
+Items go through the configured [tracker](tracker.md), never straight into files: with `local` that writes `.factory/items/<id>.md`; with `github`, an issue.
