@@ -257,6 +257,12 @@ export const ADR_DIR = ".factory/docs/adrs";
 
 export type AdrFile = { name: string; text: string };
 
+/** An ADR's heading and Status line ("" when it has none); the title falls back to the file name. */
+export const adrMeta = ({ name, text }: AdrFile) => ({
+  title: /^#\s+(.+)$/m.exec(text)?.[1].trim() ?? name,
+  status: /^\W*Status:\W*(.+)$/im.exec(text)?.[1].trim() ?? "",
+});
+
 /**
  * The base branch's ADRs as a prompt section: an accepted one in full, a superseded one only as a line pointing at its
  * successor. "" when there are none.
@@ -264,13 +270,12 @@ export type AdrFile = { name: string; text: string };
 export function adrSection(adrs: AdrFile[]): string {
   if (!adrs.length) return "";
 
-  const entries = adrs.map(({ name, text }) => {
-    const status = /^\W*Status:\W*(.+)$/im.exec(text)?.[1].trim() ?? "";
-    const title = /^#\s+(.+)$/m.exec(text)?.[1].trim() ?? name;
+  const entries = adrs.map((adr) => {
+    const { status, title } = adrMeta(adr);
 
     return /^superseded/i.test(status)
       ? `- ${title}: ${status}.`
-      : text.trim();
+      : adr.text.trim();
   });
 
   return `## The project's decisions (ADRs in ${ADR_DIR} on the base branch)\nFollow the accepted ones; a superseded one is listed only to point at its successor.\n\n${entries.join("\n\n")}`;
