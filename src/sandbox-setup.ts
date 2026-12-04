@@ -350,7 +350,7 @@ export function changesSummary(
   ].join("\n");
 }
 
-/** A docs proposal at a glance: each catalog entry's name and path, context.md's headings with their terms, and the files. */
+/** A docs proposal at a glance: each catalog entry's name, id and path, context.md's headings with their terms, and the files. */
 export function docsSummary(
   primitives: string,
   context: string,
@@ -376,7 +376,9 @@ export function docsSummary(
 
   return [
     `${PRIMITIVES_PATH}: ${entries.length} entr${entries.length === 1 ? "y" : "ies"}`,
-    ...table(entries.map((e) => [e.name, `→ ${e.path}`])).map((l) => `  ${l}`),
+    ...table(entries.map((e) => [`${e.name} (${e.id})`, `→ ${e.path}`])).map(
+      (l) => `  ${l}`,
+    ),
     `${CONTEXT_PATH}: ${terms(areas.reduce((n, [, c]) => n + c, 0))}`,
     ...table(
       areas

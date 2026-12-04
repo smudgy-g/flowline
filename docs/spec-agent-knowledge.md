@@ -85,19 +85,22 @@ A short list of the project's building blocks, so agents reuse rather than reinv
 
 ```yaml
 # .factory/docs/primitives.yaml
-- name: http client
-  path: src/lib/http.ts
-  use: every outbound HTTP call; retries and auth headers are already here
-  not: browser fetches from the UI (use src/ui/api.ts)
-  adrs: [0004]
-- name: job queue
+- id: toast
+  name: Error toast
+  path: src/lib/toast.svelte.ts
+  use: Show a user-facing error from any page with showToast(message).
+  adrs: ["0001"]
+- id: job-queue
+  name: Job queue
   path: src/jobs/queue.ts
   use: any work slower than a request
 ```
 
+`id` is required, kebab-case, unique, and never changes: plans name the primitives they use by id, and a proposed entry is skipped if its id is already listed. `name` is the label people read; the board shows `name (id)`.
+
 **How it is used.**
 
-- The planner gets it with the item and names the primitives a plan uses.
+- The planner gets it with the item and names the primitives a plan uses, by id.
 - Reviewers get it and flag new code that duplicates a listed primitive.
 - An ADR that says "no" names the primitive that covers the need (`adrs` links back).
 

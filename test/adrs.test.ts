@@ -39,7 +39,7 @@ test("ADRs are read from the base branch and committed alone, numbered on from t
   await mkdir(join(base, ".factory/docs"), { recursive: true });
   await writeFile(
     join(base, ".factory/docs/primitives.yaml"),
-    "# Building blocks\n- name: job queue\n  path: src/jobs/queue.ts\n  use: slow work\n  adrs: [0003]\n",
+    "# Building blocks\n- id: job-queue\n  name: job queue\n  path: src/jobs/queue.ts\n  use: slow work\n  adrs: [0003]\n",
   );
   await writeFile(join(base, ".factory/docs/context.md"), "- basket: an order\n");
   await adr(base, "0001-use-cron.md", ADR("0001: Use cron"));
@@ -83,7 +83,7 @@ test("ADRs are read from the base branch and committed alone, numbered on from t
 
   const head = await realOps.commitAdrs(worktree, [
     "# NNNN: Retry Slack by hand\n\n- **Status:** accepted\n- **Date:** YYYY-MM-DD\n\n## Decision\n\nNo automatic retry.",
-  ], [{ name: "slack client", path: "src/slack.ts", use: "every Slack call", adrs: ["0005"] }]);
+  ], [{ id: "slack-client", name: "slack client", path: "src/slack.ts", use: "every Slack call", adrs: ["0005"] }]);
 
   assert.equal(git(worktree, "rev-parse", "HEAD^"), coder, "after the coder's change");
   assert.equal(
@@ -92,14 +92,14 @@ test("ADRs are read from the base branch and committed alone, numbered on from t
     "the ADR and the catalog, nothing else",
   );
   const catalog = await readFile(join(worktree, ".factory/docs/primitives.yaml"), "utf8");
-  assert.match(catalog, /^# Building blocks\n- name: job queue[\s\S]*adrs: \[ 0003 \]\n- name: slack client\n/, "appended, comment and ADR number kept");
+  assert.match(catalog, /^# Building blocks\n- id: job-queue\n[\s\S]*adrs: \[ 0003 \]\n- id: slack-client\n  name: slack client\n/, "appended, comment and ADR number kept");
   assert.equal(git(root, "--git-dir", "origin.git", "rev-parse", "42-item"), head, "pushed");
   const text = await readFile(join(worktree, ".factory/docs/adrs/0005-retry-slack-by-hand.md"), "utf8");
   assert.match(text, /^# 0005: Retry Slack by hand\n/);
   assert.match(text, /\*\*Date:\*\* \d{4}-\d{2}-\d{2}\n/);
 
-  // A name the catalog already lists is not added again; with nothing new, there is no commit.
-  const same = await realOps.commitAdrs(worktree, [], [{ name: "Slack client", path: "src/slack.ts", use: "again" }]);
+  // An id the catalog already lists is not added again; with nothing new, there is no commit.
+  const same = await realOps.commitAdrs(worktree, [], [{ id: "slack-client", name: "Slack messages", path: "src/slack.ts", use: "again" }]);
   assert.equal(same, head, "no commit for a duplicate entry");
-  assert.equal((await readFile(join(worktree, ".factory/docs/primitives.yaml"), "utf8")).match(/name: slack client/gi)?.length, 1);
+  assert.equal((await readFile(join(worktree, ".factory/docs/primitives.yaml"), "utf8")).match(/id: slack-client/g)?.length, 1);
 });

@@ -1117,7 +1117,7 @@ export const realOps: Ops = {
     for (const file of files)
       await writeFile(`${worktree}/${file.path}`, file.text);
 
-    // Approved catalog entries are appended to the branch's catalog, its comments and layout kept; a name the
+    // Approved catalog entries are appended to the branch's catalog, its comments and layout kept; an id the
     // catalog already lists is skipped.
     let added = 0;
 
@@ -1132,19 +1132,15 @@ export const realOps: Ops = {
       catalog.contents ??= catalog.createNode([]);
 
       const listed = new Set(
-        ((catalog.toJS() ?? []) as { name?: string }[]).map((e) =>
-          String(e?.name ?? "")
-            .trim()
-            .toLowerCase(),
+        ((catalog.toJS() ?? []) as { id?: string }[]).map((e) =>
+          String(e?.id ?? ""),
         ),
       );
 
       for (const entry of primitives) {
-        const name = entry.name.trim().toLowerCase();
+        if (listed.has(entry.id)) continue;
 
-        if (listed.has(name)) continue;
-
-        listed.add(name);
+        listed.add(entry.id);
         catalog.add(catalog.createNode(entry));
         added++;
       }

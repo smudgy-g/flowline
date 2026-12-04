@@ -273,13 +273,19 @@ test("the planner's reply carries the ADRs it relied on and its drafts; a draft 
   assert.deepEqual(parsed?.adrs, ["# NNNN: No queue"]);
 });
 
-test("the primitives catalog: name, path and use required, ADR numbers kept as written; bad YAML says why", () => {
+test("the primitives catalog: id, name, path and use required, ids kebab-case and unique, ADR numbers kept as written; bad YAML says why", () => {
   assert.deepEqual(
-    parsePrimitives("- name: http client\n  path: src/lib/http.ts\n  use: every outbound call\n  not: the UI\n  adrs: [0004]\n"),
-    [{ name: "http client", path: "src/lib/http.ts", use: "every outbound call", not: "the UI", adrs: ["0004"] }],
+    parsePrimitives("- id: http-client\n  name: http client\n  path: src/lib/http.ts\n  use: every outbound call\n  not: the UI\n  adrs: [0004]\n"),
+    [{ id: "http-client", name: "http client", path: "src/lib/http.ts", use: "every outbound call", not: "the UI", adrs: ["0004"] }],
   );
   assert.deepEqual(parsePrimitives(""), [], "an empty catalog");
-  assert.match((parsePrimitives("- name: x\n  path: y\n") as { error: string }).error, /0\.use/);
+  assert.match((parsePrimitives("- id: x\n  name: x\n  path: y\n") as { error: string }).error, /0\.use/);
+  assert.match((parsePrimitives("- name: x\n  path: y\n  use: u\n") as { error: string }).error, /0\.id/, "missing id");
+  assert.match((parsePrimitives("- id: Http Client\n  name: x\n  path: y\n  use: u\n") as { error: string }).error, /kebab-case/);
+  assert.match(
+    (parsePrimitives("- id: x\n  name: a\n  path: y\n  use: u\n- id: x\n  name: b\n  path: z\n  use: u\n") as { error: string }).error,
+    /id x is listed twice/,
+  );
   assert.match((parsePrimitives("name: x") as { error: string }).error, /array/);
   assert.ok("error" in (parsePrimitives("- [unclosed") as object));
 });
@@ -294,11 +300,11 @@ test("docs as prompt sections: context.md and the catalog with what to do with i
 
 test("the planner's reply names the primitives it uses and proposes valid catalog entries only", () => {
   const parsed = parsePlan(
-    '```json\n{"summary":"s","tests":"t","usesPrimitives":["job queue"],"newPrimitives":[{"name":"n","path":"p","use":"u"},{"name":"n"},"x"]}\n```',
+    '```json\n{"summary":"s","tests":"t","usesPrimitives":["job-queue"],"newPrimitives":[{"id":"n","name":"n","path":"p","use":"u"},{"name":"n","path":"p","use":"u"},{"name":"n"},"x"]}\n```',
   );
 
-  assert.deepEqual(parsed?.usesPrimitives, ["job queue"]);
-  assert.deepEqual(parsed?.newPrimitives, [{ name: "n", path: "p", use: "u" }]);
+  assert.deepEqual(parsed?.usesPrimitives, ["job-queue"]);
+  assert.deepEqual(parsed?.newPrimitives, [{ id: "n", name: "n", path: "p", use: "u" }]);
   assert.deepEqual(parsePlan('```json\n{"summary":"s","tests":"t"}\n```')?.newPrimitives, []);
 });
 
@@ -309,7 +315,7 @@ test("check docs: catalog paths that are gone, and catalog and superseded-by ADR
     { name: "0003-cron.md", text: "# 0003: Cron\n\n- **Status:** accepted\n" },
   ];
 
-  const catalog = "- name: queue\n  path: src/queue.ts\n  use: u\n  adrs: [0002, 7]\n- name: gone\n  path: src/gone.ts\n  use: u\n";
+  const catalog = "- id: queue\n  name: Queue\n  path: src/queue.ts\n  use: u\n  adrs: [0002, 7]\n- id: gone\n  name: Gone\n  path: src/gone.ts\n  use: u\n";
 
   assert.deepEqual(docsFindings(catalog, adrs, (p) => p === "src/queue.ts"), [
     "queue: ADR 7 does not exist",
@@ -318,6 +324,10 @@ test("check docs: catalog paths that are gone, and catalog and superseded-by ADR
   ]);
   assert.deepEqual(docsFindings("", [], () => false), [], "no catalog, no ADRs: nothing to report");
   assert.match(docsFindings("- name: x", [], () => true)[0], /primitives\.yaml is invalid/);
+  assert.match(
+    docsFindings("- id: q\n  name: a\n  path: p\n  use: u\n- id: q\n  name: b\n  path: p\n  use: u\n", [], () => true)[0],
+    /primitives\.yaml is invalid: id q is listed twice/,
+  );
 });
 
 test("friction: known kinds from the reply's last Friction block, at most three; none or no block is nothing", () => {

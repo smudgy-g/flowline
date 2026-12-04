@@ -433,7 +433,7 @@ function detail(c) {
       `<div class="ask">The change is built, tested and reviewed. <b>Read the diff and approve it</b>, or send it back with what's wrong. Approving pushes the branch and runs UAT.</div>
  <div class="checks"><span>Lint</span><span>Type check</span><span>Changed tests</span><span>Full test suite</span><span>Review: ${notes.length ? `${notes.length} note${notes.length > 1 ? "s" : ""}` : "no findings"}</span></div>
  ${sensitive.length ? `<div class="why"><b>${sensitive.length} sensitive file${sensitive.length > 1 ? "s" : ""}</b> matched the project's sensitive-path rules. Read ${sensitive.length > 1 ? "these" : "this one"} closely.</div>` : ""}
- ${catalog.length ? `<h3>Building blocks proposed with the plan: approving keeps the ✓ ones for the catalog</h3>${catalog.map((c) => `<div class="why">${c.dropped ? "✗" : "✓"} <b>${esc(c.entry.name)}</b> · ${esc(c.entry.path)}${c.dropped ? `: dropped, ${esc(c.dropped)}` : ": kept"}</div>`).join("")}` : ""}
+ ${catalog.length ? `<h3>Building blocks proposed with the plan: approving keeps the ✓ ones for the catalog</h3>${catalog.map((c) => `<div class="why">${c.dropped ? "✗" : "✓"} <b>${esc(c.entry.name)}</b> (${esc(c.entry.id)}) · ${esc(c.entry.path)}${c.dropped ? `: dropped, ${esc(c.dropped)}` : ": kept"}</div>`).join("")}` : ""}
  ${notes.length ? `<h3>Review notes (medium and low, not blocking: send it back if one matters)</h3><ul>${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
  <h3>Changed files · build round ${c.lane?.cycles ?? "?"}</h3>
  <ul class="files">${files.map((f) => `<li id="stat-${esc(f)}"><span>${esc(f)}</span>${sensitive.includes(f) ? '<span class="tag">sensitive</span>' : isTest(f) ? '<span class="tag test">test</span>' : ""}</li>`).join("")}</ul>
