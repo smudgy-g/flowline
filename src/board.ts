@@ -284,7 +284,12 @@ export async function card(
       ...base,
       column: step.column,
       kind: ask ? "needs" : v.waiting.kind === "paused" ? "paused" : "stuck",
-      status: ask ?? STUCK[v.waiting.kind] ?? "Stopped",
+      status:
+        ask ??
+        (v.waiting.conflict
+          ? "The reviewers disagree"
+          : STUCK[v.waiting.kind]) ??
+        "Stopped",
       waiting: v.waiting,
       token: tokenOf(v.waiting),
       newerUat:
