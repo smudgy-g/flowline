@@ -1044,6 +1044,7 @@ export const realOps: Ops = {
 
   inspect,
   fingerprint,
+  diff: branchDiff,
   record,
   friction: (worktree, delta) =>
     updateFriction(basename(worktree), (f) => addFriction(f, delta)),
