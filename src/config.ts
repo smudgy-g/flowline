@@ -171,6 +171,20 @@ export const Config = z.strictObject({
       standard: AcceptanceLevel.default("build"),
     })
     .prefault({}),
+  /** The size of one PR (docs/spec-ready-items.md section 3). */
+  pullRequests: z
+    .strictObject({
+      /** Added + removed lines one PR should stay within; a build stops past 1.2 times it. */
+      maxChangedLines: z.number().int().positive().default(400),
+      /** Over the limit at planning: `auto` splits into a stack, `ask` offers the split, `off` builds whole. */
+      split: z.enum(["auto", "ask", "off"]).default("auto"),
+      /**
+       * Globs the size count skips. Set, it replaces the defaults (lockfiles and snapshots, SIZE_IGNORED). Files
+       * `.gitattributes` marks `linguist-generated` are always skipped.
+       */
+      ignore: z.array(z.string().min(1)).optional(),
+    })
+    .prefault({}),
   skills: z
     .strictObject({
       /** Skill packs copied into each worktree's .agents/skills: a bare name ships with the factory, a path is yours. */
@@ -303,4 +317,5 @@ export const config = {
   },
   readable: raw.readable.map(at),
   editor: raw.editor,
+  pullRequests: raw.pullRequests,
 };

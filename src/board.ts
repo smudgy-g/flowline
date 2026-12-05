@@ -108,6 +108,7 @@ export const ASKS: Record<string, string> = {
   design: "Agree the design",
   "design-approval": "Approve the design",
   "by-hand": "Do a step by hand",
+  "size-limit": "Decide on the PR's size",
 };
 
 export const STUCK: Record<string, string> = {
@@ -378,7 +379,10 @@ function resumeDataFor(
     kind === "outcome-approval" ||
     kind === "design-approval";
 
-  if (body.action === "approve" && (decision || kind === "by-hand"))
+  if (
+    body.action === "approve" &&
+    (decision || kind === "by-hand" || kind === "size-limit")
+  )
     return { approve: true };
 
   if (body.action === "approve-latest-uat" && APPROVALS.includes(kind)) {

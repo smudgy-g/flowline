@@ -15,7 +15,7 @@ Never plan an edit to `.factory/` or another path in `paths.protected` (`.factor
 
 ## 2. What a ready item is
 
-One reviewable PR: about 400 changed lines. Bigger work becomes several items, or a stack (section 3). Flowline does not measure size yet, so keep to it yourself.
+One reviewable PR: about 400 changed lines. Bigger work becomes several items, or a stack (section 3). Flowline counts the change after each coder round and stops past 1.2 times `pullRequests.maxChangedLines`, so keep to it from the start.
 
 The item has a title and a Markdown body of `###` sections:
 

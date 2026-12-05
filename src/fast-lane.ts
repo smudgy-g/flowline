@@ -62,6 +62,8 @@ import {
   type Issue,
   type Plan,
   type UatReport,
+  type FileSize,
+  SIZE_STOP,
 } from "./rules.ts";
 
 /** The standard lane's extra code reviewers (factory.config.json). */
@@ -93,6 +95,8 @@ export type Ops = {
     worktree: string,
   ): Promise<{ files: string[]; sensitive: string[]; deleted: string[] }>;
   fingerprint(worktree: string): Promise<string>;
+  /** The change's size as the PR limit counts it (measureChange in ops.ts), biggest file first. */
+  changeSize(worktree: string): Promise<{ lines: number; files: FileSize[] }>;
   /** The task's whole change as a patch, for reviewers, who have no shell. */
   diff(worktree: string): Promise<string>;
   runGates(
@@ -264,6 +268,8 @@ export const LaneState = z.object({
   reviewed: z.string().optional(),
   /** A review's plan conflicts: the run waits for the human's decision before the coder goes on. */
   conflict: z.string().optional(),
+  /** The human chose to carry on past the size limit: no more size stops this run. */
+  sizeAccepted: z.boolean().optional(),
   cycles: z.number(),
   lowNotes: z.array(z.string()),
   testedDigest: z.string(),
@@ -473,7 +479,7 @@ const Input = z.object({
 });
 
 /** Waits that are a person's decision: the time spent at each is measured friction. */
-const GATES = ["plan", "plan-approval", "outcome-approval"];
+const GATES = ["plan", "plan-approval", "outcome-approval", "size-limit"];
 
 export function createFastLane(ops: Ops) {
   /** Friction is a record, never a reason to stop: a run without a worktree yet, or a failed write, records nothing. */
@@ -1039,7 +1045,18 @@ export function createFastLane(ops: Ops) {
     "implement",
     Build,
     Build,
-    async ({ state, setState, resumeData, suspend, paused }) => {
+    async ({ state, setState, resumeData, suspendData, suspend, paused }) => {
+      // Carry on past the size limit: the round is done, so its change goes to the checks as it is.
+      if (resumeData?.approve && suspendData?.kind === "size-limit") {
+        await ops.record(
+          state.worktree,
+          "You carried on past the size limit",
+          `${String(suspendData.lines)} changed lines. No more size stops this run.`,
+        );
+        await setState({ ...state, sizeAccepted: true });
+        return { ok: true, approved: false };
+      }
+
       if (state.cycles >= MAX_BUILD_CYCLES && !resumeData?.retry) {
         await ops.record(
           state.worktree,
@@ -1246,6 +1263,26 @@ export function createFastLane(ops: Ops) {
           kind: "no-change",
           message: `The coder changed nothing this round. It said:\n${reply.slice(-3000)}\n\nRetry with a note, or Proceed to test the change as it is.`,
           reply,
+        });
+
+      // The PR's size after each round; past SIZE_STOP times the limit the human decides.
+      const size = await ops.changeSize(state.worktree);
+      const limit = config.pullRequests.maxChangedLines;
+      const biggest = size.files.slice(0, 5).map((f) => `${f.file} (${f.lines})`);
+
+      await ops.record(
+        state.worktree,
+        `Round ${round} · ${size.lines} changed lines (limit ${limit})`,
+        biggest.join("\n"),
+      );
+
+      if (!state.sizeAccepted && size.lines > limit * SIZE_STOP)
+        return suspend({
+          kind: "size-limit",
+          message: `This PR has ${size.lines} changed lines, past ${Math.round(limit * SIZE_STOP)} (${SIZE_STOP} × the limit of ${limit}). Biggest files: ${biggest.join(", ")}. Carry on (no more size stops this run), or abandon.`,
+          lines: size.lines,
+          limit,
+          files: size.files.slice(0, 5),
         });
 
       return { ok: true, approved: false };
