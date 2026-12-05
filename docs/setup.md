@@ -197,9 +197,9 @@ The board remembers other factories you have tunnelled in, in the browser's loca
 
 ## 8. The acceptance adapter
 
-There is no `.factory/acceptance/run.sh` until `flowline setup acceptance` writes one, and nothing is delivered without it (unless the item's acceptance level is `off`): a run waits with `No acceptance adapter on <base>` until the adapter is on your base branch. Each lane's **acceptance level** is set by `acceptance.fast` and `acceptance.standard` in `.factory/config.json`, both `build` by default: `build` runs the adapter, `full` adds the item's own check (not built yet, so it runs as `build` and the card says so), and `off` skips acceptance: the change is delivered once you approve it, and the card and PR say it is not acceptance-tested; it needs no acceptance adapter. An item's `Acceptance mode` section overrides its lane's level.
+There is no `.factory/acceptance/run.sh` until `flowline setup acceptance` writes one, and nothing is delivered without it (unless the item's acceptance level is `off`): a run waits with `No acceptance adapter on <base>` until the adapter is on your base branch. Each lane's **acceptance level** is set by `acceptance.fast` and `acceptance.standard` in `.factory/config.json`, both `build` by default: `build` runs the adapter, `full` adds the item's own check, which the tester writes and you approve with the plan, and `off` skips acceptance: the change is delivered once you approve it, and the card and PR say it is not acceptance-tested; it needs no acceptance adapter. An item's `Acceptance mode` section overrides its lane's level.
 
-The quickest start is `flowline setup acceptance`, after `flowline setup sandbox`. An agent writes `.factory/acceptance/stage.sh`, which downloads the toolchain, package stores and (for a web UI) a browser image into the assets directory, and a starter `run.sh` that unpacks the commit, installs offline, builds and smoke-tests it. Flowline runs `stage.sh` in a sandbox with network, then the adapter offline against your base branch, which must pass; failures go back to the agent, up to three tries. When you confirm, it writes both scripts, adds the staging hosts to `sandbox.allowlist`, sets `acceptance.assets` and moves the staged files into place. The starter adapter checks that the commit builds and runs, not what an item asked for: add those checks in its marked section. After a lockfile changes, the adapter reports stale assets as an infrastructure failure; run `flowline assets` to restage with the committed `stage.sh`, then Retry.
+The quickest start is `flowline setup acceptance`, after `flowline setup sandbox`. An agent writes `.factory/acceptance/stage.sh`, which downloads the toolchain, package stores and (for a web UI) a browser image into the assets directory, and a starter `run.sh` that unpacks the commit, installs offline, builds and smoke-tests it. Flowline runs `stage.sh` in a sandbox with network, then the adapter offline against your base branch, which must pass; failures go back to the agent, up to three tries. When you confirm, it writes both scripts, adds the staging hosts to `sandbox.allowlist`, sets `acceptance.assets` and moves the staged files into place. The starter adapter checks that the commit builds and runs; in its marked section it runs each check in `$CHECKS` (an item's own check, at the `full` level) against the started app. After a lockfile changes, the adapter reports stale assets as an infrastructure failure; run `flowline assets` to restage with the committed `stage.sh`, then Retry.
 
 The adapter runs in a **sandbox created with no network**, against `$PROJECT_ARCHIVE`, a git archive of the pushed commit. It therefore cannot install its toolchain the way `commands.setup` does. Stage what it needs in a directory and name it in `acceptance.assets`; the factory mounts it read-only as `$ASSETS`:
 
@@ -210,19 +210,20 @@ curl -fsSL https://nodejs.org/dist/v22.19.0/node-v22.19.0-linux-x64.tar.gz -o .f
 # setup already ignored .factory/assets/ via .factory/.gitignore; no root .gitignore change needed
 ```
 
-The adapter gets `$REPO`, `$REF`, `$COMMIT`, `$INPUTS` (its own directory, read-only, as the working directory), `$PROJECT_ARCHIVE` and `$ASSETS`. It prints **one JSON object on stdout** and nothing else; logs go to stderr:
+The adapter gets `$REPO`, `$REF`, `$COMMIT`, `$INPUTS` (its own directory, read-only, as the working directory), `$PROJECT_ARCHIVE`, `$ASSETS` and `$CHECKS`. `$CHECKS` is a read-only directory with one directory per check to run (empty when there are none): after starting the app, run each `$CHECKS/<name>/run` with `APP_URL` (the running app) and `PROJECT_DIR` (the unpacked, built project) set; exit 0 is a pass, 1 a failure, anything else a check that could not run. It prints **one JSON object on stdout** and nothing else; logs go to stderr:
 
 ```json
 {
   "commit": "<the SHA from $COMMIT>",
   "pass": true,
-  "detail": "what was checked, or what failed"
+  "detail": "what was checked, or what failed",
+  "checks": { "<name>": "pass" }
 }
 ```
 
 [`examples/acceptance/node-project.sh`](../examples/acceptance/node-project.sh) is the adapter this walkthrough used: it unpacks Node from `$ASSETS`, unpacks the commit, and asserts the item's acceptance criteria against the published function.
 
-Exit zero for any completed verdict, including a failure. Exit nonzero only for an infrastructure problem — then the run waits for you to fix it rather than recording a verdict. A verdict naming the wrong commit is rejected.
+`checks` names each check it ran (`pass`, `fail` or `error`); it is how Flowline tells an item's check failed on the base branch before approval, as it must, and spots the same check failing twice. Exit zero for any completed verdict, including a failure. Exit nonzero only for an infrastructure problem — then the run waits for you to fix it rather than recording a verdict. A verdict naming the wrong commit is rejected.
 
 **The adapter is pinned to your base branch.** A run judges itself against `.factory/acceptance/` as it stood on `base` when the item started, so a task branch can edit those files in its worktree and change nothing about how it is judged — and editing them on your checkout does not affect a running item either. Commit the fix to `base`, then point the run forward at it:
 
