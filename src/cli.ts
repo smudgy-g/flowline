@@ -8,8 +8,9 @@
 //   flowline setup acceptance             the same for offline acceptance: a staging script and a starter adapter
 //   flowline setup docs                   an agent proposes .factory/docs/primitives.yaml and context.md; written if you agree
 //   flowline assets                       restage acceptance assets with the committed stage.sh (after a lockfile change)
-//   flowline board                        foreground board (Ctrl-C stops it)
-//   flowline board start|stop             background board for this repo, with its own port
+//   flowline server start [--attach]      serve this repo's board in the background, on its own port;
+//                                         --attach (-a) keeps it in this terminal (Ctrl-C stops it)
+//   flowline server stop                  stop this repo's server
 //   flowline mcp                          MCP server on stdio for your own agent: docs, templates, items and their runs
 //   flowline skills install               add the work-item skill to .claude/skills, so your agent knows the flow
 //   flowline model <role> <provider/model>  switch planner/coder/review/tester, even while the board runs
@@ -99,7 +100,7 @@ async function usage() {
     source
       .split("\n")
       .filter((l) => l.startsWith("//"))
-      .slice(0, 31)
+      .slice(0, 32)
       .join("\n")
       .replaceAll("// ", "")
       .replace(/^\/\//gm, ""),
@@ -120,6 +121,7 @@ async function main() {
       diff: { type: "boolean" },
       port: { type: "string" },
       yes: { type: "boolean" },
+      attach: { type: "boolean", short: "a" },
     },
   });
 
@@ -166,21 +168,17 @@ async function main() {
     );
   }
 
-  if (command === "board") {
-    if (issueArg === "start")
-      return (await import("./board-process.ts")).boardStart();
+  if (command === "server") {
+    const server = await import("./board-process.ts");
 
-    if (issueArg === "stop")
-      return (await import("./board-process.ts")).boardStop();
+    if (issueArg === "start" && !rest.length)
+      return values.attach ? server.boardAttach() : server.boardStart();
 
-    if (issueArg === "_serve")
-      return (await import("./board-process.ts")).boardServe();
+    if (issueArg === "stop" && !rest.length) return server.boardStop();
 
-    if (issueArg) throw new Error("Usage: flowline board [start|stop]");
+    if (issueArg === "_serve") return server.boardServe();
 
-    const { url } = await (await import("./server.ts")).startBoard();
-    const { config, projectRoot } = await import("./config.ts");
-    return console.log(`${config.repo} · ${projectRoot}\n${url}`);
+    throw new Error("Usage: flowline server start [--attach] | flowline server stop");
   }
 
   if (command === "mcp") return (await import("./mcp.ts")).serve();

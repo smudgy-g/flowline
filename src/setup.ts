@@ -185,7 +185,7 @@ export async function setup(baseArg?: string) {
           ]
         : []),
       ...pending.map((step) => `flowline setup ${step.name}`),
-      "flowline board start",
+      "flowline server start",
       "",
       'Tracker: local. For GitHub Issues set "tracker": { "command": ["github"] } before the first run.',
       "Guide: https://github.com/smudgy-g/flowline/blob/main/docs/config.md",

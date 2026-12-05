@@ -18,8 +18,8 @@ flowline setup        # writes .factory/, checks your machine and origin, then o
 flowline setup sandbox  # an agent proposes the sandbox toolchain and checks, tried in a sandbox before writing
 flowline setup acceptance  # the same for offline acceptance: staged assets and a starter adapter
 flowline setup docs   # an agent proposes the primitives catalog and context.md that every agent reads
-flowline board start  # background; prints this project's board URL (first free port from 4111)
-flowline board stop   # stops only this project's background board
+flowline server start  # serves the board in the background; prints its URL (first free port from 4111); --attach keeps it in this terminal
+flowline server stop   # stops only this project's server
 flowline check <item>  # is a work item (id or file) ready to start? names what is missing
 flowline check docs   # catalog paths and ADR links in .factory/docs/ that no longer resolve
 flowline mcp          # MCP server on stdio for your own agent: docs, templates, check, create, read and correct items, revise a plan (docs/mcp.md)

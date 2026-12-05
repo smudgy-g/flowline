@@ -4,7 +4,7 @@
 
 `src/runs.ts` is the common interface for the CLI (`src/cli.ts`) and the board (`src/server.ts`, `src/board.ts`, `src/board/` for the HTML, CSS and browser JavaScript). State lives under `~/.local/state/flowline/<project>/`: the run database, each item's records in `items/<work item>/` (history, check log, the coder's checked-tree hash) and each stack's in `stacks/`. Those sit outside the sandbox mount, so code running in a check cannot rewrite them; agents get them read-only. Nothing here is paid or hosted: Mastra runs in-process.
 
-Run the board with `flowline board` (a Hono server on loopback), and reach a remote one through a private tunnel.
+Run the server with `flowline server start` (a Hono server on loopback that serves the board), and reach a remote one through a private tunnel.
 
 ## How it works
 
