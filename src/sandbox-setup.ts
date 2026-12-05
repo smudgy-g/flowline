@@ -237,11 +237,11 @@ async function tryAcceptance(
   const run = await mkdtemp(join(stateRoot, "cache", "setup-acceptance-"));
 
   try {
-    const [inputs, source, scratch] = ["inputs", "source", "scratch"].map((d) =>
+    const [inputs, source, scratch, checks] = ["inputs", "source", "scratch", "checks"].map((d) =>
       join(run, d),
     );
 
-    await Promise.all([inputs, source, scratch].map((d) => mkdir(d)));
+    await Promise.all([inputs, source, scratch, checks].map((d) => mkdir(d)));
 
     for (const path of Config.parse(profile).acceptance.inputs)
       await cp(join(dir, path), join(inputs, path), { recursive: true });
@@ -252,6 +252,7 @@ async function tryAcceptance(
       inputs,
       source,
       scratch,
+      checks,
       commit,
       ref: `origin/${profile.base}`,
       assets,

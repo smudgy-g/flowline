@@ -26,7 +26,10 @@ export type UatReport = {
   commit: string;
   pass: boolean;
   detail: string;
+  /** Each `$CHECKS/<name>/run` the adapter ran: exit 0 `pass`, 1 `fail`, anything else `error` (it could not run). */
+  checks?: Record<string, CheckResult>;
 };
+export type CheckResult = "pass" | "fail" | "error";
 
 export const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -972,7 +975,7 @@ export type AcceptanceLevel = (typeof ACCEPTANCE_LEVELS)[number];
 
 /** Each level as the card, the history and the PR say it. */
 export const ACCEPTANCE_NOTES: Record<AcceptanceLevel, string> = {
-  full: "Acceptance level full: the item's own check isn't built yet, so only the build check runs.",
+  full: "Acceptance level full: the project's acceptance adapter runs the change and the item's own check, written by the tester.",
   build: "Acceptance level build: the project's acceptance adapter builds and runs the change.",
   off: "Acceptance off: not acceptance-tested. The change is delivered once you approve it.",
 };
@@ -990,6 +993,97 @@ export function acceptanceLevel(
   // An invalid mode never gets this far: readiness refuses it.
   return ACCEPTANCE_LEVELS.find((l) => l === mode) ?? defaults[lane];
 }
+
+/** Where the tester writes the item's check in its checkout of the base branch; the factory stores it outside. */
+export const CHECK_DIR = ".flowline-check";
+
+/** The item's check as the run knows it; its files live outside every worktree, pinned by `hash` once approved. */
+export const ItemCheck = z.object({
+  hash: z.string(),
+  /** The criteria as plain-language assertions, as the tester wrote them. */
+  assertions: z.array(z.string()),
+  /** User-visible facts the check relies on that don't exist yet: the coder's requirements, in words. */
+  assumptions: z.array(z.string()),
+  /** On the base branch it must fail; one that passes doesn't test the change, one that can't run is reported. */
+  trial: z.enum(["fails", "passes", "cannot-run"]),
+  detail: z.string(),
+  approved: z.boolean().optional(),
+});
+export type ItemCheck = z.infer<typeof ItemCheck>;
+
+export const TRIAL_NOTES: Record<ItemCheck["trial"], string> = {
+  fails: "fails on the base branch, as it should before the change",
+  passes: "already passes on the base branch — it does not test this change",
+  "cannot-run": "could not run on the base branch",
+};
+
+/** A check's files (path → text) as one hash: what an approval pins. */
+export const checkHash = (files: Record<string, string>) =>
+  sha256(JSON.stringify(Object.entries(files).sort(([a], [b]) => a.localeCompare(b))));
+
+/** The trial's outcome from the adapter's verdict on the base branch (or why it never gave one) for check `name`. */
+export function trialOf(
+  verdict: UatReport | Error,
+  name: string,
+): Pick<ItemCheck, "trial" | "detail"> {
+  if (verdict instanceof Error) return { trial: "cannot-run", detail: verdict.message };
+
+  const result = verdict.checks?.[name];
+
+  if (!result)
+    return {
+      trial: "cannot-run",
+      detail: `The acceptance adapter did not report running it: its checks section must run each $CHECKS/*/run (flowline setup acceptance). ${verdict.detail}`,
+    };
+
+  return { trial: result === "fail" ? "fails" : result === "pass" ? "passes" : "cannot-run", detail: verdict.detail };
+}
+
+/** The tester's reply: its assertions and assumptions, from its last ```json block. */
+export function parseTester(text: string): Pick<ItemCheck, "assertions" | "assumptions"> {
+  const o = lastJson(text);
+  return { assertions: strings(o?.assertions), assumptions: strings(o?.assumptions) };
+}
+
+/**
+ * The tester sees the item's Why, Outcome and Acceptance and the base branch's code: never the plan, the change or its
+ * tests. With `note`, its earlier check is already in CHECK_DIR to revise.
+ */
+export function testerPrompt(issue: Issue, note = ""): string {
+  const section = (name: string) => `## ${name}\n${formSection(issue.body, name)}`;
+
+  return [
+    `Write the acceptance check for work item ${issue.number}: ${issue.title}. It proves the acceptance criteria below from the outside, as a user would see them, once the change is built. You never see the plan or the change; this checkout is the base branch, before the change.`,
+    section(SECTIONS.why),
+    section(SECTIONS.outcome),
+    section(SECTIONS.acceptance),
+    note && `## Revise your check\nYour earlier check is in \`${CHECK_DIR}/\`. The developer says:\n${note}`,
+    `## What to write\nWrite the check into \`${CHECK_DIR}/\` (you may write nowhere else): an executable \`${CHECK_DIR}/run\` (start it with a \`#!\` line) and any files it needs. Read \`.factory/acceptance/\` first: the acceptance adapter runs \`run\` offline, after it has built and started the project, with \`APP_URL\` (the running app) and \`PROJECT_DIR\` (the unpacked, built project) set, using only the toolchain its assets provide (for a web UI, Playwright in the staged browser image). Find elements by role and visible text, never by implementation (no CSS classes, test ids or internal names). \`run\` exits 0 when every criterion holds, 1 when one does not (print which, and what it saw), and anything else only when it could not run. It is first tried on this base branch, where it must fail.`,
+    `## Reply\nEnd with one \`\`\`json block: {"assertions": ["each criterion as a plain-language assertion the check makes"], "assumptions": ["each user-visible fact the check relies on that does not exist yet, e.g. a toggle labelled Dark mode on /settings"]}.`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** The approved check's assumptions, for the coder: requirements in words, never the script. */
+export const assumptionsSection = (assumptions: string[]) =>
+  assumptions.length
+    ? `## The acceptance check relies on these\nA separate check (you will not see it) judges the change from the outside. Make each of these user-visible facts true:\n${assumptions.map((a) => `- ${a}`).join("\n")}`
+    : "";
+
+/** The check for the history, the card and the developer's agent; the script only when `files` are given. */
+export const checkSummary = (c: ItemCheck, files?: Record<string, string>) =>
+  [
+    `On the base branch it ${TRIAL_NOTES[c.trial]}.${c.trial === "fails" ? "" : `\n${c.detail}`}`,
+    c.assertions.length && `Assertions:\n${c.assertions.map((a) => `- ${a}`).join("\n")}`,
+    c.assumptions.length && `Assumptions (given to the coder):\n${c.assumptions.map((a) => `- ${a}`).join("\n")}`,
+    files &&
+      Object.entries(files)
+        .map(([f, t]) => `${f}:\n\`\`\`\n${t}\n\`\`\``)
+        .join("\n\n"),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 
 const filled = (message: string) => z.string().trim().min(1, message);
 

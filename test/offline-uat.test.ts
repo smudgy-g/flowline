@@ -42,8 +42,9 @@ list) if test -e created; then echo '[{"name":"fx-uat-41-test","status":"running
 policy) echo '{"rules":[{"id":"default-deny-all","decision":"deny","scope":"global","resource_type":"network"}]}' ;;
 create) [[ " $* " == *' --deny-network ** '* ]]; if test -e create-fails; then exit 7; fi; touch created;;
 rm) rm created;;
-exec) for arg; do case "$arg" in INPUTS=*|PROJECT_ARCHIVE=*|COMMIT=*|REF=*) export "$arg";; esac; done
-[[ $(<"$INPUTS/probe") == pinned && $(tar -xOf "$PROJECT_ARCHIVE" hello) == approved ]]
+exec) for arg; do case "$arg" in INPUTS=*|PROJECT_ARCHIVE=*|COMMIT=*|REF=*|CHECKS=*) export "$arg";; esac; done
+[[ $(<"$INPUTS/probe") == pinned && $(tar -xOf "$PROJECT_ARCHIVE" hello) == approved && -d "$CHECKS" ]]
+if test -e want-check; then [[ -x "$CHECKS/41-test/run" && $("$CHECKS/41-test/run") == checked ]]; else [[ -z $(ls "$CHECKS") ]]; fi
 if test -e wrong; then COMMIT=stale; fi; printf '{"commit":"%s","pass":false,"detail":"build failed"}' "$COMMIT";;
 esac\n`, { mode: 0o755 });
 
@@ -60,11 +61,23 @@ esac\n`, { mode: 0o755 });
   await assert.rejects(readFile(join(dir, 'created')), { code: 'ENOENT' });
 
   const cache = join(dir, 'state/cache');
-  const before = await readdir(cache);
+  let before = await readdir(cache);
   await writeFile(join(dir, 'wrong'), '');
   await assert.rejects(realOps.runUat('41-test', pinned), /commit/);
   await assert.rejects(readFile(join(dir, 'created')), { code: 'ENOENT' });
   assert.deepEqual(await readdir(cache), before, 'failed verdicts leave no temporary archives');
+
+  // The item's approved check, stored outside the worktree, reaches the adapter as $CHECKS/<item>/run; a changed one never.
+  const { checkHash } = await import('../src/rules.ts');
+  const check = { run: '#!/bin/sh\necho checked' };
+  await realOps.saveCheck('41-test', check);
+  await writeFile(join(dir, 'want-check'), '');
+  await rm(join(dir, 'wrong'));
+  assert.equal((await realOps.runUat('41-test', pinned, checkHash(check))).report.pass, false);
+  await assert.rejects(realOps.runUat('41-test', pinned, checkHash({ run: 'other' })), /check changed since it was approved/);
+  await rm(join(dir, 'want-check'));
+  await writeFile(join(dir, 'wrong'), '');
+  before = await readdir(cache); // a run that reached a verdict keeps its report
 
   await rm(join(dir, 'wrong'));
   await writeFile(join(dir, 'create-fails'), '');

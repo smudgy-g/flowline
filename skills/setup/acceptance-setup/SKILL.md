@@ -22,21 +22,24 @@ Runs with network (the hosts you list in the proposal, on top of the sandbox all
 
 ## 2. `.factory/acceptance/run.sh`
 
-Runs offline in its own directory (`$INPUTS`, read-only). It gets `$PROJECT_ARCHIVE` (a tar of the exact commit), `$COMMIT`, `$REF` and `$ASSETS` (read-only). It must:
+Runs offline in its own directory (`$INPUTS`, read-only). It gets `$PROJECT_ARCHIVE` (a tar of the exact commit), `$COMMIT`, `$REF`, `$ASSETS` and `$CHECKS` (all read-only). `$CHECKS` holds one directory per acceptance check to run, each with an executable `run` (a work item's own check, written by Flowline's tester from its acceptance criteria); it is empty when there are none. It must:
 
 1. `set -euo pipefail`; work in `work=$(mktemp -d "$HOME/acceptance-XXXXXX")`; unpack the project and the toolchain there; copy any package store it must write to out of `$ASSETS` first.
 2. Compare the project's lockfiles with `$ASSETS/lockfiles.sha256` (`cd` into the project and `sha256sum -c`). On a mismatch, print `Assets are stale: run flowline assets` to stderr and **exit 2**.
 3. Install offline (`pnpm install --offline --frozen-lockfile` with the same `--store-dir` and `--cache-dir` copies, `npm ci --offline`, `uv sync --offline --locked`, `GOFLAGS=-mod=mod GOPROXY=off`). An install failure is a staging problem: exit 2, not a verdict.
 4. Build, then smoke-test what users get: start the server or serve the built site on localhost and fetch a page or health endpoint; for a library or CLI, run it once on a real input. With a browser image staged, `docker load` it and open the main page in it with `docker run --network none --user "$(id -u):$(id -g)"`, so it leaves no root-owned files in the work directory that the cleanup cannot remove.
-5. Leave a clearly marked section, `# --- Checks for this project's work items ---`, where checks of each item's acceptance criteria go.
-6. Print exactly one JSON object on stdout, and logs only to stderr: `{"commit": "$COMMIT", "pass": true|false, "detail": "what was checked or what failed"}`. Use python3 or the staged runtime to print it so the detail is escaped. **Exit 0** for any verdict, pass or fail; nonzero only when the check itself could not run.
+5. Keep the app running and, in a clearly marked section, `# --- Checks for this project's work items ---`, run each check: for every `"$CHECKS"/*/run`, run it (from its own directory, output to stderr and kept for the detail) with `APP_URL` set to the running app's URL and `PROJECT_DIR` to the unpacked, built project, plus the toolchain on `PATH` (and the browser image loaded, for a web UI). Record each one by its directory name: exit 0 is `pass`, 1 is `fail`, anything else is `error`. The verdict passes only when the smoke test and every check pass; put each failing check's name and the end of its output in the detail.
+6. Print exactly one JSON object on stdout, and logs only to stderr: `{"commit": "$COMMIT", "pass": true|false, "detail": "what was checked or what failed", "checks": {"<name>": "pass"|"fail"|"error"}}`, with `checks` naming every check it ran (`{}` when `$CHECKS` is empty). Use python3 or the staged runtime to print it so the detail is escaped. **Exit 0** for any verdict, pass or fail; nonzero only when the adapter itself could not run.
 
 Do not re-run the unit test suite here; the gates already did. Acceptance is the outside view: does the commit build and run offline, and does it do what was asked.
 
 ## 3. `.factory/acceptance-proposal.json`
 
 ```json
-{ "allowlist": ["nodejs.org", "registry.npmjs.org", "mcr.microsoft.com"], "notes": "What you staged, what the smoke test checks, and what the human must decide." }
+{
+  "allowlist": ["nodejs.org", "registry.npmjs.org", "mcr.microsoft.com"],
+  "notes": "What you staged, what the smoke test checks, and what the human must decide."
+}
 ```
 
 `allowlist` holds the bare hostnames `stage.sh` downloads from, including redirect targets. Container registries redirect blob downloads to regional hosts (for example `westeurope.data.mcr.microsoft.com` for a pull from `mcr.microsoft.com`), which must be listed by exact name, as the blocked-host list names them. No schemes, paths or wildcards. Write only these three files.

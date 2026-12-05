@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { z } from "zod";
 import { config, stateRoot } from "./config.ts";
-import { realOps } from "./ops.ts";
+import { checkDir, readCheck, realOps } from "./ops.ts";
 import {
   ADR_DIR,
   ADR_DRAFT,
@@ -35,6 +35,7 @@ import {
   SECTIONS,
   acceptanceLevel,
   ACCEPTANCE_NOTES,
+  checkSummary,
 } from "./rules.ts";
 import { tracker } from "./tracker.ts";
 
@@ -176,6 +177,8 @@ async function describeRun(
     w?.questions?.length &&
       `### Open questions (the plan uses the defaults given)\n${list(w.questions, String)}`,
     plan && `### What changes\n${plan.summary}\n\n### How it's tested\n${plan.tests}`,
+    lane?.check &&
+      `### The item's check${lane.check.approved ? " (approved)" : ", approved with the plan"}: written by the tester, never shown to the coder\n${checkSummary(lane.check, await readCheck(checkDir(lane.workItem)))}`,
     w?.reliedOn?.length && `Relies on ADRs: ${w.reliedOn.join(", ")}.`,
     w?.usesPrimitives?.length && `Uses primitives: ${w.usesPrimitives.join(", ")}.`,
     w?.carried &&
@@ -294,7 +297,7 @@ export const tools: Record<string, Tool> = {
     async run({ kind }) {
       if (kind === "adr") return (await knowledge()).adrTemplate;
 
-      return `The work item's body, in Markdown; its title is separate. Acceptance is one \`- \` line per observable fact. Lane is \`fast lane\` or \`standard\`. Acceptance mode is \`full\` (the project's acceptance adapter and the item's own check, which isn't built yet, so it runs as build), \`build\` (the adapter: build and run) or \`off\` (no acceptance testing; delivered once the developer approves the change); leave it empty for the lane's default, and ask the developer rather than choosing.${kind === "stack" ? " Each PR is a `####` heading under PRs in order with its own `#####` sections (any it omits but Acceptance are the stack's); `(by hand)` after a PR's title marks one the developer does." : ""}\n\n${itemTemplate(kind === "stack")}`;
+      return `The work item's body, in Markdown; its title is separate. Acceptance is one \`- \` line per observable fact. Lane is \`fast lane\` or \`standard\`. Acceptance mode is \`full\` (the project's acceptance adapter and the item's own check, which a separate tester writes from the Why, Outcome and Acceptance), \`build\` (the adapter: build and run) or \`off\` (no acceptance testing; delivered once the developer approves the change); leave it empty for the lane's default, and ask the developer rather than choosing.${kind === "stack" ? " Each PR is a `####` heading under PRs in order with its own `#####` sections (any it omits but Acceptance are the stack's); `(by hand)` after a PR's title marks one the developer does." : ""}\n\n${itemTemplate(kind === "stack")}`;
     },
   }),
 

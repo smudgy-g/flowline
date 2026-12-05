@@ -296,6 +296,9 @@ export type ResumeData = {
   design?: string;
   split?: string[];
   useProposed?: boolean;
+  to?: "planner" | "tester" | "both";
+  fix?: "code" | "check";
+  checkFiles?: Record<string, string>;
 };
 
 export async function resume(

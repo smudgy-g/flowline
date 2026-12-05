@@ -17,7 +17,7 @@ import {
 } from "node:fs/promises";
 import { Document, isMap, parseDocument, YAMLMap, YAMLSeq } from "yaml";
 import { z } from "zod";
-import { basename, dirname, join, matchesGlob, normalize } from "node:path";
+import { basename, dirname, join, matchesGlob, normalize, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import {
   config,
@@ -36,6 +36,8 @@ import type { StackOps } from "./stack.ts";
 import {
   addFriction,
   ADR_DIR,
+  CHECK_DIR,
+  checkHash,
   changeSize,
   numstatLines,
   SIZE_IGNORED,
@@ -51,6 +53,7 @@ import {
   type TermChange,
   type Friction,
   type Issue,
+  type UatReport,
 } from "./rules.ts";
 
 export { installRoot, projectRoot, stateRoot } from "./config.ts";
@@ -178,6 +181,40 @@ export const historyFile = (worktree: string) =>
 /** Every round's check output, each under its own heading; the board shows its end. */
 export const checksLog = (worktree: string) =>
   `${historyDir(worktree)}/checks.log`;
+
+/**
+ * The item's acceptance check (spec-ready-items.md section 5): beside its records, not in them, since agents may read
+ * those; no agent of the item ever reads it.
+ */
+export const checkDir = (workItem: string) =>
+  join(stateRoot, "checks", basename(historyDir(workItem)));
+
+/** A check's regular files, path → text; none when there is no such directory. */
+export async function readCheck(dir: string): Promise<Record<string, string>> {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true }).catch(() => []);
+  const files: Record<string, string> = {};
+
+  for (const entry of entries.filter((e) => e.isFile())) {
+    const path = join(entry.parentPath, entry.name);
+    files[relative(dir, path)] = await readFile(path, "utf8");
+  }
+
+  return files;
+}
+
+/** Replaces the check in `dir` with `files`; `run` is executable. A path outside `dir` is refused. */
+async function writeCheck(dir: string, files: Record<string, string>) {
+  await rm(dir, { recursive: true, force: true });
+
+  for (const [file, text] of Object.entries(files)) {
+    const path = resolve(dir, file);
+
+    if (!path.startsWith(`${dir}/`)) throw Error(`${file} is outside the check`);
+
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, text, { mode: file === "run" ? 0o755 : 0o644 });
+  }
+}
 
 const archiveDir = (workItem: string) => `${stateRoot}/history/${workItem}`;
 
@@ -693,7 +730,8 @@ export async function prepareSandbox(item: string, worktree: string) {
 
 /**
  * Runs the acceptance command in a fresh network-less sandbox and returns its verdict for `commit`; an adapter that
- * exits nonzero is an infrastructure failure. `inputs` (the adapter) and `source/project.tar` are mounted read-only.
+ * exits nonzero is an infrastructure failure. `inputs` (the adapter), `source/project.tar` and `checks` (a directory
+ * per check, each with an executable `run`) are mounted read-only.
  */
 export async function offlineAcceptance(
   item: string,
@@ -701,6 +739,7 @@ export async function offlineAcceptance(
     inputs: string;
     source: string;
     scratch: string;
+    checks: string;
     commit: string;
     ref: string;
     assets?: string;
@@ -713,6 +752,7 @@ export async function offlineAcceptance(
     await sandbox.create(item, a.scratch, true, [
       a.inputs,
       a.source,
+      a.checks,
       ...(a.assets ? [a.assets] : []),
     ]);
 
@@ -725,6 +765,7 @@ export async function offlineAcceptance(
         FACTORY_ACCEPTANCE: "1",
         INPUTS: a.inputs,
         PROJECT_ARCHIVE: `${a.source}/project.tar`,
+        CHECKS: a.checks,
         ...(a.assets ? { ASSETS: a.assets } : {}),
         REPO: config.repo,
         REF: a.ref,
@@ -742,6 +783,7 @@ export async function offlineAcceptance(
         commit: z.literal(a.commit),
         pass: z.boolean(),
         detail: z.string().min(1),
+        checks: z.record(z.string(), z.enum(["pass", "fail", "error"])).optional(),
       })
       .parse(JSON.parse(result.stdout ?? result.output));
   } finally {
@@ -1038,6 +1080,105 @@ async function applyChanges(
   return { written, skipped };
 }
 
+/**
+ * One acceptance run of `commit` (the pushed task branch, or the base branch's tip for a check's trial): the inputs at
+ * `baseline`, the project archive and `checks` (name → files, each mounted under $CHECKS/<name>/) in an offline
+ * sandbox. The run's directory keeps the inputs and report.json.
+ */
+async function acceptance(
+  item: string,
+  ref: string,
+  commit: string,
+  baseline: string,
+  checks: Record<string, Record<string, string>>,
+) {
+    await realOps.uatBaseline(baseline);
+    const root = `${stateRoot}/cache`;
+    await mkdir(root, { recursive: true });
+
+    const dir = await mkdtemp(`${root}/run-`),
+      inputs = `${dir}/inputs`,
+      scratch = `${dir}/scratch`,
+      source = `${dir}/source`,
+      checksDir = `${dir}/checks`;
+
+    let completed = false;
+
+    try {
+      for (const sub of [inputs, scratch, source, checksDir]) await mkdir(sub);
+      // The adapter and its fixtures come from the base branch, never from the task branch under test.
+      await run(projectRoot, "git", [
+        "archive",
+        "-o",
+        `${dir}/inputs.tar`,
+        baseline,
+        "--",
+        ...config.acceptance.inputs,
+      ]);
+      await run(projectRoot, "tar", ["-xf", `${dir}/inputs.tar`, "-C", inputs]);
+      await run(client, "git", [
+        "archive",
+        "-o",
+        `${source}/project.tar`,
+        commit,
+      ]);
+
+      await writeChecks(checks, checksDir);
+
+      const verdict = await offlineAcceptance(item, {
+        inputs,
+        source,
+        scratch,
+        checks: checksDir,
+        commit,
+        ref,
+        assets: config.acceptance.assets,
+      });
+
+      const report: UatReport = { ref, ...verdict };
+      await writeFile(join(dir, "report.json"), JSON.stringify(report));
+      completed = true;
+      return { run: dir, report };
+    } finally {
+      if (completed) {
+        await rm(scratch, { recursive: true, force: true });
+        await rm(source, { recursive: true, force: true });
+        await rm(checksDir, { recursive: true, force: true });
+      } else await rm(dir, { recursive: true, force: true });
+    }
+}
+
+/** Each check into its own directory under `dir`. */
+async function writeChecks(checks: Record<string, Record<string, string>>, dir: string) {
+  for (const [name, files] of Object.entries(checks))
+    await writeCheck(join(dir, basename(historyDir(name))), files);
+}
+
+/** One Pi call as `role` in `worktree`; `env` overrides the defaults (the tester's own write paths). */
+async function pi(worktree: string, role: string, prompt: string, env: Record<string, string> = {}) {
+    await checkWorktree(worktree);
+    const selected = currentModels()[role as "tester"];
+    return run(
+      installRoot,
+      "node",
+      [`${installRoot}/scripts/factory-pi.mjs`, worktree, role, prompt],
+      {
+        FACTORY_TASK_GIT: JSON.stringify(await taskGitEnv(client, worktree)),
+        FACTORY_ITEM_RECORDS: historyDir(worktree),
+        FACTORY_BASE: `origin/${await baseOf(worktree)}`,
+        FACTORY_READABLE: JSON.stringify([
+          ...config.readable,
+          historyDir(worktree),
+        ]),
+        FACTORY_TEST_PATHS: JSON.stringify(config.paths.tests),
+        FACTORY_CODER_SKILLS: JSON.stringify(config.skills.coder),
+        FACTORY_PROJECT: projectRoot,
+        ...(selected ? { FACTORY_MODEL_POLICY: JSON.stringify(selected) } : {}),
+        ...env,
+      },
+    );
+}
+
 export const realOps: Ops = {
   paused,
   claim,
@@ -1205,27 +1346,41 @@ export const realOps: Ops = {
 
   checkWorktree,
 
-  async runPi(worktree, role, prompt) {
-    await checkWorktree(worktree);
-    const selected = currentModels()[role];
-    return run(
-      installRoot,
-      "node",
-      [`${installRoot}/scripts/factory-pi.mjs`, worktree, role, prompt],
-      {
-        FACTORY_TASK_GIT: JSON.stringify(await taskGitEnv(client, worktree)),
-        FACTORY_ITEM_RECORDS: historyDir(worktree),
-        FACTORY_BASE: `origin/${await baseOf(worktree)}`,
-        FACTORY_READABLE: JSON.stringify([
-          ...config.readable,
-          historyDir(worktree),
-        ]),
-        FACTORY_TEST_PATHS: JSON.stringify(config.paths.tests),
-        FACTORY_CODER_SKILLS: JSON.stringify(config.skills.coder),
-        FACTORY_PROJECT: projectRoot,
-        ...(selected ? { FACTORY_MODEL_POLICY: JSON.stringify(selected) } : {}),
-      },
-    );
+  runPi: (worktree, role, prompt) => pi(worktree, role, prompt),
+
+  async writeCheck(workItem, base, prompt, revise) {
+    // The tester's own detached checkout of the base branch: no plan, no change, no history of the item.
+    await run(client, "git", ["fetch", "origin", base]);
+    const dir = `${worktrees}tester-${Date.now()}`;
+    await run(client, "git", ["-c", "core.hooksPath=/dev/null", "worktree", "add", "--detach", dir, `origin/${base}`]);
+
+    try {
+      if (revise) await cp(checkDir(workItem), join(dir, CHECK_DIR), { recursive: true });
+
+      const reply = await pi(dir, "tester", prompt, {
+        FACTORY_TEST_PATHS: JSON.stringify([`${CHECK_DIR}/**`]),
+      });
+
+      const files = await readCheck(join(dir, CHECK_DIR));
+
+      if (!files.run) throw Error(`The tester wrote no ${CHECK_DIR}/run`);
+
+      await writeCheck(checkDir(workItem), files);
+      return { reply, files };
+    } finally {
+      await run(client, "git", ["worktree", "remove", "--force", dir]);
+    }
+  },
+
+  saveCheck: (workItem, files) => writeCheck(checkDir(workItem), files),
+
+  async trialCheck(workItem, base, baseline) {
+    await run(client, "git", ["fetch", "origin", base]);
+    const commit = await run(client, "git", ["rev-parse", `origin/${base}`]);
+    const checks = { [workItem]: await readCheck(checkDir(workItem)) };
+    const { run: dir, report } = await acceptance(workItem, `origin/${base}`, commit, baseline, checks);
+    await rm(dir, { recursive: true, force: true });
+    return report;
   },
 
   inspect,
@@ -1466,7 +1621,7 @@ export const realOps: Ops = {
     return head;
   },
 
-  async runUat(branch, baseline) {
+  async runUat(branch, baseline, check) {
     const commit = await remoteHead(client, branch);
 
     if (
@@ -1476,55 +1631,18 @@ export const realOps: Ops = {
     )
       throw Error("Local task commit does not match remote");
 
-    await realOps.uatBaseline(baseline);
-    const root = `${stateRoot}/cache`;
-    await mkdir(root, { recursive: true });
+    const checks: Record<string, Record<string, string>> = {};
 
-    const dir = await mkdtemp(`${root}/run-`),
-      inputs = `${dir}/inputs`,
-      scratch = `${dir}/scratch`,
-      source = `${dir}/source`;
+    if (check) {
+      const files = await readCheck(checkDir(branch));
 
-    let completed = false;
+      if (checkHash(files) !== check)
+        throw Error("The item's check changed since it was approved");
 
-    try {
-      for (const sub of [inputs, scratch, source]) await mkdir(sub);
-      // The adapter and its fixtures come from the base branch, never from the task branch under test.
-      await run(projectRoot, "git", [
-        "archive",
-        "-o",
-        `${dir}/inputs.tar`,
-        baseline,
-        "--",
-        ...config.acceptance.inputs,
-      ]);
-      await run(projectRoot, "tar", ["-xf", `${dir}/inputs.tar`, "-C", inputs]);
-      await run(client, "git", [
-        "archive",
-        "-o",
-        `${source}/project.tar`,
-        commit,
-      ]);
-
-      const verdict = await offlineAcceptance(branch, {
-        inputs,
-        source,
-        scratch,
-        commit,
-        ref: branch,
-        assets: config.acceptance.assets,
-      });
-
-      const report = { ref: branch, ...verdict };
-      await writeFile(join(dir, "report.json"), JSON.stringify(report));
-      completed = true;
-      return { run: dir, report };
-    } finally {
-      if (completed) {
-        await rm(scratch, { recursive: true, force: true });
-        await rm(source, { recursive: true, force: true });
-      } else await rm(dir, { recursive: true, force: true });
+      checks[branch] = files;
     }
+
+    return acceptance(branch, branch, commit, baseline, checks);
   },
 
   async openDraftPr(worktree, title, body) {
