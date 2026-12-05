@@ -469,7 +469,7 @@ test("the planner is told never to edit protected paths; a plan step that edits 
   const patterns = [".factory/**"];
 
   const reason =
-    "The plan edits .factory/docs/primitives.yaml, which a work item can't change (paths.protected). Drop that step; propose catalog or ADR changes as entries, or note them for the developer.";
+    "The plan edits .factory/docs/primitives.yaml, which a work item can't change (paths.protected). Drop that step; propose catalog, ADR or glossary changes as entries (newPrimitives, adrs, newTerms), or note them for the developer.";
 
   assert.equal(
     protectedEdit(
