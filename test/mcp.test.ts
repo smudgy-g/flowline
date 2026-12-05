@@ -178,7 +178,53 @@ test("revise_plan refuses a run not waiting at plan approval or a protected-path
   assert.equal(posts.length, 0);
 
   const sent = await call("revise_plan", { id: "speed", plan });
-  assert.equal(sent.result.content[0].text, "Sent to the board: the card shows the revised plan for your approval.");
+  assert.equal(sent.result.content[0].text, "Sent to the board: the card shows the revised plan for your approval. Attached: no ADRs or catalog changes.");
   const { tokenOf } = await import("../src/board.ts");
   assert.deepEqual(posts, [["speed", { token: tokenOf({ step: "plan", kind: "plan-approval", message: "m" }), action: "plan", ...plan, agent: true }]]);
+});
+
+test("revise_plan lists the ADRs and catalog changes it carries, and replaces or drops them when passed", async () => {
+  const posts: object[] = [];
+  using.tracker = trackerClient(async () => JSON.stringify(ITEM));
+
+  using.boardAct = async (_item, body) => {
+    posts.push(body);
+  };
+
+  const earlier = {
+    step: "plan",
+    kind: "plan-approval",
+    message: "m",
+    adrs: ["# NNNN: No same-domain auth proxy\n\n## Decision\n\nNo proxy."],
+    newPrimitives: [{ id: "toast", name: "Toast", path: "src/toast.ts", use: "errors" }],
+  };
+
+  using.runOf = (async () => ({ v: { status: "suspended", waiting: earlier } })) as unknown as typeof using.runOf;
+  const plan = { summary: "Scope\n1. src/a.ts: keep the proxy.", tests: "a_test.go" };
+
+  const carried = (await call("revise_plan", { id: "speed", plan })).result.content[0].text;
+  assert.match(carried, /Attached: ADR 'No same-domain auth proxy'; catalog: add `toast`\. .*pass adrs: \[\] or primitives: \[\] to drop it/);
+
+  const dropped = (await call("revise_plan", { id: "speed", plan, adrs: [] })).result.content[0].text;
+  assert.match(dropped, /Attached: catalog: add `toast`\. What was not passed is carried/);
+
+  const db = { id: "db", name: "Database", path: "src/db.ts", use: "every query, through the pool" };
+  const replaced = (await call("revise_plan", { id: "speed", plan, adrs: ["# NNNN: Keep the proxy\n\nKept."], primitives: [db] })).result.content[0].text;
+  assert.equal(replaced, "Sent to the board: the card shows the revised plan for your approval. Attached: ADR 'Keep the proxy'; catalog: update `db`.");
+  assert.deepEqual(posts.map((p) => [(p as { adrs?: unknown }).adrs, (p as { primitives?: unknown }).primitives]), [
+    [undefined, undefined],
+    [[], undefined],
+    [["# NNNN: Keep the proxy\n\nKept."], [db]],
+  ]);
+
+  const bad = await call("revise_plan", { id: "speed", plan, adrs: ["No heading"] });
+  assert.equal(bad.result.isError, true, "an ADR draft without the template heading is refused");
+  assert.equal(posts.length, 3);
+
+  using.runOf = (async () => ({
+    v: { status: "suspended", waiting: { ...earlier, carried: true, plan, newPrimitives: [...earlier.newPrimitives, { ...db, update: true }] } },
+  })) as unknown as typeof using.runOf;
+  const read = (await call("read_item", { id: "speed" })).result.content[0].text;
+  assert.match(read, /drafted with the plan this one replaced[\s\S]*No same-domain auth proxy/);
+  assert.match(read, /- add `toast`: Toast · src\/toast\.ts: errors\n- update `db`: Database · src\/db\.ts: every query, through the pool/);
 });

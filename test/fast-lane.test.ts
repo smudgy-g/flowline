@@ -59,6 +59,7 @@ function fakeWorld() {
     primitives: "",
     context: "",
     committedPrimitives: [] as unknown[][],
+    skipped: undefined as string[] | undefined,
     comments: [] as string[],
     friction: null as Friction | null,
   };
@@ -163,7 +164,7 @@ function fakeWorld() {
       world.committedAdrs.push(drafts);
       world.committedPrimitives.push(primitives);
       world.pushed = `adr${calls.length}`;
-      return world.pushed;
+      return { head: world.pushed, skipped: world.skipped ?? [] };
     },
     recordSplit: async (base, member, parts) => {
       world.splits.push(`${base} #${member}: ${parts.join(" | ")}`);
@@ -935,7 +936,7 @@ test("a catalog entry proposed with the plan is shown, confirmed with the outcom
   assert.deepEqual(world.committedAdrs, [[]]);
   assert.deepEqual(world.committedPrimitives, [[entry]]);
   assert.deepEqual(calls.slice(-4, -1), ["uat passed", "adrs", "pr"]);
-  assert.ok(world.history.includes("Committed 1 catalog entry"));
+  assert.ok(world.history.includes("Committed 1 catalog change"));
 });
 
 test("a proposed catalog entry whose path is not in the change is dropped at the outcome; a send-back checks again", async () => {
@@ -976,6 +977,59 @@ test("a proposed catalog entry whose path is not in the change is dropped at the
   assert.equal(v.status, "success");
   assert.deepEqual(world.committedPrimitives, [[slack, queue]]);
   assert.ok(world.history.includes("Dropped 1 proposed catalog entry"));
+});
+
+test("a plan's catalog entry with a listed id is an update: kept at the outcome without its path in the change, delivered as one", async () => {
+  const { ops, world } = fakeWorld();
+  world.gateFailures = 0;
+  world.uatResults = ["passed"];
+  world.files = ["src/toast.ts"];
+  world.primitives = "- id: auth\n  name: Auth\n  path: src/auth.ts\n  use: via the proxy\n";
+  const auth = { id: "auth", name: "Auth", path: "src/auth.ts", use: "call the API directly" };
+  const toast = { id: "toast", name: "Toast", path: "src/toast.ts", use: "user-facing errors" };
+  world.plannerReply = "```json\n" + JSON.stringify({ summary: "s", tests: "t", newPrimitives: [{ ...auth, update: false }, toast] }) + "\n```";
+  world.skipped = ["update auth: the catalog no longer lists auth"];
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+  const id = runIdFor("21");
+
+  let v = await start(fx(), "21");
+  assert.deepEqual(v.waiting?.newPrimitives, [{ ...auth, update: true }, toast], "Flowline decides update vs add");
+  v = await resume(fx(), id, { approve: true });
+  assert.deepEqual(v.waiting?.catalog, [{ entry: { ...auth, update: true } }, { entry: toast }]);
+  v = await resume(fx(), id, { approve: true });
+  assert.equal(v.status, "success");
+  assert.deepEqual(world.committedPrimitives, [[{ ...auth, update: true }, toast]]);
+  assert.ok(world.history.includes("Skipped 1 catalog change"));
+  assert.ok(world.history.includes("Committed 1 catalog change"));
+});
+
+test("a plan revised by the agent carries the earlier ADRs and catalog entries unless it brings its own", async () => {
+  const { ops, world } = fakeWorld();
+  world.primitives = "- id: auth\n  name: Auth\n  path: src/auth.ts\n  use: via the proxy\n";
+  const draft = "# NNNN: No same-domain auth proxy\n\n## Decision\n\nNo proxy.";
+  const toast = { id: "toast", name: "Toast", path: "src/toast.ts", use: "user-facing errors" };
+  world.plannerReply = "```json\n" + JSON.stringify({ summary: "s", tests: "t", adrs: [draft], newPrimitives: [toast] }) + "\n```";
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+  const id = runIdFor("22");
+  const good = { summary: "1. src/a.ts: keep the proxy.", tests: "t" };
+
+  await start(fx(), "22");
+  let v = await resume(fx(), id, { reject: "No proxy" });
+  assert.deepEqual(v.waiting?.adrs, [draft]);
+
+  v = await resume(fx(), id, { plan: good, agent: true });
+  assert.deepEqual([v.waiting?.adrs, v.waiting?.newPrimitives, v.waiting?.carried], [[draft], [toast], true], "carried and marked");
+
+  v = await resume(fx(), id, { plan: good, agent: true, adrs: [] });
+  assert.deepEqual([v.waiting?.adrs, v.waiting?.newPrimitives, v.waiting?.carried], [[], [toast], true], "ADRs dropped");
+
+  const auth = { id: "auth", name: "Auth", path: "src/auth.ts", use: "via the proxy, kept" };
+  const keep = "# NNNN: Keep the proxy\n\n## Decision\n\nKeep it.";
+  v = await resume(fx(), id, { plan: good, agent: true, adrs: [keep], primitives: [auth] });
+  assert.deepEqual([v.waiting?.adrs, v.waiting?.newPrimitives, v.waiting?.carried], [[keep], [{ ...auth, update: true }], undefined], "replaced");
+  assert.match(world.history.at(-1)!, /Your agent revised the plan/);
 });
 
 test("friction: the lane counts checks, blocked hosts, send-backs, reviews and gate waits; agents' reports are kept", async () => {

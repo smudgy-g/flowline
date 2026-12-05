@@ -280,6 +280,9 @@ export type ResumeData = {
   plan?: { summary: string; tests: string };
   /** With plan: the developer's own agent wrote it. */
   agent?: boolean;
+  /** With the agent's plan: ADR drafts and catalog entries replacing the earlier plan's ([] drops them). */
+  adrs?: string[];
+  primitives?: unknown[];
   approve?: boolean;
   reject?: string;
   findings?: unknown[];

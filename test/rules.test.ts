@@ -15,6 +15,9 @@ import {
   parsePrimitives,
   parsePlan,
   planPrompt,
+  markUpdates,
+  catalogLine,
+  PRIMITIVES_USE,
   protectedEdit,
   laneOf,
   memberIssue,
@@ -309,6 +312,14 @@ test("the planner's reply names the primitives it uses and proposes valid catalo
   assert.deepEqual(parsed?.usesPrimitives, ["job-queue"]);
   assert.deepEqual(parsed?.newPrimitives, [{ id: "n", name: "n", path: "p", use: "u" }]);
   assert.deepEqual(parsePlan('```json\n{"summary":"s","tests":"t"}\n```')?.newPrimitives, []);
+});
+
+test("a catalog proposal whose id the catalog lists is an update, told to the planner and shown as one", () => {
+  assert.match(PRIMITIVES_USE.plan, /makes a listed entry wrong[\s\S]*corrected entry under the same id: it replaces that entry/);
+  const listed = [{ id: "auth", name: "Auth", path: "src/auth.ts", use: "via the proxy" }];
+  const marked = markUpdates([{ id: "auth", name: "Auth", path: "src/auth.ts", use: "directly" }, { id: "toast", name: "Toast", path: "src/t.ts", use: "errors", update: true }], listed);
+  assert.deepEqual(marked.map((p) => p.update), [true, undefined], "Flowline decides, not the planner");
+  assert.deepEqual(marked.map(catalogLine), ["update `auth`: Auth · src/auth.ts: directly", "add `toast`: Toast · src/t.ts: errors"]);
 });
 
 test("the planner is told never to edit protected paths; a plan step that edits one is refused", () => {

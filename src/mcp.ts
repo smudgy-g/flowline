@@ -9,7 +9,12 @@ import { config, stateRoot } from "./config.ts";
 import { realOps } from "./ops.ts";
 import {
   ADR_DIR,
+  ADR_DRAFT,
   adrMeta,
+  type CatalogChange,
+  catalogLine,
+  markUpdates,
+  Primitive,
   CONTEXT_PATH,
   docsSection,
   itemTemplate,
@@ -68,7 +73,7 @@ let factory: import("./runs.ts").Factory | undefined;
 
 /**
  * Sends an action to the running board, as its card does: the run lives in the board process, so only the board
- * resumes it. The board this project started (`flowline board start`), else PORT or the default 4111.
+ * resumes it. The board this project started (`flowline server start`), else PORT or the default 4111.
  */
 async function boardAct(item: string, body: object) {
   const { owned } = await import("./board-process.ts");
@@ -82,7 +87,7 @@ async function boardAct(item: string, body: object) {
       body: JSON.stringify(body),
     });
   } catch {
-    throw new Error("No board is running for this project. Start the board: flowline board start");
+    throw new Error("No server is running for this project. Start the server: flowline server start");
   }
 
   if (response.status === 409)
@@ -153,10 +158,12 @@ async function describeRun(
     plan && `### What changes\n${plan.summary}\n\n### How it's tested\n${plan.tests}`,
     w?.reliedOn?.length && `Relies on ADRs: ${w.reliedOn.join(", ")}.`,
     w?.usesPrimitives?.length && `Uses primitives: ${w.usesPrimitives.join(", ")}.`,
+    w?.carried &&
+      "The ADRs and catalog changes below were drafted with the plan this one replaced: check they still match it.",
     w?.adrs?.length &&
       `### Decisions to record (approving the plan approves them)\n${w.adrs.join("\n\n")}`,
     w?.newPrimitives?.length &&
-      `### Building blocks proposed for the catalog\n${list(w.newPrimitives, (p) => `${p.name} · ${p.path}: ${p.use}${p.not ? ` Not for: ${p.not}` : ""}`)}`,
+      `### Catalog changes proposed (approving the plan proposes them; the outcome confirms them)\n${list(w.newPrimitives, catalogLine)}`,
     w?.findings &&
       `### Reviewers: ${findings.length ? `${findings.length} still open` : "nothing open"}\n${list(findings, (f) => `${f.severity}: ${f.description}${f.file && f.file !== "issue" ? ` (${f.file}:${f.line})` : ""}`)}`,
     w?.unreviewed?.length && `No readable findings from ${w.unreviewed.join(", ")}.`,
@@ -373,15 +380,25 @@ export const tools: Record<string, Tool> = {
 
   revise_plan: tool({
     description:
-      "Use when the developer wants a different plan for a run waiting at plan approval: proposes a revised plan for an item whose run waits at plan approval (or for a plan), as the developer asked. It goes to the board, where the card shows it for the developer to approve; it never approves, sends back or answers. The plan is what the planner writes: summary (one short line on scope, then numbered steps `1. `, `2. `, … naming the files and what changes, ending with a `Not changed:` line) and tests (the tests to add or change, by spec file). A step that edits a protected path is refused, as the planner's is.",
+      "Use when the developer wants a different plan for a run waiting at plan approval: proposes a revised plan for an item whose run waits at plan approval (or for a plan), as the developer asked. It goes to the board, where the card shows it for the developer to approve; it never approves, sends back or answers. The plan is what the planner writes: summary (one short line on scope, then numbered steps `1. `, `2. `, … naming the files and what changes, ending with a `Not changed:` line) and tests (the tests to add or change, by spec file). A step that edits a protected path is refused, as the planner's is. The ADR drafts and catalog changes waiting with the earlier plan stay attached unless you pass adrs or primitives, which replace them ([] drops them); the result lists what is attached, so check it still matches the new plan.",
     input: z.object({
       id: z.string(),
       plan: z.object({
         summary: z.string().trim().min(1).describe("Scope line, then numbered steps"),
         tests: z.string().trim().min(1).describe("The tests to add or change"),
       }),
+      adrs: z
+        .array(z.string().trim().regex(ADR_DRAFT, "an ADR draft starts with the template's `# NNNN: Title` heading"))
+        .optional()
+        .describe("ADR drafts from read_template adr, only for decisions the developer made; replaces the earlier plan's, [] drops them"),
+      primitives: z
+        .array(Primitive)
+        .optional()
+        .describe(
+          "Catalog entries ({id, name, path, use, not?, adrs?}): an id the catalog lists replaces that entry, a new id adds one; replaces the earlier plan's, [] drops them",
+        ),
     }),
-    async run({ id, plan }) {
+    async run({ id, plan, adrs, primitives }) {
       const item = await using.tracker.read(id);
       const run = await using.runOf(item.id);
       const w = run?.v.waiting;
@@ -407,9 +424,35 @@ export const tools: Record<string, Tool> = {
         action: "plan",
         ...plan,
         agent: true,
+        ...(adrs && { adrs }),
+        ...(primitives && { primitives }),
       });
 
-      return "Sent to the board: the card shows the revised plan for your approval.";
+      // What goes with the plan: as passed, or what waited with the earlier one.
+      const earlier = w.kind === "plan-approval" ? (w as Record<string, any>) : {};
+      const attachedAdrs: string[] = adrs ?? earlier.adrs ?? [];
+      let attached: CatalogChange[] = primitives ?? earlier.newPrimitives ?? [];
+
+      if (primitives?.length) {
+        const listed = parsePrimitives((await knowledge()).primitives ?? "");
+        attached = markUpdates(primitives, Array.isArray(listed) ? listed : []);
+      }
+
+      const what = [
+        ...attachedAdrs.map((a) => `ADR '${a.split("\n")[0].replace(/^# NNNN:\s*/, "").trim()}'`),
+        ...(attached.length ? [`catalog: ${attached.map((p) => `${p.update ? "update" : "add"} \`${p.id}\``).join(", ")}`] : []),
+      ];
+
+      const carried = (!adrs && attachedAdrs.length) || (!primitives && attached.length);
+
+      return [
+        "Sent to the board: the card shows the revised plan for your approval.",
+        what.length ? `Attached: ${what.join("; ")}.` : "Attached: no ADRs or catalog changes.",
+        carried &&
+          "What was not passed is carried from the earlier plan: pass adrs: [] or primitives: [] to drop it, or new ones to replace it.",
+      ]
+        .filter(Boolean)
+        .join(" ");
     },
   }),
 };
