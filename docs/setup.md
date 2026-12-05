@@ -69,7 +69,7 @@ A terminal `git push` can ask for an SSH-key passphrase. Flowline cannot: its gi
 ```sh
 ssh-add ~/.ssh/id_personal      # enter the passphrase once, locally; use your own key path
 ssh-add -l                      # confirms the agent holds it
-flowline board start        # inherits SSH_AUTH_SOCK from this shell
+flowline server start       # inherits SSH_AUTH_SOCK from this shell
 ```
 
 If `ssh-add` says there is no agent, start one with `eval "$(ssh-agent -s)"` in that shell, then `ssh-add` and start the board there. Check `git ls-remote origin HEAD` before starting a run. This access is host-only; no key or agent socket is mounted into a sandbox.
@@ -83,7 +83,7 @@ flowline setup
 
 It writes `.factory/config.json`, `.factory/items/` and `.factory/.gitignore`, then reports what your machine is still missing, with ✓ or ✗ per check. One check is that git reaches `origin/<base>` the way Flowline runs it, without a terminal (`git ls-remote --heads origin <base>`); when it cannot, the ✗ says why (for example a key that needs its passphrase, [see Git over SSH](#git-over-ssh-from-the-board)).
 
-Then, if `origin/<base>` is reachable, it offers the steps that need an agent, in order, each a yes/no question: `flowline setup sandbox`, `flowline setup acceptance`, `flowline setup docs`. A step already done shows ✓ and is not offered: sandbox when `commands.setup` is set and every `.sh` script it names exists, acceptance when `.factory/acceptance/run.sh` exists, docs when `.factory/docs/primitives.yaml` exists. A step that you decline at its write question, or that finds no working proposal, ends the chain, since the next one builds on it. Each step works on a fresh checkout of `origin/<base>` with your checkout's `.factory/config.json`, `acceptance/`, `docs/` and the `.factory/` scripts your commands name copied over it, so it sees what earlier steps wrote before you push them. Each step is still its own command, and running `flowline setup` again picks up where it stopped. It ends with a **Next** list: the files under `.factory/` (and an `AGENTS.md` setup docs wrote or an instructions file it added its section to) to commit and push, any step still to do, and `flowline board start`. `flowline setup --yes` runs every pending step without asking and writes each working proposal, for scripts and agents; without a terminal and without `--yes`, nothing is asked and nothing is offered.
+Then, if `origin/<base>` is reachable, it offers the steps that need an agent, in order, each a yes/no question: `flowline setup sandbox`, `flowline setup acceptance`, `flowline setup docs`. A step already done shows ✓ and is not offered: sandbox when `commands.setup` is set and every `.sh` script it names exists, acceptance when `.factory/acceptance/run.sh` exists, docs when `.factory/docs/primitives.yaml` exists. A step that you decline at its write question, or that finds no working proposal, ends the chain, since the next one builds on it. Each step works on a fresh checkout of `origin/<base>` with your checkout's `.factory/config.json`, `acceptance/`, `docs/` and the `.factory/` scripts your commands name copied over it, so it sees what earlier steps wrote before you push them. Each step is still its own command, and running `flowline setup` again picks up where it stopped. It ends with a **Next** list: the files under `.factory/` (and an `AGENTS.md` setup docs wrote or an instructions file it added its section to) to commit and push, any step still to do, and `flowline server start`. `flowline setup --yes` runs every pending step without asking and writes each working proposal, for scripts and agents; without a terminal and without `--yes`, nothing is asked and nothing is offered.
 
 Each step shows its proposal as a summary rather than whole files: the commands, `PATH`, allowlisted hosts and files to be written for sandbox and acceptance, and the catalog entries (name → path) and `context.md` headings with their term counts for docs. Then choose **Write**, **View full proposal** (opened in `$PAGER` when set) or **Cancel**. The full proposal stays under `~/.local/state/flowline/<project>/<step>-setup/` either way. It never touches anything outside `.factory/`, and never overwrites what is already there. The nested ignore file excludes only `assets/` (downloaded acceptance inputs that are rebuilt locally) and `claims/` (temporary work-item locks that must not be shared across clones). An existing `.factory/.gitignore` is left alone: add those two patterns yourself if they are absent. If your assets live elsewhere, ignore that path in your project's own `.gitignore`.
 
@@ -175,11 +175,11 @@ Write it as a small spec of one reviewable PR (about 400 changed lines). Why, Ou
 ## 7. Run it
 
 ```sh
-flowline board start  # prints the URL, e.g. http://localhost:4111/board
+flowline server start  # prints the board's URL, e.g. http://localhost:4111/board
 flowline status
 ```
 
-`board start` runs in the background and chooses the first free port from 4111–4130 (or the explicit `PORT` you set). In another project, run the same command: it gets a separate board URL, state directory and process. `flowline board stop` stops **only the background board of your current project**. Run it from that project's directory; it verifies the local server's identity before signalling its PID. `flowline board` without a subcommand remains the foreground, Ctrl-C version, and is not managed by `board stop`. Startup logs are in the project's machine-local state directory as `board.log`. The board is bound to loopback and unauthenticated. Start it from a shell with your SSH agent set up so Git can use the unlocked key. If an older foreground board is already running, stop that one with Ctrl-C before switching to `board start`.
+`flowline server start` serves the board in the background and chooses the first free port from 4111–4130 (or the explicit `PORT` you set). `flowline server start --attach` (`-a`) runs the same server in this terminal instead, until Ctrl-C. Either way it records its port in the project's machine-local state directory, so `flowline mcp` and `flowline server stop` find it. In another project, run the same command: it gets a separate board URL, state directory and process. `flowline server stop` stops **only the server of your current project**. Run it from that project's directory; it verifies the local server's identity before signalling its PID. Background startup logs are in the state directory as `board.log`. The board is bound to loopback and unauthenticated. Start it from a shell with your SSH agent set up so Git can use the unlocked key.
 
 For a remote machine, put it in `~/.ssh/config` once, with the board's tunnel built in:
 
@@ -191,7 +191,7 @@ Host factory-worker
   LocalForward 4111 127.0.0.1:4111
 ```
 
-Start that remote board with `PORT=4111 flowline board start` to match this fixed tunnel (or update both `LocalForward` ports to the board's printed port). Then `ssh factory-worker` gives you a shell **and** the tunnel, `ssh -fN factory-worker` the tunnel alone, and `ssh factory-worker 'cd ~/code/your-project && flowline status'` runs one command. The board is unauthenticated: keep it on loopback and reach it only through the tunnel.
+Start that remote board with `PORT=4111 flowline server start` to match this fixed tunnel (or update both `LocalForward` ports to the board's printed port). Then `ssh factory-worker` gives you a shell **and** the tunnel, `ssh -fN factory-worker` the tunnel alone, and `ssh factory-worker 'cd ~/code/your-project && flowline status'` runs one command. The board is unauthenticated: keep it on loopback and reach it only through the tunnel.
 
 The board remembers other factories you have tunnelled in, in the browser's local storage, and shows a red banner for any it cannot reach. **`/board?peers=`** forgets them; `?peers=worker2:4112` sets them.
 
@@ -262,6 +262,6 @@ Every one of these came up during a real setup.
 | `UAT tested <sha>, expected <sha>` | The adapter reported a commit other than `$COMMIT` | Echo `$COMMIT` in the verdict |
 | `Sandbox: missing` on a card | The sandbox was removed under a running item | **Recreate sandbox** on the card, then **Retry** |
 | `plan failed … 429 rate_limit_error` | The selected provider is throttling the account, not necessarily an expired login | Wait, change accounts with `pi auth login`, or `flowline model planner provider/model`; then **Retry** |
-| SSH key passphrase prompts, or `Permission denied (publickey)` from a board run | The board process has no unlocked key in its SSH agent | `ssh-add` before `flowline board start`; test `git ls-remote origin HEAD` in the same shell |
+| SSH key passphrase prompts, or `Permission denied (publickey)` from a board run | The board process has no unlocked key in its SSH agent | `ssh-add` before `flowline server start`; test `git ls-remote origin HEAD` in the same shell |
 | `Permission denied (publickey)` from `flowline setup` or a step, with "Flowline runs git without a terminal" | Flowline's git never prompts, so a key with a passphrase (or an ssh config alias using one) is refused when the ssh-agent does not hold it | `ssh-add ~/.ssh/<key>` in that shell, then run it again ([Git over SSH](#git-over-ssh-from-the-board)) |
 | `Host key verification failed` from `flowline setup` | The server's SSH host key is not in `known_hosts`, and Flowline cannot ask you to accept it | Run `git ls-remote origin` once in a terminal and accept it |

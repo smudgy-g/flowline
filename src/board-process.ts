@@ -1,8 +1,8 @@
-// Per-project background board. A token returned by the local server proves ownership before we signal a PID;
+// Per-project board server, in the background or attached to this terminal: both record their port. A token returned by the local server proves ownership before we signal a PID;
 // a stale PID file must never kill another process (or a different project's board).
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { closeSync, openSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { config, projectRoot, stateRoot } from './config.ts';
@@ -34,7 +34,7 @@ export async function boardStart() {
   await mkdir(stateRoot, { recursive: true });
   const log = openSync(join(stateRoot, 'board.log'), 'a');
 
-  const child = spawn(process.execPath, [process.argv[1], 'board', '_serve'], {
+  const child = spawn(process.execPath, [process.argv[1], 'server', '_serve'], {
     cwd: projectRoot, detached: true, env: { ...process.env, FACTORY_PROJECT: projectRoot, FACTORY_STATE: stateRoot },
     stdio: ['ignore', log, log, 'ipc'],
   });
@@ -63,6 +63,16 @@ export async function boardStart() {
   console.log(`${config.repo} · ${projectRoot}\n${url(result.port)}`);
 }
 
+/** `flowline server start --attach`: this terminal's server, recorded like a background one; Ctrl-C stops it. */
+export async function boardAttach() {
+  const running = await owned();
+
+  if (running) return console.log(`Already running: ${url(running.port)} (${projectRoot})`);
+
+  const port = await boardServe();
+  console.log(`${config.repo} · ${projectRoot}\n${url(port)}`);
+}
+
 export async function boardServe() {
   const identity = randomUUID();
 
@@ -76,8 +86,9 @@ export async function boardServe() {
         await startBoard(port, identity);
         await mkdir(stateRoot, { recursive: true });
         await writeFile(recordFile, JSON.stringify({ pid: process.pid, port, identity }));
+        forgetOnExit(identity);
         process.send?.({ port });
-        return;
+        return port;
       } catch (error) {
         if ((error as Error).message.includes(`Port ${port} is already in use`) && !process.env.PORT) continue;
 
@@ -92,10 +103,21 @@ export async function boardServe() {
   }
 }
 
+/** Removes the record on Ctrl-C or `flowline server stop`, unless a newer server has replaced it. */
+function forgetOnExit(identity: string) {
+  process.once('exit', () => {
+    try {
+      if (JSON.parse(readFileSync(recordFile, 'utf8')).identity === identity) rmSync(recordFile);
+    } catch { /* already gone */ }
+  });
+
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => process.exit(0));
+}
+
 export async function boardStop() {
   const record = await owned();
 
-  if (!record) return console.log(`No board started for ${projectRoot} (manual boards use Ctrl-C).`);
+  if (!record) return console.log(`No server running for ${projectRoot}.`);
 
   process.kill(record.pid, 'SIGTERM');
   await rm(recordFile, { force: true });
