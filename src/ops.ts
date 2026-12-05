@@ -1172,8 +1172,9 @@ async function factoryCommit(
   message: string,
   allowed: (file: string) => boolean,
   what: string,
+  branch?: string,
 ) {
-  const branch = await run(worktree, "git", ["branch", "--show-current"]);
+  branch ??= await run(worktree, "git", ["branch", "--show-current"]);
   await run(worktree, "git", ["add", "--", ...paths]);
   await run(worktree, "git", ["commit", "-m", message]);
 
@@ -1183,7 +1184,7 @@ async function factoryCommit(
     if (touched.some((f) => !allowed(f)))
       throw new Error(`The commit touched more than ${what}: ${touched.join(", ")}`);
 
-    await run(worktree, "git", ["push", "origin", branch]);
+    await run(worktree, "git", ["push", "origin", `HEAD:refs/heads/${branch}`]);
   } catch (error) {
     await run(worktree, "git", ["reset", "--hard", "HEAD^"]);
     throw error;
@@ -1806,5 +1807,69 @@ export const realStackOps: StackOps = {
 
   async openStackPr(branch, title, body) {
     return (await tracker.deliver(branch, config.base, title, body)).url;
+  },
+
+  writeCheck: (name, prompt, revise) => realOps.writeCheck(name, config.base, prompt, revise),
+  saveCheck: realOps.saveCheck,
+  trialCheck: async (name) => realOps.trialCheck(name, config.base, await realOps.uatBaseline()),
+
+  async mergedChecks(branch) {
+    await run(client, "git", ["fetch", "origin", config.base, branch]);
+    const base = await run(client, "git", ["merge-base", `origin/${config.base}`, `origin/${branch}`]);
+    const baseline = await realOps.uatBaseline(base);
+    return { baseline, checks: await mergedChecks(baseline) };
+  },
+
+  async finalUat(branch, baseline, check, regression) {
+    await run(client, "git", ["fetch", "origin", branch]);
+    const commit = await run(client, "git", ["rev-parse", `origin/${branch}`]);
+    const name = basename(historyDir(branch));
+    const checks = { ...regression };
+
+    if (check) {
+      const files = await readCheck(checkDir(name));
+
+      if (checkHash(files) !== check) throw Error("The stack's check changed since it was approved");
+
+      checks[name] = files;
+    }
+
+    return acceptance(name, `origin/${branch}`, commit, baseline, checks);
+  },
+
+  async commitCheck(branch, at, hash, covers) {
+    const name = basename(historyDir(branch));
+    const files = await readCheck(checkDir(name));
+
+    if (checkHash(files) !== hash) throw Error("The stack's check changed since it was approved");
+
+    await run(client, "git", ["fetch", "origin", config.base, branch]);
+    const dir = `${worktrees}stack-check-${Date.now()}`;
+    await run(client, "git", ["-c", "core.hooksPath=/dev/null", "worktree", "add", "--detach", dir, at]);
+
+    // ponytail: a crash between the push and the run saving it leaves the branch ahead of `at`, and a retry's push is
+    // refused; adopt a head whose only change is this check if that ever happens.
+    try {
+      // Every file the whole stack changed (its members' merged checks aside), plus the tester's own globs.
+      const changed = (await run(dir, "git", ["diff", "--name-only", `origin/${config.base}...HEAD`]))
+        .split("\n")
+        .filter((f) => f && !f.startsWith(`${CHECKS_PATH}/`));
+
+      const path = `${CHECKS_PATH}/${name}`;
+      await writeCheck(join(dir, path), { ...files, covers: [...new Set([...changed, ...covers])].join("\n") + "\n" });
+
+      await factoryCommit(
+        dir,
+        [path],
+        `test(acceptance): add the check for ${branch} to the regression suite`,
+        (f) => f.startsWith(`${path}/`),
+        path,
+        branch,
+      );
+
+      return await run(dir, "git", ["rev-parse", "HEAD"]);
+    } finally {
+      await run(client, "git", ["worktree", "remove", "--force", dir]);
+    }
   },
 };

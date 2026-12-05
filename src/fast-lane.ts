@@ -778,6 +778,8 @@ export function createFastLane(ops: Ops) {
           message: `Split into a stack of ${members.length} PRs.`,
           issue: state.issue!.number,
           design: planText(suspendData!.plan as Plan),
+          // The check approved with the split tests the whole item: the stack's own, run in its final check.
+          ...(levelOf(state) === "full" && state.check && { check: { ...state.check, approved: true } }),
         });
       }
 

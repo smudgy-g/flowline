@@ -6,11 +6,16 @@
 // "done". The members step waits while a member runs; cleaning up the member's merged card continues it (board.ts).
 // Every step is idempotent, so a retry or a resume re-runs it from the saved state.
 //
-// ponytail: the base branch is not merged into the stack branch between members (Swamp's sync_stack), and there is no UAT
-// of the whole stack before its PR; each member is UAT'd on its own branch. Conflicts with the base branch show on the
-// stack PR. Add a sync step before each member if the base branch moves under long stacks.
+// After the last member, the final check (spec-ready-items.md section 7) runs the stack's acceptance on the finished
+// stack branch: the adapter, every merged check and, at `full`, the stack's own check of the whole's criteria (written
+// by the tester and approved with the design). A failure waits for the human: Add a fix PR appends a member scoped to it.
+//
+// ponytail: the base branch is not merged into the stack branch between members (Swamp's sync_stack), so the final
+// check judges the stack on the base commit it is built on (inputs and merged checks from there). Conflicts with the
+// base branch show on the stack PR. Add a sync step before each member if the base branch moves under long stacks.
 import { createWorkflow } from "@mastra/core/workflows";
 import { z } from "zod";
+import { config } from "./config.ts";
 import { ItemId } from "./tracker.ts";
 import {
   describeReviews,
@@ -19,8 +24,20 @@ import {
   type Reviews,
 } from "./fast-lane.ts";
 import {
+  ACCEPTANCE_NOTES,
+  acceptanceLevel,
+  checkHash,
+  checkSummary,
   designReviewPrompt,
+  finalNote,
+  ItemCheck,
   memberIssue,
+  parseTester,
+  parseWorkItem,
+  testerPrompt,
+  TRIAL_NOTES,
+  trialOf,
+  type UatReport,
   memberOf,
   membersText,
   notReadyComment,
@@ -68,6 +85,35 @@ export type StackOps = {
   record(branch: string, title: string, body?: string): Promise<void>;
   /** Saves the approved design beside the stack's history. */
   saveDesign(branch: string, design: string): Promise<void>;
+  /**
+   * As the fast lane's, on the base branch: the tester writes the stack's own check (`name`: the stack branch without
+   * `stack/`), stored outside every worktree. Its reply and the check's files.
+   */
+  writeCheck(
+    name: string,
+    prompt: string,
+    revise?: boolean,
+  ): Promise<{ reply: string; files: Record<string, string> }>;
+  /** Replaces the stored check's files: the developer's own edit. */
+  saveCheck(name: string, files: Record<string, string>): Promise<void>;
+  /** The stored check tried offline on the base branch's tip: its verdict. */
+  trialCheck(name: string): Promise<UatReport>;
+  /** The regression suite at the base commit the stack branch is built on, and that commit (the acceptance inputs). */
+  mergedChecks(
+    branch: string,
+  ): Promise<{ baseline: string; checks: Record<string, Record<string, string>> }>;
+  /** The final check: acceptance of the stack branch's tip, with the stack's own check (`check`, its hash) and `regression`. */
+  finalUat(
+    branch: string,
+    baseline: string,
+    check: string | undefined,
+    regression: Record<string, Record<string, string>>,
+  ): Promise<{ run: string; report: UatReport }>;
+  /**
+   * On delivery: the stack's approved check (`hash`) committed on the branch at `at` (the commit the final check
+   * passed) under CHECKS_PATH, with `covers`: the files the whole stack changed, plus `covers`. Pushes; the new head.
+   */
+  commitCheck(branch: string, at: string, hash: string, covers: string[]): Promise<string>;
 };
 export type Members = {
   start(issue: string, base: string): Promise<unknown>;
@@ -87,6 +133,22 @@ export const StackState = z.object({
   splitDone: z.array(z.string()).optional(),
   /** An item split into this stack at its plan approval: the plan approved with the split, which is the design. */
   splitPlan: z.string().optional(),
+  /** The stack's own check (acceptance `full`): the whole's criteria, approved with the design (or the split's plan). */
+  check: ItemCheck.optional(),
+  /** The last final check of the finished stack branch: its verdict, and the merged checks it ran. */
+  final: z
+    .object({
+      commit: z.string(),
+      pass: z.boolean(),
+      detail: z.string(),
+      checks: z.record(z.string(), z.string()).optional(),
+      regression: z.array(z.string()),
+      own: z.boolean(),
+      run: z.string(),
+    })
+    .optional(),
+  /** The commit adding the stack's check to the regression suite, on delivery. */
+  checkCommit: z.string().optional(),
 });
 export type StackState = z.infer<typeof StackState>;
 export const initialStackState = (): StackState => ({
@@ -104,14 +166,63 @@ const StackResume = z.object({
   reject: z.string().optional(),
   /** With approve: take the design reviewers' proposed PR list instead of the current one. */
   useProposed: z.boolean().optional(),
+  /** With reject at the design approval: `tester` sends back the stack's check only. */
+  to: z.string().optional(),
+  /** The developer's own edit of the stack's check: its files, path → text. */
+  checkFiles: z.record(z.string(), z.string()).optional(),
+  /** After a failed final check: append a member scoped to the failure, with `note`. */
+  fixPr: z.boolean().optional(),
+  note: z.string().optional(),
 });
 
 const schemas = { state: StackState, resume: StackResume };
+
 const Step = z.object({});
 
 export function createStack(ops: StackOps, members: Members) {
   const laneStep: typeof guardedStep = (id, i, o, run, schemas) =>
     guardedStep(id, i, o, run, schemas, ops.paused);
+
+  const levelOf = (state: StackState) =>
+    acceptanceLevel(config.acceptance, state.lane ?? "fast", (state.issue as Issue).body);
+
+  /** The stack's check is stored and run under the branch's name, as an item's is under its own. */
+  const nameOf = (state: StackState) => state.branch.replace(/^stack\//, "");
+
+  /** The tester writes (with `note`, revises) the stack's check from the stack item alone, or `files` is the developer's edit; then it is tried on the base branch, where it must fail. */
+  const writeCheck = async (
+    state: StackState,
+    title: string,
+    note = "",
+    files?: Record<string, string>,
+  ): Promise<ItemCheck> => {
+    const name = nameOf(state);
+    let said: Pick<ItemCheck, "assertions" | "assumptions" | "covers"> = state.check ?? { assertions: [], assumptions: [] };
+
+    if (files) await ops.saveCheck(name, files);
+    else {
+      const wrote = await ops.writeCheck(name, testerPrompt(state.issue as Issue, note), !!note);
+      files = wrote.files;
+      said = parseTester(wrote.reply);
+    }
+
+    const verdict = await ops.trialCheck(name).catch((error: Error) => error);
+
+    const check = {
+      hash: checkHash(files),
+      assertions: said.assertions,
+      assumptions: said.assumptions,
+      ...(said.covers?.length && { covers: said.covers }),
+      ...trialOf(verdict, name),
+    };
+
+    await ops.record(
+      state.branch,
+      `${title}: it ${TRIAL_NOTES[check.trial]}`,
+      checkSummary(check),
+    );
+    return check;
+  };
 
   const intake = laneStep(
     "stack-intake",
@@ -161,11 +272,36 @@ export function createStack(ops: StackOps, members: Members) {
           "The plan approved with the split is the design",
           state.splitPlan,
         );
+
+        if (state.check)
+          await ops.record(
+            state.branch,
+            "The check approved with the split is the stack's own, run in its final check",
+            checkSummary(state.check),
+          );
+
         await setState({ ...state, design: state.splitPlan });
         return {};
       }
 
-      if (resumeData?.approve && suspendData?.kind === "design-approval") {
+      const atApproval = suspendData?.kind === "design-approval";
+
+      // The stack's check alone, sent back to the tester or edited by the developer: the design waits as it was.
+      if (atApproval && state.check && (resumeData?.checkFiles || (resumeData?.reject && resumeData.to === "tester"))) {
+        if (resumeData.reject)
+          await ops.record(state.branch, "You sent the stack's check back to the tester", resumeData.reject);
+
+        state = {
+          ...state,
+          check: resumeData.checkFiles
+            ? await writeCheck(state, "You edited the stack's check", "", resumeData.checkFiles)
+            : await writeCheck(state, "The tester revised the stack's check", resumeData.reject),
+        };
+        await setState(state);
+        return suspend({ ...suspendData });
+      }
+
+      if (resumeData?.approve && atApproval) {
         const approved = suspendData.design as string;
         const proposed = (suspendData.proposed ?? []) as StackMember[];
 
@@ -193,7 +329,14 @@ export function createStack(ops: StackOps, members: Members) {
 
         await ops.saveDesign(state.branch, approved);
         await ops.record(state.branch, "You approved the design", approved);
-        await setState({ ...state, design: approved, members });
+
+        // At `full` the stack's check is approved with the design: one card. Members read its summary in the history.
+        const check = levelOf(state) === "full" && state.check ? { ...state.check, approved: true } : undefined;
+
+        if (check)
+          await ops.record(state.branch, "You approved the stack's check with the design", checkSummary(check));
+
+        await setState({ ...state, design: approved, members, ...(check && { check }) });
 
         return {};
       }
@@ -210,6 +353,14 @@ export function createStack(ops: StackOps, members: Members) {
       const submitted = resumeData?.design?.trim();
 
       if (submitted) {
+        // At `full` the tester writes the stack's check of the whole's criteria alongside, once.
+        const testing =
+          levelOf(state) === "full" && !state.check
+            ? writeCheck(state, "The tester wrote the stack's check")
+            : undefined;
+
+        testing?.catch(() => {}); // awaited below; a review failure first must not leave it unhandled
+
         // Standard: the design and PR list are reviewed before you approve; a changed list is only proposed.
         let reviews: Reviews | undefined;
 
@@ -227,6 +378,11 @@ export function createStack(ops: StackOps, members: Members) {
             `Design review: ${reviews.findings.length} finding${reviews.findings.length === 1 ? "" : "s"}`,
             describeReviews(reviews),
           );
+        }
+
+        if (testing) {
+          state = { ...state, check: await testing };
+          await setState(state);
         }
 
         return suspend({
@@ -372,6 +528,16 @@ export function createStack(ops: StackOps, members: Members) {
         );
       };
 
+      // Add a fix PR: a member scoped to the final check's failure goes last, and runs like any other.
+      if (resumeData?.fixPr && suspendData?.kind === "final-failed") {
+        const member = fixMember(state, (suspendData.failed ?? []) as string[], resumeData.note?.trim());
+        state = { ...state, members: [...state.members, member], final: undefined };
+        await setState(state);
+        await ops.updateIssueSection((state.issue as Issue).number, "PRs in order", membersText(state.members));
+        await ops.record(state.branch, "You added a fix PR for the final check", membersText([member]));
+        state = await createMissing(state, setState, false);
+      }
+
       let current = state.current;
 
       // The list can grow as it goes: a finished member's split is inserted right after it.
@@ -430,12 +596,83 @@ export function createStack(ops: StackOps, members: Members) {
 
       if (current < total) await finished(current);
 
-      await setState({ ...state, current: total });
+      state = { ...state, current: total };
+      await setState(state);
 
-      return {};
+      // The final check of the whole, once per finished stack (a fix PR clears it).
+      const level = levelOf(state);
+
+      if (state.final?.pass) return {};
+
+      if (level === "off") {
+        await ops.record(state.branch, "No final check", ACCEPTANCE_NOTES.off);
+        return {};
+      }
+
+      const name = nameOf(state);
+      const { baseline, checks: merged } = await ops.mergedChecks(state.branch);
+      delete merged[name];
+      const own = level === "full" && !!state.check?.approved;
+
+      const { run: uatRun, report } = await ops.finalUat(
+        state.branch,
+        baseline,
+        own ? state.check!.hash : undefined,
+        merged,
+      );
+
+      const regression = Object.keys(merged);
+      state = {
+        ...state,
+        final: {
+          commit: report.commit,
+          pass: report.pass,
+          detail: report.detail,
+          ...(report.checks && { checks: report.checks }),
+          regression,
+          own,
+          run: uatRun,
+        },
+      };
+      await setState(state);
+      await ops.record(state.branch, `Final check ${report.pass ? "passed" : "failed"} (run ${uatRun})`, finalNote(state.final!));
+
+      if (report.pass) return {};
+
+      const failed = Object.entries(report.checks ?? {}).flatMap(([n, r]) => (r === "pass" ? [] : [n]));
+
+      return suspend({
+        kind: "final-failed",
+        message: `The final check of the whole stack failed on ${state.branch}. Add a fix PR: a member scoped to this failure goes last and runs like the others. Or fix it another way and run the final check again.`,
+        detail: report.detail,
+        failed,
+      });
     },
     schemas,
   );
+
+  /** A member scoped to the final check's failure: the whole's criteria if the stack's own check failed, each failed merged check, else the build. */
+  const fixMember = (state: StackState, failed: string[], note?: string): StackMember => {
+    const name = nameOf(state);
+
+    const acceptance = [
+      ...(failed.includes(name) ? (parseWorkItem(state.issue as Issue).acceptance ?? []) : []),
+      ...failed.filter((n) => n !== name).map((n) => `The merged check ${n} passes on ${state.branch}.`),
+    ];
+
+    return {
+      title: "Fix the final check",
+      byHand: false,
+      why: [
+        `The final check of the whole stack failed on ${state.branch} (${state.final?.commit}):\n\n${state.final?.detail}`,
+        note && `The developer says: ${note}`,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+      outcome: "The final check of the whole stack passes.",
+      acceptance: acceptance.length ? acceptance : [`The project builds and runs on ${state.branch}.`],
+    };
+  };
 
   const finish = laneStep(
     "stack-pr",
@@ -451,6 +688,16 @@ export function createStack(ops: StackOps, members: Members) {
         )
         .join("\n");
 
+      // The stack's approved check joins the regression suite in a commit of its own, on the commit it passed.
+      if (levelOf(state) === "full" && state.check?.approved && state.final?.pass && !state.checkCommit && !state.prUrl) {
+        state = {
+          ...state,
+          checkCommit: await ops.commitCheck(state.branch, state.final.commit, state.check.hash, state.check.covers ?? []),
+        };
+        await setState(state);
+        await ops.record(state.branch, "Added the stack's check to the regression suite", state.checkCommit);
+      }
+
       const opened = !state.prUrl;
 
       const prUrl =
@@ -458,7 +705,7 @@ export function createStack(ops: StackOps, members: Members) {
         (await ops.openStackPr(
           state.branch,
           issue.title,
-          `## Summary\nThe stack for #${issue.number}: ${issue.title}\n\n## PRs\n${list}\n\nCloses #${issue.number}\n\nHuman review required; no auto-merge.`,
+          `## Summary\nThe stack for #${issue.number}: ${issue.title}\n\n## PRs\n${list}\n\n## Final check\n${state.final ? finalNote(state.final) : "Not acceptance-tested: acceptance is off for this stack."}\n\nCloses #${issue.number}\n\nHuman review required; no auto-merge.`,
         ));
 
       if (opened) await ops.record(state.branch, "Stack PR opened", prUrl);
@@ -473,7 +720,7 @@ export function createStack(ops: StackOps, members: Members) {
   return createWorkflow({
     id: "stack",
     description:
-      "Stack: Factory stack issue → approved design → sub-issues → fast-lane members on one branch → draft PR to the base branch",
+      "Stack: Factory stack issue → approved design → sub-issues → fast-lane members on one branch → final check → draft PR to the base branch",
     inputSchema: z.object({ issue: ItemId }),
     outputSchema: z.object({ prUrl: z.string() }),
     stateSchema: StackState,

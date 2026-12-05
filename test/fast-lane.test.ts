@@ -1251,7 +1251,7 @@ function stackFakes(world: ReturnType<typeof fakeWorld>["world"]) {
     openStackPr: async () => "",
     record: async () => {},
     saveDesign: async (_branch: string, design: string) => { designs.push(design); },
-  } as StackOps;
+  } as unknown as StackOps;
 
   return { stackOps, subs, designs };
 }
@@ -1284,6 +1284,25 @@ test("split auto: over the limit, approving the plan makes the item a stack, eac
   assert.equal(v.waiting?.kind, "member-running");
   assert.equal((await view(fx(), runIdFor("3000")))?.waiting?.kind, "plan-approval");
   assert.match((await laneState(fx(), runIdFor("3000")))!.base, /^stack\/1502-/);
+});
+
+test("split at full: the item's check, approved with the split, is the stack's own for its final check", async () => {
+  const { ops, world } = fakeWorld();
+  world.issueBody = `${READY}\n\n### Acceptance mode\n\nfull`;
+  world.plannerReply = bigPlan;
+  const { stackOps } = stackFakes(world);
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db, [], stackOps);
+  const id = runIdFor("1503");
+
+  let v = await start(fx(), "1503");
+  assert.equal(v.waiting?.kind, "plan-approval");
+  const check = (await laneState(fx(), id))!.check!;
+  assert.ok(check && !check.approved);
+
+  v = await resume(fx(), id, { approve: true });
+  assert.equal(v.workflow, "stack");
+  assert.deepEqual((await stackState(fx(), id))?.check, { ...check, approved: true });
 });
 
 test("split ask offers the planner's slices: approving builds it whole, Split makes the stack; off only shows the estimate", async () => {

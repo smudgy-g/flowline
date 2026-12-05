@@ -114,6 +114,7 @@ export const ASKS: Record<string, string> = {
   "size-limit": "Decide on the PR's size",
   "check-failed": "Fix the code or the check",
   "check-approval": "Approve the revised check",
+  "final-failed": "The final check failed",
 };
 
 export const STUCK: Record<string, string> = {
@@ -170,8 +171,12 @@ export type Card = {
     /** The item's check (acceptance `full`) and its files: shown to the developer, never to the coder. */
     check?: ItemCheck & { files: Record<string, string> };
   };
-  stack?: Pick<StackState, "branch" | "members" | "design" | "current"> & {
+  stack?: Pick<StackState, "branch" | "members" | "design" | "current" | "final"> & {
     issueBody?: string;
+    /** The stack's acceptance level: what its final check runs. */
+    acceptance?: { level: AcceptanceLevel; note: string };
+    /** The stack's own check (acceptance `full`) and its files. */
+    check?: ItemCheck & { files: Record<string, string> };
   };
   /** What slowed this item down: Flowline's measurements and the agents' reports, each with its scope resolved. */
   friction?: Friction & { item: string; lines: string[] };
@@ -201,7 +206,10 @@ async function stackCard(factory: Factory, v: RunView): Promise<Card> {
           members: s.members,
           design: s.design,
           current: s.current,
+          final: s.final,
           issueBody: s.issue?.body,
+          acceptance: s.issue ? acceptanceOf(s.lane ?? "fast", s.issue.body) : undefined,
+          check: s.check && { ...s.check, files: await readCheck(checkDir(s.branch.replace(/^stack\//, ""))) },
         }
       : undefined,
   };
@@ -396,7 +404,7 @@ function resumeDataFor(
 
   if (
     body.action === "edit-check" &&
-    (kind === "plan-approval" || kind === "check-approval") &&
+    (kind === "plan-approval" || kind === "check-approval" || kind === "design-approval") &&
     body.checkFiles?.run !== undefined
   )
     return { checkFiles: body.checkFiles };
@@ -406,6 +414,9 @@ function resumeDataFor(
       fix: body.action === "fix-code" ? "code" : "check",
       ...(body.why?.trim() && { note: body.why.trim() }),
     };
+
+  if (body.action === "fix-pr" && kind === "final-failed")
+    return { fixPr: true, ...(body.why?.trim() && { note: body.why.trim() }) };
 
   if (
     body.action === "approve" &&
@@ -441,8 +452,8 @@ function resumeDataFor(
   )
     return {
       reject: body.why.trim(),
-      ...(kind === "plan-approval" &&
-        (body.to === "tester" || body.to === "both") && { to: body.to }),
+      ...(((kind === "plan-approval" && body.to === "both") ||
+        ((kind === "plan-approval" || kind === "design-approval") && body.to === "tester")) && { to: body.to }),
     };
 
   if (body.action === "proceed" && kind === "no-change")
@@ -456,6 +467,7 @@ function resumeDataFor(
       "cycle-limit",
       "no-change",
       "member-running",
+      "final-failed",
       "findings",
     ].includes(kind)
   )
