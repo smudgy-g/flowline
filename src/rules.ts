@@ -1088,6 +1088,29 @@ export const checkSummary = (c: ItemCheck, files?: Record<string, string>) =>
     .filter(Boolean)
     .join("\n\n");
 
+/** A stack's final check (spec-ready-items.md section 7): what it ran and found. */
+export type FinalCheck = {
+  commit: string;
+  pass: boolean;
+  detail: string;
+  checks?: Record<string, string>;
+  /** Every merged check, by name. */
+  regression: string[];
+  /** The stack's own check ran too (acceptance `full`). */
+  own: boolean;
+  run: string;
+};
+
+/** The final check for the history and the developer's agent. */
+export const finalNote = (f: FinalCheck) =>
+  [
+    `${f.pass ? "Passed" : "Failed"} on ${f.commit.slice(0, 12)}${f.own ? ", with the stack's own check" : ""}.`,
+    f.regression.length ? `Every merged check: ${f.regression.join(", ")}` : "No merged checks yet.",
+    !f.pass && f.detail,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
 /** Where a delivered item's check lives on the base branch, one directory per item: the regression suite. */
 export const CHECKS_PATH = ".factory/acceptance/checks";
 

@@ -36,6 +36,7 @@ import {
   acceptanceLevel,
   ACCEPTANCE_NOTES,
   checkSummary,
+  finalNote,
 } from "./rules.ts";
 import { tracker } from "./tracker.ts";
 
@@ -160,8 +161,8 @@ async function describeRun(
     `${v.workflow === "stack" ? "A stack" : `Column: ${v.status === "success" ? "Draft PR" : (STEPS[v.step ?? ""] ?? STEPS.intake).column}`}; status: ${v.status}${v.step ? `, at step ${v.step}` : ""}${lane?.lane ? `; ${lane.lane} lane` : ""}.`,
     w &&
       `Waiting on the developer: ${ASKS[w.kind] ?? STUCK[w.kind] ?? w.kind} (${w.kind}). ${w.message ?? ""}${ASKS[w.kind] ? " Approve or send it back on the board." : ""}`,
-    lane?.issue &&
-      ACCEPTANCE_NOTES[acceptanceLevel(config.acceptance, lane.lane ?? "fast", lane.issue.body)],
+    (lane ?? stack)?.issue &&
+      ACCEPTANCE_NOTES[acceptanceLevel(config.acceptance, (lane ?? stack)!.lane ?? "fast", (lane ?? stack)!.issue.body)],
     v.error && `Error: ${v.error}`,
     v.prUrl && `Delivered: ${v.prUrl}`,
     w?.scope && `This PR is one part of a split: ${w.scope}`,
@@ -179,6 +180,11 @@ async function describeRun(
     plan && `### What changes\n${plan.summary}\n\n### How it's tested\n${plan.tests}`,
     lane?.check &&
       `### The item's check${lane.check.approved ? " (approved)" : ", approved with the plan"}: written by the tester, never shown to the coder\n${checkSummary(lane.check, await readCheck(checkDir(lane.workItem)))}`,
+    stack?.check &&
+      `### The stack's check${stack.check.approved ? " (approved)" : ", approved with the design"}: written by the tester for the whole's criteria, run in the final check\n${checkSummary(stack.check, await readCheck(checkDir(stack.branch.replace(/^stack\//, ""))))}`,
+    stack?.final && `### Final check of the whole\n${finalNote(stack.final)}`,
+    w?.kind === "final-failed" &&
+      "Add a fix PR on the board appends a member scoped to this failure; or run the final check again.",
     w?.reliedOn?.length && `Relies on ADRs: ${w.reliedOn.join(", ")}.`,
     w?.usesPrimitives?.length && `Uses primitives: ${w.usesPrimitives.join(", ")}.`,
     w?.carried &&

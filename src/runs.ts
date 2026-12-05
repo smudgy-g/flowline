@@ -257,12 +257,13 @@ export async function start(
 
 /**
  * Starts a stack for a Factory stack issue; runs until it waits for the design. `splitPlan`: the item was split at
- * its plan approval, and that plan is the design.
+ * its plan approval, and that plan is the design; `check`, the item's check approved with it, is the stack's own.
  */
 export async function startStack(
   factory: Factory,
   issue: string,
   splitPlan?: string,
+  check?: StackState["check"],
 ): Promise<RunView> {
   await checkOwner();
   const runId = runIdFor(issue);
@@ -273,7 +274,7 @@ export async function startStack(
   const run = await factory.getWorkflow("stack").createRun({ runId });
   await run.start({
     inputData: { issue },
-    initialState: { ...initialStackState(), ...(splitPlan && { splitPlan }) },
+    initialState: { ...initialStackState(), ...(splitPlan && { splitPlan }), ...(check ? { check } : {}) },
   });
   return (await view(factory, runId))!;
 }
@@ -299,6 +300,8 @@ export type ResumeData = {
   to?: "planner" | "tester" | "both";
   fix?: "code" | "check";
   checkFiles?: Record<string, string>;
+  /** After a failed final check of a stack: append a member scoped to the failure. */
+  fixPr?: boolean;
 };
 
 export async function resume(
@@ -328,6 +331,7 @@ export async function resume(
       factory,
       String(after.waiting.issue),
       String(after.waiting.design),
+      after.waiting.check as StackState["check"],
     );
   }
 

@@ -295,6 +295,18 @@ function membersBlock(s) {
   return `<h3>PRs in order · on <code>${esc(s.branch)}</code></h3><ol class="members">${s.members.map((m, i) => `<li class="${i < s.current ? "done" : i === s.current ? "now" : ""}">${esc(m.title)}${m.byHand ? ' <span class="tag test">by hand</span>' : ""}${m.number ? ` <a href="https://github.com/{{repo}}/issues/${m.number}" target="_blank">#${m.number}</a>` : ""}${i < s.current ? " ✓" : ""}</li>`).join("")}</ol>`;
 }
 
+// The stack's final check (acceptance level, own check, every merged check), or why there is none.
+const finalBlock = (s) => {
+  const f = s?.final;
+
+  if (!f)
+    return s?.acceptance?.level === "off"
+      ? `<div class="why">No final check: acceptance is off for this stack.</div>`
+      : "";
+
+  return `<h3>Final check of the whole</h3><div class="why ${f.pass ? "green" : "red"}">${f.pass ? "Passed" : "Failed"} on <code>${esc(f.commit.slice(0, 12))}</code>${f.own ? ", with the stack's own check" : ""}. ${f.regression.length ? `Every merged check ran: ${f.regression.map((n) => `<code>${esc(n)}</code>`).join(", ")}.` : "No merged checks yet."}</div>`;
+};
+
 function stackDetail(c) {
   const w = c.waiting ?? {},
     s = c.stack;
@@ -319,12 +331,19 @@ function stackDetail(c) {
     const proposed = w.proposed ?? [];
     return [
       `<div class="ask">Every PR in this stack follows this design. <b>Approve it</b>, or say what to change. Approving creates the stack branch and one sub-issue per PR.</div>
-     <pre class="design">${esc(w.design)}</pre>${reviewBlock(w)}${membersBlock(s)}${proposed.length ? `<h3>The reviewers' proposed PR list</h3><ol class="members">${proposed.map((m) => `<li>${esc(m.title)}${m.byHand ? ' <span class="tag test">by hand</span>' : ""}</li>`).join("")}</ol>` : ""}${issue}`,
-      (proposed.length
-        ? `<button class="btn approve-only" onclick="act('approve-proposed')">Approve with the proposed list</button>`
+     <pre class="design">${esc(w.design)}</pre>${s?.acceptance ? `<div class="why">${esc(s.acceptance.note)} After the last PR, a final check runs it on the finished stack branch${s.acceptance.level === "off" ? "; at off there is none" : s.acceptance.level === "full" ? ", with the stack's own check below and every merged check" : ", with every merged check"}.</div>` : ""}${itemCheckBlock(c, s?.check)}${reviewBlock(w)}${membersBlock(s)}${proposed.length ? `<h3>The reviewers' proposed PR list</h3><ol class="members">${proposed.map((m) => `<li>${esc(m.title)}${m.byHand ? ' <span class="tag test">by hand</span>' : ""}</li>`).join("")}</ol>` : ""}${issue}`,
+      (s?.check
+        ? `<label class="field">A note goes to<select id="send-to"><option value="driver">the design</option><option value="tester">the tester (the check)</option></select></label>`
         : "") +
+        (proposed.length
+          ? `<button class="btn approve-only" onclick="act('approve-proposed')">Approve with the proposed list</button>`
+          : "") +
         decision(
-          proposed.length ? "Approve with the current list" : "Approve design",
+          proposed.length
+            ? "Approve with the current list"
+            : s?.check
+              ? "Approve design and check"
+              : "Approve design",
           "To send it back instead, say what to change",
         ),
     ];
@@ -334,6 +353,12 @@ function stackDetail(c) {
     return [
       `<div class="ask"><b>Do this step by hand</b>, then click Done. The factory doesn't do it (migrations, for example).</div><div class="why">${esc(w.message)}</div>${membersBlock(s)}${designBlock}`,
       `<button class="btn primary" onclick="act('approve')">Done</button>`,
+    ];
+
+  if (w.kind === "final-failed")
+    return [
+      `<div class="ask">${esc(w.message)}</div><h3>What failed</h3><pre class="diff">${esc(w.detail ?? "")}</pre>${w.failed?.length ? `<p>Failing checks: ${w.failed.map((n) => `<code>${esc(n)}</code>`).join(", ")}</p>` : ""}${finalBlock(s)}${itemCheckBlock(c, s?.check)}${membersBlock(s)}${designBlock}`,
+      `<textarea id="why" rows="3" placeholder="Optional: a note for the fix PR"></textarea><button class="btn primary" onclick="act('fix-pr')">Add a fix PR</button><button class="btn" onclick="act('retry')">Run the final check again</button>`,
     ];
 
   if (w.kind === "member-running")
@@ -346,7 +371,7 @@ function stackDetail(c) {
     return [
       c.merged
         ? `<div class="why green"><b>Accepted into {{base}}.</b> Clean up closes the work item and removes the card. The delivered change and its members stay in your tracker. The merge is on origin: <code>git pull</code> to get it in your own checkout.</div>${membersBlock(s)}`
-        : `<div class="why green">Every member is merged into <code>${esc(s?.branch)}</code>, and the change into {{base}} is delivered. Review and merge it yourself.</div>${membersBlock(s)}`,
+        : `<div class="why green">Every member is merged into <code>${esc(s?.branch)}</code>, and the change into {{base}} is delivered. Review and merge it yourself.</div>${finalBlock(s)}${membersBlock(s)}`,
       (c.merged
         ? `<button class="btn primary" onclick="cleanUp(false)">Clean up</button>`
         : "") +
@@ -558,9 +583,7 @@ const TRIAL = {
 
 // The item's check (acceptance full): written by the tester from the item alone; the coder never sees it. Its files
 // are editable here: saving tries the edit on the base branch again.
-function itemCheckBlock(c) {
-  const k = c.lane?.check;
-
+function itemCheckBlock(c, k = c.lane?.check) {
   if (!k) return "";
 
   const [tone, said] = TRIAL[k.trial];

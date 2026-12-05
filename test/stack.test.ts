@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import type { Ops } from '../src/fast-lane.ts'
 import type { StackOps } from '../src/stack.ts'
 import { card } from '../src/board.ts'
-import { memberIssue } from '../src/rules.ts'
+import { memberIssue, type UatReport } from '../src/rules.ts'
 import { createFactory, laneState, resume, runIdFor, stackState, startStack, view } from '../src/runs.ts'
 
 const parentBody = '### Why\n\nSuppliers retype offers.\n\n### Outcome\n\nImport offers\n\n### Acceptance\n\n- An uploaded PDF lists its offers.\n\n### PRs in order\n\n#### Database (by hand)\n\n#### Read offers\n\n##### Acceptance\n\n- A PDF lists its offers.\n\n#### Review them\n\n##### Acceptance\n\n- Each offer can be accepted.\n\n### Lane\n\nfast lane'
@@ -21,6 +21,7 @@ function fakes() {
   let next = 1424
   const splits = new Map<string, string[]>()
   let reviewReply = (_prompt: string) => '```json\n{"findings":[]}\n```'
+  const finals: UatReport[] = []
 
   const stackOps: StackOps = {
     paused: async () => false,
@@ -38,11 +39,20 @@ function fakes() {
     openStackPr: async branch => { calls.push(`stack pr ${branch}`); return 'https://github.com/x/pull/9' },
     record: async (_branch, title) => { history.push(title) },
     saveDesign: async (_branch, design) => { designs.push(design) },
+    writeCheck: async (name, _prompt, revise) => { calls.push(`tester ${name}${revise ? ' revises' : ''}`); return { reply: '```json\n{"assertions":["An uploaded PDF lists its offers."],"assumptions":["An Upload button"]}\n```', files: { run: '#!/bin/sh\nexit 1\n' } } },
+    saveCheck: async () => {},
+    trialCheck: async name => ({ ref: 'origin/main', commit: 'b', pass: false, detail: 'no Upload button', checks: { [name]: 'fail' } }),
+    mergedChecks: async () => ({ baseline: 'f'.repeat(40), checks: { '7-dark-mode': { run: 'x', covers: 'a' }, '8-login': { run: 'y' } } }),
+    finalUat: async (branch, _baseline, check, regression) => {
+      calls.push(`final ${branch}${check ? ' with its check' : ''}: ${Object.keys(regression).join(', ')}`)
+      return { run: 'r1', report: finals.shift() ?? { ref: branch, commit: 'a'.repeat(40), pass: true, detail: 'ok' } }
+    },
+    commitCheck: async (branch, at) => { calls.push(`commit check ${branch} at ${at.slice(0, 3)}`); return 'c'.repeat(40) },
   }
 
   // Fast-lane members only need to reach their first wait (the plan).
   const ops = { readIssue: async (number: number) => ({ number, title: 'member', body: memberIssue({ parent: { number: '1423', title: 'Import offers', body: parentBody, url: 'u', author: 'adam', comments: [] }, branch: 'stack/x', design: 'd', index: 0, total: 1, member: { title: 'member', byHand: false, acceptance: ['It works.'] } }).body, url: 'u', author: 'adam', comments: [] }), claim: async () => {}, branchExists: async () => false, uatBaseline: async () => 'f'.repeat(40), provision: async (branch: string) => `/wt/${branch}`, runPi: async () => 'no plan', knowledge: async () => ({ adrs: [], adrTemplate: '' }), record: async () => {} } as unknown as Ops
-  return { calls, history, designs, open, stackOps, ops, splits, setReviewer: (f: (prompt: string) => string) => { reviewReply = f } }
+  return { calls, history, designs, open, stackOps, ops, splits, finals, setReviewer: (f: (prompt: string) => string) => { reviewReply = f } }
 }
 
 test('stack: design gate, sub-issues once, by-hand member, members in order on the stack branch, stack PR', async () => {
@@ -99,6 +109,8 @@ test('stack: design gate, sub-issues once, by-hand member, members in order on t
   assert.equal(v.status, 'success')
   assert.equal(v.prUrl, 'https://github.com/x/pull/9')
   assert.equal(calls.at(-1), 'stack pr stack/1423-import-offers')
+  // At build (the default) the final check runs every merged check, without a check of its own; nothing is committed.
+  assert.deepEqual(calls.filter(c => /^(final|commit check)/.test(c)), ['final stack/1423-import-offers: 7-dark-mode, 8-login'])
 
   // The stack's written history, which each member gets a copy of.
   assert.equal(designs.length, 1)
@@ -109,6 +121,7 @@ test('stack: design gate, sub-issues once, by-hand member, members in order on t
     'PR 1 of 3 finished',
     'PR 2 of 3 started', 'PR 2 of 3 finished',
     'PR 3 of 3 started', 'PR 3 of 3 finished',
+    'Final check passed (run r1)',
     'Stack PR opened',
   ])
 })
@@ -170,4 +183,79 @@ test('standard stack: design reviewed, proposed PR list approved, a member split
   v = await resume(fx(), id, { retry: true })
   assert.equal((await stackState(fx(), id))?.members.length, 4)
   assert.equal(calls.filter(c => c.startsWith('sub ')).length, 4)
+})
+
+const oneByHand = (mode: string) => parentBody.replace(/### PRs in order[\s\S]*### Lane/, '### PRs in order\n\n#### Database (by hand)\n\n### Lane') + `\n\n### Acceptance mode\n\n${mode}`
+
+test('stack at full: its own check approved with the design; a failed final check waits, Add a fix PR appends a member scoped to it; pass ships with the check committed', async () => {
+  const { calls, history, open, stackOps, ops, finals } = fakes()
+  stackOps.readIssue = async number => ({ number, title: 'Import offers', body: oneByHand('full'), url: 'u', author: 'adam', comments: [] })
+  const db = `file:${join(mkdtempSync(join(tmpdir(), 'fx-')), 'factory.db')}`
+  const fx = () => createFactory(ops, db, [], stackOps)
+  const id = runIdFor('1423')
+  const name = '1423-import-offers'
+
+  await startStack(fx(), '1423')
+  let v = await resume(fx(), id, { design: 'Tables X and Y' })
+  assert.equal(v.waiting?.kind, 'design-approval')
+  assert.deepEqual(calls.filter(c => c.startsWith('tester')), [`tester ${name}`])
+  assert.equal((await stackState(fx(), id))?.check?.trial, 'fails')
+  const c = await card(fx(), id)
+  assert.equal(c?.stack?.acceptance?.level, 'full')
+  assert.deepEqual(c?.stack?.check?.assertions, ['An uploaded PDF lists its offers.'])
+
+  // The check alone goes back to the tester; the design still waits.
+  v = await resume(fx(), id, { reject: 'check the list too', to: 'tester' })
+  assert.equal(v.waiting?.kind, 'design-approval')
+  assert.ok(calls.includes(`tester ${name} revises`))
+
+  v = await resume(fx(), id, { approve: true })
+  assert.equal((await stackState(fx(), id))?.check?.approved, true)
+  assert.ok(history.includes("You approved the stack's check with the design"))
+  assert.equal(v.waiting?.kind, 'by-hand')
+
+  // After the last member the final check runs: the stack's own check and every merged check. It fails.
+  finals.push({ ref: 'x', commit: 'a'.repeat(40), pass: false, detail: 'The offers list is empty', checks: { [name]: 'fail', '7-dark-mode': 'pass', '8-login': 'fail' } })
+  v = await resume(fx(), id, { approve: true })
+  assert.ok(calls.includes(`final stack/${name} with its check: 7-dark-mode, 8-login`))
+  assert.equal(v.waiting?.kind, 'final-failed')
+  assert.deepEqual(v.waiting?.failed, [name, '8-login'])
+  assert.deepEqual(await card(fx(), id).then(c => [c?.kind, c?.status, c?.stack?.final?.pass]), ['needs', 'The final check failed', false])
+  assert.ok(!calls.some(c => c.startsWith('sub #1425')), 'not added automatically')
+
+  // Add a fix PR: a member scoped to the failure goes last and runs.
+  v = await resume(fx(), id, { fixPr: true, note: 'look at the parser' })
+  assert.ok(calls.includes('sub #1425 of #1423: 2/2 Fix the final check'))
+  const fix = (await stackState(fx(), id))!.members[1]
+  assert.deepEqual(fix.acceptance, ['An uploaded PDF lists its offers.', `The merged check 8-login passes on stack/${name}.`])
+  assert.match(fix.why!, /The offers list is empty[\s\S]*The developer says: look at the parser/)
+  assert.ok(calls.some(c => c.startsWith('#1423 PRs in order:') && c.includes('Fix the final check')))
+  assert.equal(v.waiting?.kind, 'member-running')
+  assert.equal(v.waiting?.number, '1425')
+
+  // Once it merges, the final check runs again and passes: the check is committed on what passed, then the stack PR.
+  open.delete('1425')
+  v = await resume(fx(), id, { retry: true })
+  assert.equal(v.status, 'success')
+  assert.deepEqual(calls.slice(-3), [`final stack/${name} with its check: 7-dark-mode, 8-login`, `commit check stack/${name} at aaa`, `stack pr stack/${name}`])
+  assert.equal((await card(fx(), id))?.stack?.final?.pass, true)
+})
+
+test('stack at off: no final check, and the card says so', async () => {
+  const { calls, history, stackOps, ops } = fakes()
+  stackOps.readIssue = async number => ({ number, title: 'Import offers', body: oneByHand('off'), url: 'u', author: 'adam', comments: [] })
+  const db = `file:${join(mkdtempSync(join(tmpdir(), 'fx-')), 'factory.db')}`
+  const fx = () => createFactory(ops, db, [], stackOps)
+  const id = runIdFor('1423')
+
+  await startStack(fx(), '1423')
+  await resume(fx(), id, { design: 'Tables X and Y' })
+  await resume(fx(), id, { approve: true })
+  const v = await resume(fx(), id, { approve: true })
+  assert.equal(v.status, 'success')
+  assert.ok(!calls.some(c => /^(tester|final|commit check)/.test(c)))
+  assert.ok(history.includes('No final check'))
+  const c = await card(fx(), id)
+  assert.equal(c?.stack?.acceptance?.level, 'off')
+  assert.equal(c?.stack?.final, undefined)
 })
