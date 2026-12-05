@@ -81,10 +81,11 @@ test("ADRs are read from the base branch and committed alone, numbered on from t
   const none = await realOps.knowledge(bare);
   assert.deepEqual([none.adrs, none.primitives, none.context], [[], "", ""], "missing files: nothing");
 
-  const head = await realOps.commitAdrs(worktree, [
+  const { head, skipped } = await realOps.commitAdrs(worktree, [
     "# NNNN: Retry Slack by hand\n\n- **Status:** accepted\n- **Date:** YYYY-MM-DD\n\n## Decision\n\nNo automatic retry.",
   ], [{ id: "slack-client", name: "slack client", path: "src/slack.ts", use: "every Slack call", adrs: ["0005"] }]);
 
+  assert.deepEqual(skipped, []);
   assert.equal(git(worktree, "rev-parse", "HEAD^"), coder, "after the coder's change");
   assert.equal(
     git(worktree, "diff", "--name-only", "HEAD^", "HEAD"),
@@ -100,6 +101,21 @@ test("ADRs are read from the base branch and committed alone, numbered on from t
 
   // An id the catalog already lists is not added again; with nothing new, there is no commit.
   const same = await realOps.commitAdrs(worktree, [], [{ id: "slack-client", name: "Slack messages", path: "src/slack.ts", use: "again" }]);
-  assert.equal(same, head, "no commit for a duplicate entry");
+  assert.deepEqual(same, { head, skipped: ["add slack-client: the catalog already lists slack-client"] }, "no commit for a duplicate entry");
   assert.equal((await readFile(join(worktree, ".factory/docs/primitives.yaml"), "utf8")).match(/id: slack-client/g)?.length, 1);
+
+  // An update replaces its entry in place, the others and their order kept; an update whose id is gone is skipped.
+  const updated = await realOps.commitAdrs(worktree, [], [
+    { id: "job-queue", name: "job queue", path: "src/jobs/", use: "slow work, retried", update: true },
+    { id: "gone", name: "gone", path: "src/gone.ts", use: "nothing", update: true },
+    { id: "cache", name: "cache", path: "src/cache.ts", use: "memoised lookups" },
+  ]);
+
+  assert.deepEqual(updated.skipped, ["update gone: the catalog no longer lists gone"]);
+  assert.equal(
+    await readFile(join(worktree, ".factory/docs/primitives.yaml"), "utf8"),
+    "# Building blocks\n- id: job-queue\n  name: job queue\n  path: src/jobs/\n  use: slow work, retried\n- id: slack-client\n  name: slack client\n  path: src/slack.ts\n  use: every Slack call\n  adrs:\n    - 0005\n- id: cache\n  name: cache\n  path: src/cache.ts\n  use: memoised lookups\n",
+    "updated in place, added at the end",
+  );
+  assert.equal(git(worktree, "diff", "--name-only", "HEAD^", "HEAD"), ".factory/docs/primitives.yaml");
 });

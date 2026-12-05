@@ -42,6 +42,10 @@ import {
   tagged,
   MAX_PLAN_REVISIONS,
   PLAN_REVIEWERS,
+  ADR_DRAFT,
+  CatalogChange,
+  catalogLine,
+  markUpdates,
   Primitive,
   PRIMITIVES_USE,
   type AdrFile,
@@ -114,14 +118,15 @@ export type Ops = {
     context?: string;
   }>;
   /**
-   * Commits approved ADR drafts (numbered after the base branch's) and catalog entries alone on the pushed branch,
-   * and pushes; returns the head.
+   * Commits approved ADR drafts (numbered after the base branch's) and catalog changes (an update replaces its entry
+   * in place, an add goes at the end) alone on the pushed branch, and pushes; returns the head and why any catalog
+   * change was skipped.
    */
   commitAdrs(
     worktree: string,
     drafts: string[],
-    primitives?: Primitive[],
-  ): Promise<string>;
+    primitives?: CatalogChange[],
+  ): Promise<{ head: string; skipped: string[] }>;
   /** Adds an entry to the work item's written history (in its worktree). */
   record(worktree: string, title: string, body?: string): Promise<void>;
   /** Adds measured or reported friction to the work item's records (`friction.json`). */
@@ -131,16 +136,18 @@ export type Ops = {
 export const MAX_BUILD_CYCLES = 6;
 
 /**
- * Each proposed catalog entry against the change: kept when its path (a file, or a folder holding one) is added or
- * modified on the task branch; otherwise `dropped` says why.
+ * Each proposed catalog change against the change: an add is kept when its path (a file, or a folder holding one) is
+ * added or modified on the task branch, an update unless the change deletes its path; otherwise `dropped` says why.
  */
 export function checkCatalog(
-  proposed: Primitive[],
+  proposed: CatalogChange[],
   files: string[],
   deleted: string[],
-): Array<{ entry: Primitive; dropped?: string }> {
+): Array<{ entry: CatalogChange; dropped?: string }> {
   return proposed.map((entry) => {
     const path = entry.path.replace(/^\.\//, "").replace(/\/+$/, "");
+
+    if (entry.update && !deleted.includes(path)) return { entry };
 
     const inChange = files.some(
       (f) => !deleted.includes(f) && (f === path || f.startsWith(`${path}/`)),
@@ -210,10 +217,10 @@ export const LaneState = z.object({
   answers: z.array(z.string()).optional(),
   /** ADR drafts approved with a plan, committed by Flowline when the change is delivered. */
   adrs: z.array(z.string()).optional(),
-  /** Catalog entries proposed with an approved plan, checked against the change at the next outcome gate. */
-  proposedPrimitives: z.array(Primitive).optional(),
-  /** Catalog entries confirmed with the outcome (their path is in the change), committed with the ADRs. */
-  primitives: z.array(Primitive).optional(),
+  /** Catalog changes proposed with an approved plan, checked against the change at the next outcome gate. */
+  proposedPrimitives: z.array(CatalogChange).optional(),
+  /** Catalog changes confirmed with the outcome, committed with the ADRs. */
+  primitives: z.array(CatalogChange).optional(),
   /** The commit that added them, once pushed. */
   adrCommit: z.string().optional(),
   /** The coder's last reply: why it stopped, what it skipped. Shown on the card. */
@@ -270,6 +277,9 @@ const Resume = z.object({
   plan: PlanSchema.optional(),
   /** With plan: the developer's own agent wrote it (`flowline mcp` revise_plan). */
   agent: z.boolean().optional(),
+  /** With plan: the ADR drafts and catalog entries to attach instead of the earlier plan's ([] drops them). */
+  adrs: z.array(z.string().trim().regex(ADR_DRAFT)).optional(),
+  primitives: z.array(Primitive).optional(),
   approve: z
     .boolean()
     .optional()
@@ -374,7 +384,7 @@ const draftText = (d: NonNullable<ReturnType<typeof parsePlan>>) =>
       `Uses primitives: ${d.usesPrimitives.join(", ")}`,
     d.adrs.length && `Drafted ADRs:\n\n${d.adrs.join("\n\n")}`,
     d.newPrimitives.length &&
-      `Proposed catalog entries:\n${JSON.stringify(d.newPrimitives, null, 2)}`,
+      `Proposed catalog changes:\n${d.newPrimitives.map(catalogLine).join("\n")}`,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -574,7 +584,7 @@ export function createFastLane(ops: Ops) {
         const adrs = (suspendData.adrs as string[] | undefined) ?? [];
 
         const primitives =
-          (suspendData.newPrimitives as Primitive[] | undefined) ?? [];
+          (suspendData.newPrimitives as CatalogChange[] | undefined) ?? [];
 
         await ops.record(
           state.worktree,
@@ -586,7 +596,7 @@ export function createFastLane(ops: Ops) {
             adrs.length &&
               `ADRs to commit on delivery:\n\n${adrs.join("\n\n")}`,
             primitives.length &&
-              `Catalog entries proposed, checked against the change when you approve the outcome:\n${JSON.stringify(primitives, null, 2)}`,
+              `Catalog changes proposed, checked against the change when you approve the outcome:\n${primitives.map(catalogLine).join("\n")}`,
           ]
             .filter(Boolean)
             .join("\n\n"),
@@ -622,22 +632,52 @@ export function createFastLane(ops: Ops) {
           });
         }
 
+        // The ADRs and catalog entries drafted with an earlier plan still wait for approval, unless the plan comes
+        // with its own ([] drops them).
+        const earlier: Record<string, unknown> =
+          suspendData?.kind === "plan-approval" ? suspendData : {};
+
+        const adrs = resumeData.adrs ?? (earlier.adrs as string[] | undefined) ?? [];
+
+        const proposed =
+          resumeData.primitives ??
+          (earlier.newPrimitives as CatalogChange[] | undefined) ??
+          [];
+
+        const carried =
+          (!resumeData.adrs && adrs.length > 0) ||
+          (!resumeData.primitives && proposed.length > 0);
+
+        const listed = proposed.length
+          ? parsePrimitives((await ops.knowledge(state.baseline)).primitives ?? "")
+          : [];
+
+        const newPrimitives = markUpdates(
+          proposed,
+          Array.isArray(listed) ? listed : [],
+        );
+
         if (resumeData.agent)
           await ops.record(
             state.worktree,
             "Your agent revised the plan",
-            planText(resumeData.plan),
+            [
+              planText(resumeData.plan),
+              adrs.length && `ADRs attached:\n\n${adrs.join("\n\n")}`,
+              newPrimitives.length &&
+                `Catalog changes attached:\n${newPrimitives.map(catalogLine).join("\n")}`,
+            ]
+              .filter(Boolean)
+              .join("\n\n"),
           );
 
         return suspend({
           kind: "plan-approval",
           message: "Human: read the plan, then approve (or reject with why).",
           plan: resumeData.plan,
-          // The ADRs and catalog entries drafted with an earlier plan still wait for approval.
-          ...(suspendData?.kind === "plan-approval" && {
-            adrs: suspendData.adrs,
-            newPrimitives: suspendData.newPrimitives,
-          }),
+          adrs,
+          newPrimitives,
+          ...(carried && { carried: true }),
         });
       }
 
@@ -910,7 +950,7 @@ export function createFastLane(ops: Ops) {
           const entry = catalog.find((p) => p.id === id);
           return entry ? `${entry.name} (${id})` : id;
         }),
-        newPrimitives: drafted.newPrimitives,
+        newPrimitives: markUpdates(drafted.newPrimitives, catalog),
         ...(reviews && {
           findings: reviews.findings,
           proposedPrs: reviews.proposed,
@@ -1515,23 +1555,37 @@ export function createFastLane(ops: Ops) {
         !state.adrCommit &&
         !state.prUrl
       ) {
-        state = {
-          ...state,
-          adrCommit: await ops.commitAdrs(state.worktree, adrs, primitives),
-        };
-        await setState(state);
-        await ops.record(
+        const { head, skipped } = await ops.commitAdrs(
           state.worktree,
-          `Committed ${[
-            adrs.length &&
-              `${adrs.length} approved ADR${adrs.length > 1 ? "s" : ""}`,
-            primitives.length &&
-              `${primitives.length} catalog entr${primitives.length > 1 ? "ies" : "y"}`,
-          ]
-            .filter(Boolean)
-            .join(" and ")}`,
-          state.adrCommit,
+          adrs,
+          primitives,
         );
+
+        state = { ...state, adrCommit: head };
+        await setState(state);
+
+        if (skipped.length)
+          await ops.record(
+            state.worktree,
+            `Skipped ${skipped.length} catalog change${skipped.length > 1 ? "s" : ""}`,
+            skipped.join("\n"),
+          );
+
+        const applied = primitives.length - skipped.length;
+
+        if (adrs.length || applied)
+          await ops.record(
+            state.worktree,
+            `Committed ${[
+              adrs.length &&
+                `${adrs.length} approved ADR${adrs.length > 1 ? "s" : ""}`,
+              applied &&
+                `${applied} catalog change${applied > 1 ? "s" : ""}`,
+            ]
+              .filter(Boolean)
+              .join(" and ")}`,
+            state.adrCommit,
+          );
       }
 
       const body = draftPrBody({

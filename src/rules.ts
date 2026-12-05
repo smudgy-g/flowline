@@ -133,7 +133,7 @@ export function planPrompt(
       "- questions: only decisions the issue leaves open that would change the plan. For each, say the default you planned and why. An empty list when there are none.",
       "Respect the issue's Out of scope. Never grow scope; put extras in `Not changed:`.",
       knowledge.protectedPaths?.length &&
-        `- Never plan a step that edits ${knowledge.protectedPaths.map((p) => `\`${p}\``).join(", ")}: a work item can't change them. A change to the catalog or ADRs goes in newPrimitives or adrs; one to an existing catalog entry or context.md goes in \`Not changed:\` as a note for the developer.`,
+        `- Never plan a step that edits ${knowledge.protectedPaths.map((p) => `\`${p}\``).join(", ")}: a work item can't change them. A new or corrected catalog entry goes in newPrimitives, an ADR in adrs; a change to context.md, or removing a catalog entry, goes in \`Not changed:\` as a note for the developer.`,
       "- The coder can only edit files in this worktree. It can't run commands, read git history, or see UAT runs or their logs, and UAT journeys are human-owned and outside the worktree. Never plan a step that asks it to investigate a run, compare branches, or change a journey. After a UAT failure, read the failed journey (it is in the failure) against the code. If the journey no longer matches what the issue asks for (say it skips a field the issue makes required), plan no code for it; put it in questions with the exact journey change the human must make.",
     ]
       .filter(Boolean)
@@ -214,10 +214,9 @@ export function parsePlan(text: string): {
       plan: { summary: summary.trim(), tests: tests.trim() },
       questions: strings(questions),
       reliedOn: strings(reliedOn),
-      // An ADR draft keeps the template's `# NNNN: Title` heading, so Flowline can number it.
       adrs: strings(adrs)
         .map((a) => a.trim())
-        .filter((a) => /^# NNNN: \S/.test(a)),
+        .filter((a) => ADR_DRAFT.test(a)),
       usesPrimitives: strings(usesPrimitives),
       newPrimitives: (Array.isArray(newPrimitives) ? newPrimitives : [])
         .map((p) => Primitive.safeParse(p))
@@ -337,6 +336,29 @@ export const Primitive = z.object({
 });
 export type Primitive = z.infer<typeof Primitive>;
 
+/**
+ * A plan's catalog proposal: a whole entry. Flowline sets `update` when its id is already in the base branch's
+ * catalog (the entry replaces that one's fields); otherwise it is an add. A planner's own `update` is ignored.
+ */
+export const CatalogChange = Primitive.extend({ update: z.boolean().optional() });
+export type CatalogChange = z.infer<typeof CatalogChange>;
+
+/** Each proposal marked as an update (its id is in `catalog`) or an add. */
+export const markUpdates = (
+  proposed: CatalogChange[],
+  catalog: Primitive[],
+): CatalogChange[] =>
+  proposed.map(({ update: _, ...entry }) =>
+    catalog.some((p) => p.id === entry.id) ? { ...entry, update: true } : entry,
+  );
+
+/** A catalog proposal for people: "update `authentication`: use …" or "add `toast`: …". */
+export const catalogLine = (p: CatalogChange) =>
+  `${p.update ? "update" : "add"} \`${p.id}\`: ${p.name} · ${p.path}: ${p.use}${p.not ? ` Not for: ${p.not}` : ""}`;
+
+/** An ADR draft keeps the template's `# NNNN: Title` heading, so Flowline can number it. */
+export const ADR_DRAFT = /^# NNNN: \S/;
+
 /** The catalog's entries, or what is wrong with it. An empty file is an empty catalog. */
 export function parsePrimitives(yaml: string): Primitive[] | { error: string } {
   try {
@@ -363,7 +385,7 @@ export function parsePrimitives(yaml: string): Primitive[] | { error: string } {
 
 /** What each role is told to do with the catalog. */
 export const PRIMITIVES_USE = {
-  plan: 'Name the primitives this plan uses in the json block\'s usesPrimitives, by id. If the plan adds a reusable module the rest of the project should use too, propose its catalog entry in newPrimitives, in the catalog\'s shape ({"id","name","path","use","not"?,"adrs"?}, with a new kebab-case id the catalog does not list); the human confirms it with the outcome if its path is in the change. When the issue, the human\'s answers or an ADR you draft say a new module is meant for reuse, propose it. Most plans add none: then newPrimitives is [].',
+  plan: 'Name the primitives this plan uses in the json block\'s usesPrimitives, by id. Propose catalog changes in newPrimitives, each a whole entry in the catalog\'s shape ({"id","name","path","use","not"?,"adrs"?}). If the plan adds a reusable module the rest of the project should use too, propose its entry with a new kebab-case id the catalog does not list; the human confirms it with the outcome if its path is in the change. When the issue, the human\'s answers or an ADR you draft say a new module is meant for reuse, propose it. When the change makes a listed entry wrong (its path moves, its use or not is no longer true), propose the corrected entry under the same id: it replaces that entry. An entry the change deletes outright cannot be removed this way: name it in `Not changed:` for the developer. Most plans change none: then newPrimitives is [].',
   code: "Reuse a listed primitive rather than writing a new one.",
   review:
     "New code that duplicates a listed primitive is a finding naming the primitive to use instead; its severity is your call.",

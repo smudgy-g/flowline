@@ -96,7 +96,7 @@ A short list of the project's building blocks, so agents reuse rather than reinv
   use: any work slower than a request
 ```
 
-`id` is required, kebab-case, unique, and never changes: plans name the primitives they use by id, and a proposed entry is skipped if its id is already listed. `name` is the label people read; the board shows `name (id)`.
+`id` is required, kebab-case, unique, and never changes: plans name the primitives they use by id, and a plan's catalog changes are whole entries keyed by id. `name` is the label people read; the board shows `name (id)`.
 
 **How it is used.**
 
@@ -109,6 +109,7 @@ A short list of the project's building blocks, so agents reuse rather than reinv
 **How it stays current.**
 
 - A PR that adds a reusable module gets a catalog entry proposed with its plan and confirmed with the outcome: at the outcome gate each proposed entry is checked against the change (its `path` exists and is added or modified on the task branch), approving the outcome keeps the entries that pass, and Flowline commits those beside any new ADR. An entry whose path is not in the change is dropped and noted in the item's history; a sent-back outcome keeps the proposals and checks them again at the next gate.
+- A PR that makes a listed entry wrong (its path moves, its `use` or `not` stops being true) proposes the corrected entry under the same id, in the same list (built). Flowline marks a proposal whose id the base branch's catalog lists as an update, shown as `update <id>` beside `add <id>` on the card and in `read_item`. An update is kept at the outcome gate unless the change deletes its path; on delivery it replaces that entry in place (other entries and their order kept), an add goes at the end, and an update whose id is gone by then (or an add whose id is now listed) is skipped with a note in the item's history. Removing an entry is not built: the plan names it under `Not changed:` for the developer. Changing `context.md` from a plan is not built either.
 - `flowline check docs` reports entries whose `path` no longer exists and ADR links that do not resolve. Cheap, no agent.
 
 ## 5. Friction form
@@ -187,7 +188,7 @@ Coding agents run in the item's sandbox instead of on the host, so the sandbox, 
 6. **Acceptance:** today's `flowline setup acceptance`.
 7. **Docs:** `flowline setup docs` proposes `primitives.yaml` and `context.md` (section 4), building on the project's own agent instructions file (`AGENTS.md`, `CLAUDE.md` or `.github/copilot-instructions.md`) without changing it, or, when there is none, also proposing a short, general root `AGENTS.md`.
 8. **Secrets** (optional): secrets the project's tests need, as host and header; setup runs `sbx secret set-custom` attached to the terminal, and Flowline binds them to each item's sandbox (section 7).
-9. **Board:** `flowline board start`.
+9. **Server:** `flowline server start`.
 
 **Commands and MCP.** `flowline setup <step>` (`agents`, `models`, `sandbox`, `acceptance`, `docs`, `secrets`) redoes one step; flags and `--yes` run without questions, for scripts and agents. Over MCP, `setup_status` returns the checklist, and tools list the available models and set the config with schema checks. Typing a key is the one thing MCP cannot do: it names the command for the human to run.
 

@@ -1117,9 +1117,11 @@ export const realOps: Ops = {
     for (const file of files)
       await writeFile(`${worktree}/${file.path}`, file.text);
 
-    // Approved catalog entries are appended to the branch's catalog, its comments and layout kept; an id the
-    // catalog already lists is skipped.
+    // Approved catalog changes go into the branch's catalog, its comments, layout and order kept: an update replaces
+    // the entry with its id in place, an add goes at the end. An update whose id is gone, or an add whose id is
+    // already listed, is skipped.
     let added = 0;
+    const skipped: string[] = [];
 
     if (primitives.length) {
       const catalog: Document = parseDocument(
@@ -1131,17 +1133,34 @@ export const realOps: Ops = {
 
       catalog.contents ??= catalog.createNode([]);
 
-      const listed = new Set(
-        ((catalog.toJS() ?? []) as { id?: string }[]).map((e) =>
+      for (const { update, ...entry } of primitives) {
+        const ids = ((catalog.toJS() ?? []) as { id?: string }[]).map((e) =>
           String(e?.id ?? ""),
-        ),
-      );
+        );
 
-      for (const entry of primitives) {
-        if (listed.has(entry.id)) continue;
+        const at = ids.indexOf(entry.id);
 
-        listed.add(entry.id);
-        catalog.add(catalog.createNode(entry));
+        if (update && at === -1) {
+          skipped.push(
+            `update ${entry.id}: the catalog no longer lists ${entry.id}`,
+          );
+          continue;
+        }
+
+        if (!update && at !== -1) {
+          skipped.push(`add ${entry.id}: the catalog already lists ${entry.id}`);
+          continue;
+        }
+
+        const node = catalog.createNode(entry);
+
+        if (update) {
+          node.commentBefore = (
+            catalog.getIn([at], true) as typeof node
+          ).commentBefore;
+          catalog.setIn([at], node);
+        } else catalog.add(node);
+
         added++;
       }
 
@@ -1150,7 +1169,7 @@ export const realOps: Ops = {
     }
 
     if (!files.length && !added)
-      return run(worktree, "git", ["rev-parse", "HEAD"]);
+      return { head: await run(worktree, "git", ["rev-parse", "HEAD"]), skipped };
 
     await run(worktree, "git", [
       "add",
@@ -1185,7 +1204,7 @@ export const realOps: Ops = {
       throw error;
     }
 
-    return run(worktree, "git", ["rev-parse", "HEAD"]);
+    return { head: await run(worktree, "git", ["rev-parse", "HEAD"]), skipped };
   },
 
   async checkSkills(worktree, skills) {
