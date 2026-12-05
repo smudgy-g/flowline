@@ -1,10 +1,10 @@
 # Spec: ready work items, small PRs and acceptance checks for each item
 
-Status: direction agreed 2026-12-01; build-order slices 1 (stacks use full work items as members), 4 and 8 built. Build order at the end.
+Status: direction agreed 2026-12-01; build-order slices 1 (stacks use full work items as members), 3a (the build-time count), 4 and 8 built. Build order at the end.
 
 **Agreed:** work items arrive as specs and the factory does not invent requirements; about 400 changed lines per PR; automatic splitting, with a setting to change it; a separate tester writes each item's check; acceptance can be switched off, and set differently per lane; checks for each item go into the PR and keep running afterwards, but only when related code changes; two failures of the same check stop the run and ask the human; a failed final check of a stack stops and offers "add a fix PR"; acceptance levels are named "full" (the build and the item's own check), "build only" and "off"; a `flowline check <item>` command, usable by people and agents; a work-item skill, installed into a project with `flowline skills install`; when an item has an implementation plan, the planner never changes it itself: it stops and asks the human about any problem it finds; a given plan is checked by the planner in the fast lane, and by the planner plus the plan reviewers in the standard lane; the automatic review loop keeps its 2 revisions (`MAX_PLAN_REVISIONS`), but the second review only checks whether the first round's problems were fixed and raises nothing new; blocking problems and uncovered edge cases stop the run and ask the human, minor notes are shown without stopping it; an item without acceptance criteria is refused at the start, always: no setting to switch the refusal off until a project needs one (decided 2026-12-03); `flowline check` takes an item id or a file path; the size settings are `"pullRequests": { "maxChangedLines": 400, "split": "auto" }`, with `split` being `auto`, `ask` or `off`; during the build the real changed lines are counted after each coder round, and past 1.2 times the limit (480 lines at 400) the run stops and asks the human: split off the remaining work, or carry on; a split item becomes a stack, shipped to the base branch as one when complete; a single item has one approval before the build, a stack has its overall plan and split approved first and then each member's plan and check; a check's related code is both the files its PR changed (recorded automatically) and any paths the tester adds, shown with the check; files that rerun every check are listed in the config (`acceptance.runAllWhen`).
 
-**Still open:** the name of the setting for the files the size count ignores; how a stack member's plan and check are approved; how the size is estimated before coding; whether regression checks run at the `build` level.
+**Still open:** how a stack member's plan and check are approved; how the size is estimated before coding; whether regression checks run at the `build` level.
 
 ## Why
 
@@ -59,9 +59,9 @@ Without a plan it drafts one as today, then runs the same checks. The standard l
 
 ## 3. Size: about 400 changed lines per PR
 
-- `pullRequests.maxChangedLines` (default 400) counts added + removed lines, excluding ignored globs (defaults: lockfiles, snapshots, generated files such as `**/*.lock`, `**/pnpm-lock.yaml`, `**/__snapshots__/**`).
+- `pullRequests.maxChangedLines` (default 400) counts added + removed lines of the change against its base (binary files count 0), excluding ignored globs (defaults: `**/*.lock`, `**/pnpm-lock.yaml`, `**/package-lock.json`, `**/yarn.lock`, `**/go.sum`, `**/__snapshots__/**`, `**/*.snap`; `pullRequests.ignore` replaces them) and, always, files `.gitattributes` marks `linguist-generated`.
 - **Before coding:** the plan check estimates the size. Over the limit → split (below).
-- **During the build:** after each coder round, the real diff is measured. Past 1.2 × the limit (480 lines at 400), the run stops and asks: split off the remaining work, or carry on.
+- **Built (3a). During the build:** after each coder round, the real diff is measured and recorded in the history. Past 1.2 × the limit (480 lines at 400), the run stops and asks: split off the remaining work, or carry on (no more size stops that run). Until 3b, the wait offers Carry on and Abandon.
 
 **Splitting** (`pullRequests.split`: `auto` default, `ask`, `off`). The planner proposes vertical slices, each with its own share of the acceptance criteria. With `auto` the split is applied; with `ask` it is offered for the human to accept; with `off` the item is built whole.
 
@@ -109,17 +109,17 @@ The criteria of a stack (including a split item, which becomes one) belong to th
 ## Configuration
 
 ```jsonc
-"pullRequests": { "maxChangedLines": 400, "split": "auto" },
+"pullRequests": { "maxChangedLines": 400, "split": "auto", "ignore": ["**/*.lock"] },
 "acceptance": { "fast": "build", "standard": "build", "runAllWhen": ["**/pnpm-lock.yaml"] }
 ```
 
-Agreed: `pullRequests` and `acceptance.runAllWhen`. Built: each lane's acceptance level sits under `acceptance` (`fast` and `standard`, each `full`, `build` or `off`, both defaulting to `build`). Also agreed: refusing items without criteria is always on (no setting for now); the size count ignores lockfiles, snapshots and generated files by default, and the project can change that list. Still open: the name of that last setting.
+Agreed: `pullRequests` and `acceptance.runAllWhen`. Built: each lane's acceptance level sits under `acceptance` (`fast` and `standard`, each `full`, `build` or `off`, both defaulting to `build`). Also agreed: refusing items without criteria is always on (no setting for now); the size count ignores lockfiles and snapshots by default, and `pullRequests.ignore` replaces that list; files `.gitattributes` marks `linguist-generated` are always ignored. Built: `pullRequests` (3a reads `maxChangedLines` and `ignore`).
 
 ## Build order (each a shippable slice)
 
 1. **Built. Item format and readiness:** the sections, forms, New item template, parsing, intake refusal without criteria, `flowline check` (criteria present only, at first).
 2. **Planner as checker:** given-plan path, codebase and readiness checks, questions instead of rewrites.
-3. **Size gate:** estimate, `pullRequests` config, auto-split into a stack with criteria for each member, the build-time count.
+3. **Size gate:** estimate, `pullRequests` config, auto-split into a stack with criteria for each member, the build-time count. **3a built:** the config and the build-time count with its Carry on / Abandon wait. 3b: the estimate and split into a stack.
 4. **Built. Acceptance levels:** `full`/`build`/`off` per lane and per item; `off` delivers without UAT and says so.
 5. **The tester's check:** writing, base-branch trial, the approval card, pinning, `$CHECKS`, two-strikes rule, starter adapter update.
 6. **Regression suite:** commit on delivery, `covers`, selection, `runAllWhen`, `flowline acceptance --all`.

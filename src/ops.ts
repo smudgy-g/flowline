@@ -36,6 +36,9 @@ import type { StackOps } from "./stack.ts";
 import {
   addFriction,
   ADR_DIR,
+  changeSize,
+  numstatLines,
+  SIZE_IGNORED,
   CONTEXT_PATH,
   numberAdrs,
   Primitive,
@@ -531,6 +534,35 @@ export async function branchDiff(worktree: string): Promise<string> {
   );
 
   return [await run(worktree, "git", ["diff", base]), ...added].join("\n");
+}
+
+/**
+ * The change's size against its base (spec-ready-items.md section 3): added + removed lines, untracked files whole,
+ * a binary file 0, without `pullRequests.ignore` (or SIZE_IGNORED) and files `.gitattributes` marks generated.
+ */
+async function measureChange(worktree: string) {
+  const base = await forkPoint(worktree);
+  const git = (args: string[]) => run(worktree, "git", args, {}, true);
+  const tracked = numstatLines(await git(["diff", "--numstat", "-z", "--no-renames", base]));
+  const untracked = (await git(["ls-files", "--others", "--exclude-standard", "-z"])).split("\0").filter(Boolean);
+
+  const added = await Promise.all(
+    untracked.map(async (file) => {
+      const bytes = await readFile(join(worktree, file)).catch(() => Buffer.alloc(0));
+      const newlines = bytes.filter((b) => b === 10).length;
+
+      return {
+        file,
+        lines: bytes.includes(0) ? 0 : newlines + (bytes.length && bytes.at(-1) !== 10 ? 1 : 0),
+      };
+    }),
+  );
+
+  const files = [...tracked, ...added];
+  const attrs = files.length ? (await git(["check-attr", "-z", "linguist-generated", "--", ...files.map((f) => f.file)])).split("\0") : [];
+  const generated = files.map((f) => f.file).filter((_, i) => ["set", "true"].includes(attrs[i * 3 + 2]));
+
+  return changeSize(files, config.pullRequests.ignore ?? SIZE_IGNORED, generated);
 }
 
 /** Open issues from the Factory task form (`factory`) and the Factory stack form (`factory-stack`) in the client repo. */
@@ -1198,6 +1230,7 @@ export const realOps: Ops = {
   inspect,
   fingerprint,
   diff: branchDiff,
+  changeSize: measureChange,
   record,
   friction: (worktree, delta) =>
     updateFriction(basename(worktree), (f) => addFriction(f, delta)),

@@ -66,6 +66,8 @@ function fakeWorld() {
     skipped: undefined as string[] | undefined,
     comments: [] as string[],
     friction: null as Friction | null,
+    /** The change's size each round, as the PR limit counts it. */
+    size: 10,
   };
 
   const clean =
@@ -115,6 +117,7 @@ function fakeWorld() {
     inspect: async () => ({ files: world.files, sensitive: [], deleted: world.deleted }),
     fingerprint: async () => world.digest,
     diff: async () => 'diff --git a/x b/x',
+    changeSize: async () => ({ lines: world.size, files: [{ file: "server/a.ts", lines: world.size }] }),
     runGates: async () =>
       world.gateFailures-- > 0
         ? { ok: false, gate: "typecheck", output: "TS2322" }
@@ -214,12 +217,14 @@ test("fast lane: plan, retry on test failure, approve, UAT replan, draft PR", as
   assert.equal(v.waiting?.kind, "outcome-approval");
   assert.equal(v.waiting?.digest, world.digest);
 
-  // The written history: the plan, each round's coder, checks and review, in order.
+  // The written history: the plan, each round's coder, size, checks and review, in order.
   assert.deepEqual(world.history, [
     "You approved the plan for 1412: Inquiries hang when Slack is down",
     "Round 1 · coder",
+    "Round 1 · 10 changed lines (limit 400)",
     'Round 1 · checks failed at "typecheck"',
     "Round 2 · coder",
+    "Round 2 · 10 changed lines (limit 400)",
     "Round 2 · checks passed",
     "Round 2 · review: nothing blocking",
   ]);
@@ -370,6 +375,40 @@ test("acceptance off needs no adapter: intake pins the base commit without check
   const v = await start(createFactory(ops, db), "9");
   assert.notEqual(v.waiting?.kind, "error");
   assert.equal((await laneState(createFactory(ops, db), v.runId))?.baseline, "f".repeat(40));
+});
+
+test("past 1.2 × the PR size limit the build stops with the count; Carry on goes to the checks and stops no more", async () => {
+  const { ops, calls, world } = fakeWorld();
+  world.gateFailures = 0;
+  world.size = 480; // at 1.2 × 400: not past it
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+  const id = runIdFor("40");
+
+  await start(fx(), "40");
+  await resume(fx(), id, { plan });
+  let v = await resume(fx(), id, { approve: true });
+  assert.equal(v.waiting?.kind, "outcome-approval");
+  world.size = 481;
+  v = await resume(fx(), id, { reject: "rename it" });
+  const round = calls.filter((c) => c.startsWith("pi coder")).length;
+  assert.equal(v.waiting?.kind, "size-limit");
+  assert.match(v.waiting!.message, /481 changed lines, past 480 \(1.2 × the limit of 400\)\. Biggest files: server\/a\.ts \(481\)/);
+  assert.equal(v.waiting?.lines, 481);
+  assert.deepEqual(pick(await card(fx(), id)), { column: "Code", kind: "needs", status: "Decide on the PR's size" });
+  assert.ok(world.history.some((h) => /^Round \d · 481 changed lines \(limit 400\)$/.test(h)));
+
+  // Carry on: no new coder round; the change goes to the checks as it is.
+  v = await resume(fx(), id, { approve: true });
+  assert.equal(calls.filter((c) => c.startsWith("pi coder")).length, round);
+  assert.equal(v.waiting?.kind, "outcome-approval");
+  assert.ok(world.history.includes("You carried on past the size limit"));
+
+  // Bigger still after another send-back: no more size stops this run.
+  world.size = 900;
+  v = await resume(fx(), id, { reject: "and the other one" });
+  assert.equal(v.waiting?.kind, "outcome-approval");
+  assert.ok(world.history.some((h) => /^Round \d · 900 changed lines/.test(h)));
 });
 
 test("an item without acceptance criteria stops at intake with a comment naming what is missing", async () => {

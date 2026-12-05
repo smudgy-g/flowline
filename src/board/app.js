@@ -459,6 +459,12 @@ function detail(c) {
     ];
   }
 
+  if (w.kind === "size-limit")
+    return [
+      `<div class="ask">${esc(w.message)}</div>${(w.files ?? []).length ? `<h3>Biggest files</h3>${w.files.map((f) => `<p>• ${esc(f.file)}: ${f.lines} lines</p>`).join("")}` : ""}${historyBlock(c)}${stepsBlock(c)}${coderBlock(c)}${planBlock(c.lane?.plan)}`,
+      `<button class="btn primary" onclick="act('approve')">Carry on</button>`,
+    ];
+
   if (w.kind === "paused")
     return [
       `<div class="ask">${esc(w.message)}</div>${historyBlock(c)}${stepsBlock(c)}${coderBlock(c)}${planBlock(c.lane?.plan)}`,

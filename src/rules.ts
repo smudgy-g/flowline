@@ -889,6 +889,41 @@ export function draftPrBody(args: {
   ].join("\n\n");
 }
 
+/** What the PR size count leaves out unless `pullRequests.ignore` replaces it: lockfiles and snapshots. */
+export const SIZE_IGNORED = [
+  "**/*.lock",
+  "**/pnpm-lock.yaml",
+  "**/package-lock.json",
+  "**/yarn.lock",
+  "**/go.sum",
+  "**/__snapshots__/**",
+  "**/*.snap",
+];
+
+/** Past this many times `pullRequests.maxChangedLines`, a build stops and asks the human. */
+export const SIZE_STOP = 1.2;
+
+export type FileSize = { file: string; lines: number };
+
+/** `git diff --numstat -z --no-renames`: each file's added + removed lines; a binary file (`-`) counts 0. */
+export const numstatLines = (out: string): FileSize[] =>
+  out
+    .split("\0")
+    .filter(Boolean)
+    .map((record) => {
+      const [added, removed, file] = record.split("\t");
+      return { file, lines: (Number(added) || 0) + (Number(removed) || 0) };
+    });
+
+/** The change's size as the PR limit judges it: ignored globs and generated files left out, biggest file first. */
+export function changeSize(files: FileSize[], ignore: string[], generated: string[]) {
+  const counted = files
+    .filter((f) => !generated.includes(f.file) && !ignore.some((g) => matchesGlob(f.file, g)))
+    .sort((a, b) => b.lines - a.lines);
+
+  return { lines: counted.reduce((n, f) => n + f.lines, 0), files: counted };
+}
+
 export const ACCEPTANCE_LEVELS = ["full", "build", "off"] as const;
 export type AcceptanceLevel = (typeof ACCEPTANCE_LEVELS)[number];
 
