@@ -58,7 +58,7 @@ export async function startBoard(
   );
 
   await pruneSandboxes(factory);
-  return { factory, server, url: `http://localhost:${port}/board` };
+  return { factory, server, url: `http://localhost:${port}/` };
 }
 
 /**

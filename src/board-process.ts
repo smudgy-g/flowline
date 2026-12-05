@@ -10,7 +10,7 @@ import { startBoard } from './server.ts';
 
 const recordFile = join(stateRoot, 'board.json');
 type Record = { pid: number; port: number; identity: string };
-const url = (port: number) => `http://localhost:${port}/board`;
+const url = (port: number) => `http://localhost:${port}/`;
 
 /** The board started for this project, if it is still the one running. */
 export async function owned(): Promise<Record | null> {

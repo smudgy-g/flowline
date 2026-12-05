@@ -37,7 +37,7 @@ test('an attached server records its port like a background one, and forgets it 
   let out = '';
 
   const port = await new Promise<number>((resolve, reject) => {
-    child.stdout.on('data', chunk => { out += chunk; const m = out.match(/localhost:(\d+)\/board/);
+    child.stdout.on('data', chunk => { out += chunk; const m = out.match(/localhost:(\d+)\//);
 
  if (m) resolve(Number(m[1])); });
     child.once('exit', () => reject(new Error(out)));
@@ -75,11 +75,13 @@ test('background boards are per-project; stopping one never stops another or an 
   });
   const first = await run(a, 'start');
   const second = await run(b, 'start');
-  const firstPort = Number(first.match(/localhost:(\d+)\/board/)?.[1]);
-  const secondPort = Number(second.match(/localhost:(\d+)\/board/)?.[1]);
+  const firstPort = Number(first.match(/localhost:(\d+)\//)?.[1]);
+  const secondPort = Number(second.match(/localhost:(\d+)\//)?.[1]);
   assert.ok(firstPort && secondPort && firstPort !== secondPort, `${first}\n${second}`);
   const board = `http://127.0.0.1:${firstPort}/board`;
-  const html = await (await fetch(board)).text();
+  const html = await (await fetch(`http://127.0.0.1:${firstPort}/`)).text();
+  const old = await fetch(`${board}?peers=w2:4112`, { redirect: 'manual' });
+  assert.equal(old.headers.get('location'), '/?peers=w2:4112');
   assert.match(html, /href="\/board\/style\.css"/);
   assert.match(html, /src="\/board\/app\.js"/);
   const css = await fetch(`${board}/style.css`);

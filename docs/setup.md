@@ -175,7 +175,7 @@ Write it as a small spec of one reviewable PR (about 400 changed lines). Why, Ou
 ## 7. Run it
 
 ```sh
-flowline server start  # prints the board's URL, e.g. http://localhost:4111/board
+flowline server start  # prints the board's URL, e.g. http://localhost:4111/
 flowline status
 ```
 
@@ -193,7 +193,7 @@ Host factory-worker
 
 Start that remote board with `PORT=4111 flowline server start` to match this fixed tunnel (or update both `LocalForward` ports to the board's printed port). Then `ssh factory-worker` gives you a shell **and** the tunnel, `ssh -fN factory-worker` the tunnel alone, and `ssh factory-worker 'cd ~/code/your-project && flowline status'` runs one command. The board is unauthenticated: keep it on loopback and reach it only through the tunnel.
 
-The board remembers other factories you have tunnelled in, in the browser's local storage, and shows a red banner for any it cannot reach. **`/board?peers=`** forgets them; `?peers=worker2:4112` sets them.
+The board remembers other factories you have tunnelled in, in the browser's local storage, and shows a red banner for any it cannot reach. **`/?peers=`** forgets them; `?peers=worker2:4112` sets them.
 
 ## 8. The acceptance adapter
 
@@ -256,7 +256,7 @@ Every one of these came up during a real setup.
 | `Work item X already has a run` | A run exists, including a failed one | `flowline status X`, then `retry`; clean up to start over |
 | `This state belongs to <repo> via <tracker>` | The state directory was built against a different repo or tracker | Inspect the state directory before clearing it; this deletes runs |
 | Nothing listed, title shows "Work item" | The item file has no `# ` heading | Add one |
-| `Can't reach the <name> factory` banner | A peer factory remembered from an earlier session | Open `/board?peers=` to forget it |
+| `Can't reach the <name> factory` banner | A peer factory remembered from an earlier session | Open `/?peers=` to forget it |
 | `No acceptance adapter on <base>` | `.factory/acceptance/run.sh` is not on the base branch | Step 8 |
 | A fixed adapter still fails the same way | The run is pinned to the base-branch commit it started at | `flowline retry <item> --baseline $(git rev-parse origin/main)` |
 | `Acceptance inputs must be on <base>` | The baseline commit is not on the base branch | Push the fix to `base` first |
