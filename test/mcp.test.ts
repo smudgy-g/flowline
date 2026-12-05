@@ -5,7 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 
-// The project's base branch holds one ADR and a catalog; no context.md.
+// The project's base branch holds one ADR, a catalog, a glossary and what each retired.
 const root = process.env.FACTORY_PROJECT!;
 
 const git = (...args: string[]) =>
@@ -21,6 +21,11 @@ await mkdir(join(root, ".factory/docs/retired"), { recursive: true });
 await writeFile(
   join(root, ".factory/docs/retired/primitives.yaml"),
   "version: 1\nprimitives:\n  - id: orm\n    group: data\n    name: ORM\n    summary: s\n    code: [src/orm/]\n    adrs: []\n    retired: 2026-12-01\n    item: '3'\n    reason: plain SQL\n",
+);
+await writeFile(join(root, ".factory/docs/context.yaml"), "version: 1\nterms:\n  - id: basket\n    term: Basket\n    meaning: an order before checkout\n    adrs: []\n");
+await writeFile(
+  join(root, ".factory/docs/retired/context.yaml"),
+  "version: 1\nterms:\n  - id: cart\n    term: Cart\n    meaning: m\n    adrs: []\n    retired: 2026-12-01\n    item: '3'\n    reason: it is a basket\n",
 );
 git("init", "-qb", "main");
 git("add", ".factory");
@@ -74,14 +79,18 @@ test("check_item reports a ready item, and each missing section of one that is n
   assert.equal((await call("check_item", { title: "x" })).result.isError, true);
 });
 
-test("read_docs lists the base branch's ADRs and catalog, says what is missing, and reads one ADR", async () => {
+test("read_docs lists the base branch's ADRs, catalog and glossary, points at what was retired, and reads one ADR", async () => {
   const docs = (await call("read_docs", {})).result.content[0].text;
 
   assert.match(docs, /- 0001: No ORM \(accepted\)/);
   assert.match(docs, /### Data \(group `data`\)\n- `db` Database: every query Code: src\/db\/\./);
-  assert.match(docs, /Retired primitives: read_docs \{ retired: true \}/);
-  assert.match((await call("read_docs", { retired: true })).result.content[0].text, /id: orm[\s\S]*reason: plain SQL/);
-  assert.match(docs, /No \.factory\/docs\/context\.md yet: run `flowline setup docs`/);
+  assert.match(docs, /context\.yaml on the base branch\)\n- `basket` Basket: an order before checkout/);
+  assert.match(docs, /Retired primitives and terms: read_docs \{ retired: true \}/);
+  assert.doesNotMatch(docs, /No .* yet/);
+  assert.match(
+    (await call("read_docs", { retired: true })).result.content[0].text,
+    /## \.factory\/docs\/retired\/primitives\.yaml\n[\s\S]*id: orm[\s\S]*reason: plain SQL\n\n## \.factory\/docs\/retired\/context\.yaml\n[\s\S]*reason: it is a basket/,
+  );
 
   assert.match((await call("read_docs", { adr: 1 })).result.content[0].text, /Plain SQL/);
   assert.equal((await call("read_docs", { adr: 9 })).result.isError, true);
@@ -181,19 +190,19 @@ test("revise_plan refuses a run not waiting at plan approval or a protected-path
   assert.match(notThere.result.content[0].text, /not waiting at plan approval: it waits on .*\(outcome-approval\)/);
 
   using.runOf = waiting("plan-approval");
-  const guarded = await call("revise_plan", { id: "speed", plan: { summary: "1. Edit .factory/docs/context.md", tests: "t" } });
+  const guarded = await call("revise_plan", { id: "speed", plan: { summary: "1. Edit .factory/docs/context.yaml", tests: "t" } });
   assert.equal(guarded.result.isError, true);
-  assert.match(guarded.result.content[0].text, /edits \.factory\/docs\/context\.md/);
+  assert.match(guarded.result.content[0].text, /edits \.factory\/docs\/context\.yaml/);
   assert.equal((await call("revise_plan", { id: "speed", plan: { summary: " ", tests: "t" } })).result.isError, true);
   assert.equal(posts.length, 0);
 
   const sent = await call("revise_plan", { id: "speed", plan });
-  assert.equal(sent.result.content[0].text, "Sent to the board: the card shows the revised plan for your approval. Attached: no ADRs or catalog changes.");
+  assert.equal(sent.result.content[0].text, "Sent to the board: the card shows the revised plan for your approval. Attached: no ADRs, catalog or glossary changes.");
   const { tokenOf } = await import("../src/board.ts");
   assert.deepEqual(posts, [["speed", { token: tokenOf({ step: "plan", kind: "plan-approval", message: "m" }), action: "plan", ...plan, agent: true }]]);
 });
 
-test("revise_plan lists the ADRs and catalog changes it carries, and replaces or drops them when passed", async () => {
+test("revise_plan lists the ADRs, catalog and glossary changes it carries, and replaces or drops them when passed", async () => {
   const posts: object[] = [];
   using.tracker = trackerClient(async () => JSON.stringify(ITEM));
 
@@ -207,25 +216,28 @@ test("revise_plan lists the ADRs and catalog changes it carries, and replaces or
     message: "m",
     adrs: ["# NNNN: No same-domain auth proxy\n\n## Decision\n\nNo proxy."],
     newPrimitives: [{ id: "toast", group: "ui", groupName: "Interface", name: "Toast", summary: "errors", code: ["src/toast/"], docs: [], adrs: [] }],
+    newTerms: [{ id: "order", term: "Order", meaning: "a paid basket", adrs: [] }],
   };
 
   using.runOf = (async () => ({ v: { status: "suspended", waiting: earlier } })) as unknown as typeof using.runOf;
   const plan = { summary: "Scope\n1. src/a.ts: keep the proxy.", tests: "a_test.go" };
 
   const carried = (await call("revise_plan", { id: "speed", plan })).result.content[0].text;
-  assert.match(carried, /Attached: ADR 'No same-domain auth proxy'; catalog: add `toast`\. .*pass adrs: \[\] or primitives: \[\] to drop it/);
+  assert.match(carried, /Attached: ADR 'No same-domain auth proxy'; catalog: add `toast`; glossary: add `order`\. .*pass adrs: \[\], primitives: \[\] or terms: \[\] to drop it/);
 
-  const dropped = (await call("revise_plan", { id: "speed", plan, adrs: [] })).result.content[0].text;
+  const dropped = (await call("revise_plan", { id: "speed", plan, adrs: [], terms: [] })).result.content[0].text;
   assert.match(dropped, /Attached: catalog: add `toast`\. What was not passed is carried/);
 
   const db = { id: "db", group: "data", name: "Database", summary: "every query, through the pool", code: ["src/db/"], docs: [], adrs: [] };
   const orm = { id: "orm-v2", retire: { reason: "plain SQL" } };
-  const replaced = (await call("revise_plan", { id: "speed", plan, adrs: ["# NNNN: Keep the proxy\n\nKept."], primitives: [db, orm] })).result.content[0].text;
-  assert.equal(replaced, "Sent to the board: the card shows the revised plan for your approval. Attached: ADR 'Keep the proxy'; catalog: update `db`, retire `orm-v2`: plain SQL.");
-  assert.deepEqual(posts.map((p) => [(p as { adrs?: unknown }).adrs, (p as { primitives?: unknown }).primitives]), [
-    [undefined, undefined],
-    [[], undefined],
-    [["# NNNN: Keep the proxy\n\nKept."], [db, orm]],
+  const basket = { id: "basket", term: "Basket", meaning: "an order before payment", adrs: [] };
+  const cart = { id: "cart", retire: { reason: "it is a basket" } };
+  const replaced = (await call("revise_plan", { id: "speed", plan, adrs: ["# NNNN: Keep the proxy\n\nKept."], primitives: [db, orm], terms: [basket, cart] })).result.content[0].text;
+  assert.equal(replaced, "Sent to the board: the card shows the revised plan for your approval. Attached: ADR 'Keep the proxy'; catalog: update `db`, retire `orm-v2`: plain SQL; glossary: update `basket`, retire `cart`: it is a basket.");
+  assert.deepEqual(posts.map((p) => [(p as { adrs?: unknown }).adrs, (p as { primitives?: unknown }).primitives, (p as { terms?: unknown }).terms]), [
+    [undefined, undefined, undefined],
+    [[], undefined, []],
+    [["# NNNN: Keep the proxy\n\nKept."], [db, orm], [basket, cart]],
   ]);
 
   const bad = await call("revise_plan", { id: "speed", plan, adrs: ["No heading"] });
@@ -233,9 +245,10 @@ test("revise_plan lists the ADRs and catalog changes it carries, and replaces or
   assert.equal(posts.length, 3);
 
   using.runOf = (async () => ({
-    v: { status: "suspended", waiting: { ...earlier, carried: true, plan, newPrimitives: [...earlier.newPrimitives, { ...db, update: true }, orm, { id: "old", path: "p", use: "u" }] } },
+    v: { status: "suspended", waiting: { ...earlier, carried: true, plan, newPrimitives: [...earlier.newPrimitives, { ...db, update: true }, orm, { id: "old", path: "p", use: "u" }], newTerms: [...earlier.newTerms, cart] } },
   })) as unknown as typeof using.runOf;
   const read = (await call("read_item", { id: "speed" })).result.content[0].text;
   assert.match(read, /drafted with the plan this one replaced[\s\S]*No same-domain auth proxy/);
-  assert.match(read, /- add `toast`: Toast \(new group Interface\) · src\/toast\/: errors\n- update `db`: Database \(data\) · src\/db\/: every query, through the pool\n- retire `orm-v2`: plain SQL$/, "an entry in an older shape is left out");
+  assert.match(read, /- add `toast`: Toast \(new group Interface\) · src\/toast\/: errors\n- update `db`: Database \(data\) · src\/db\/: every query, through the pool\n- retire `orm-v2`: plain SQL\n/, "an entry in an older shape is left out");
+  assert.match(read, /### Glossary changes proposed \(approving the plan approves them\)\n- add `order`: Order: a paid basket\n- retire `cart`: it is a basket$/);
 });

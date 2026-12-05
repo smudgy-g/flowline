@@ -55,11 +55,13 @@ function fakeWorld() {
     /** The base branch's ADRs, and the drafts Flowline committed. */
     adrs: [] as Array<{ name: string; text: string }>,
     committedAdrs: [] as string[][],
-    /** The base branch's catalog and context.md ("" when missing), and the entries Flowline committed. */
+    /** The base branch's catalog and glossary ("" when missing), and the entries and terms Flowline committed. */
     primitives: "",
     retired: "",
     context: "",
+    retiredTerms: "",
     committedPrimitives: [] as unknown[][],
+    committedTerms: [] as unknown[][],
     committedFor: [] as string[],
     skipped: undefined as string[] | undefined,
     comments: [] as string[],
@@ -160,12 +162,13 @@ function fakeWorld() {
       world.issues.push(title);
       return String(2000 + world.issues.length);
     },
-    knowledge: async () => ({ adrs: world.adrs, adrTemplate: "# NNNN: Short title", primitives: world.primitives, retired: world.retired, context: world.context }),
-    commitAdrs: async (_wt, drafts, primitives, item) => {
+    knowledge: async () => ({ adrs: world.adrs, adrTemplate: "# NNNN: Short title", primitives: world.primitives, retired: world.retired, context: world.context, retiredTerms: world.retiredTerms }),
+    commitAdrs: async (_wt, drafts, primitives, terms, item) => {
       calls.push("adrs");
       world.committedFor.push(item);
       world.committedAdrs.push(drafts);
       world.committedPrimitives.push(primitives);
+      world.committedTerms.push(terms);
       world.pushed = `adr${calls.length}`;
       return { head: world.pushed, skipped: world.skipped ?? [] };
     },
@@ -688,11 +691,11 @@ test("a refused draft the planner fixes on its retry waits for approval; a writt
   assert.match((v.waiting!.plan as { summary: string }).summary, /Scope 1/);
   assert.deepEqual(world.history, ["The planner's draft was refused", "The planner drafted a plan"]);
 
-  const bad = { summary: "1. Edit .factory/docs/context.md", tests: "t" };
+  const bad = { summary: "1. Edit .factory/docs/context.yaml", tests: "t" };
   v = await resume(fx(), id, { plan: bad });
   assert.equal(v.waiting?.kind, "plan-approval");
   assert.match((v.waiting!.plan as { summary: string }).summary, /Scope 1/, "the refused plan is not taken");
-  assert.match(v.waiting!.message, /refused[\s\S]*\.factory\/docs\/context\.md/);
+  assert.match(v.waiting!.message, /refused[\s\S]*\.factory\/docs\/context\.yaml/);
 
   const good = { summary: "1. src/a.ts: fail fast.", tests: "t" };
   v = await resume(fx(), id, { plan: good, agent: true });
@@ -895,12 +898,13 @@ test("the base branch's ADRs reach the planner, coder and reviewer, a superseded
   }
 });
 
-test("the catalog and context.md reach the planner, coder and reviewer; a missing one leaves the prompts as before", async () => {
+test("the catalog and glossary reach the planner, coder and reviewer; a missing one leaves the prompts as before", async () => {
   const { ops, world } = fakeWorld();
   world.gateFailures = 0;
   world.primitives = catalogOf(prim("job-queue", "src/jobs/", "any work slower than a request", "job queue"));
   world.retired = "version: 1\nprimitives:\n  - id: cron\n    group: g\n    name: Cron\n    summary: s\n    code: [src/cron/]\n    adrs: []\n    retired: 2026-12-01\n    item: '9'\n    reason: the queue runs timed work\n";
-  world.context = "- basket: what the docs call an order";
+  world.context = "version: 1\nterms:\n  - id: basket\n    term: basket\n    meaning: what the docs call an order\n    adrs: []\n";
+  world.retiredTerms = "version: 1\nterms:\n  - id: cart\n    term: Cart\n    meaning: m\n    adrs: []\n    retired: 2026-12-01\n    item: '9'\n    reason: it is a basket\n";
   world.plannerReply = "```json\n" + JSON.stringify({ summary: "s", tests: "t" }) + "\n```";
   const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
   const fx = () => createFactory(ops, db);
@@ -911,10 +915,13 @@ test("the catalog and context.md reach the planner, coder and reviewer; a missin
   for (const role of ["planner", "coder", "review"]) {
     const prompt = world.prompts.find((p) => p.startsWith(`${role}: `))!;
     assert.match(prompt, /building blocks[\s\S]*### General \(group `g`\)\n- `job-queue` job queue: any work slower/, role);
-    assert.match(prompt, /- basket: what the docs call an order/, role);
+    assert.match(prompt, /- `basket` basket: what the docs call an order/, role);
   }
 
   assert.match(world.prompts.find((p) => p.startsWith("planner: "))!, /usesPrimitives[\s\S]*newPrimitives/);
+  assert.match(world.prompts.find((p) => p.startsWith("planner: "))!, /Propose glossary changes in newTerms/);
+  assert.match(world.prompts.find((p) => p.startsWith("planner: "))!, /## Retired terms[^\n]*\n[^\n]*\n- `cart` Cart: it is a basket \(2026-12-01, 9\)/);
+  for (const role of ["coder", "review"]) assert.doesNotMatch(world.prompts.find((p) => p.startsWith(`${role}: `))!, /newTerms|Retired terms/, role);
   assert.match(world.prompts.find((p) => p.startsWith("planner: "))!, /## Retired building blocks[^\n]*\n[^\n]*\n- `cron` Cron: the queue runs timed work \(2026-12-01, 9\)/, "the planner sees what was retired");
   for (const role of ["coder", "review"]) assert.doesNotMatch(world.prompts.find((p) => p.startsWith(`${role}: `))!, /Retired building blocks/, role);
   assert.match(world.prompts.find((p) => p.startsWith("review: "))!, /duplicates a listed primitive is a finding/);
@@ -949,7 +956,7 @@ test("a catalog entry proposed with the plan is shown, confirmed with the outcom
   assert.deepEqual(world.committedPrimitives, [[entry]]);
   assert.deepEqual(world.committedFor, ["19"], "stamped with the work item");
   assert.deepEqual(calls.slice(-4, -1), ["uat passed", "adrs", "pr"]);
-  assert.ok(world.history.includes("Committed 1 catalog change"));
+  assert.ok(world.history.includes("Committed 1 catalog or glossary change"));
 });
 
 test("a proposed catalog entry whose path is not in the change is dropped at the outcome; a send-back checks again", async () => {
@@ -1021,8 +1028,43 @@ test("a plan's catalog entry with a listed id is an update: kept at the outcome 
   v = await resume(fx(), id, { approve: true });
   assert.equal(v.status, "success");
   assert.deepEqual(world.committedPrimitives, [[{ ...auth, update: true }, toast, cron]]);
-  assert.ok(world.history.includes("Skipped 1 catalog change"));
-  assert.ok(world.history.includes("Committed 2 catalog changes"));
+  assert.ok(world.history.includes("Skipped 1 catalog or glossary change"));
+  assert.ok(world.history.includes("Committed 2 catalog or glossary changes"));
+});
+
+test("a plan's glossary changes are marked add or update, approved with the plan and committed with the ADRs on delivery", async () => {
+  const { ops, world } = fakeWorld();
+  world.gateFailures = 0;
+  world.uatResults = ["passed"];
+  world.context = "version: 1\nterms:\n  - id: basket\n    term: Basket\n    meaning: an order\n    adrs: []\n";
+  const basket = { id: "basket", term: "Basket", meaning: "an order before checkout", adrs: [] };
+  const order = { id: "order", term: "Order", meaning: "a paid basket", adrs: [] };
+  const cart = { id: "cart", retire: { reason: "it is a basket" } };
+  world.plannerReply = "```json\n" + JSON.stringify({ summary: "s", tests: "t", newTerms: [basket, order, cart, { id: "bad" }] }) + "\n```";
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+  const id = runIdFor("23");
+
+  let v = await start(fx(), "23");
+  assert.deepEqual(v.waiting?.newTerms, [{ ...basket, update: true }, order, cart], "Flowline decides update vs add; an invalid one is dropped");
+  v = await resume(fx(), id, { approve: true });
+  v = await resume(fx(), id, { approve: true });
+  assert.equal(v.status, "success");
+  assert.deepEqual(world.committedTerms, [[{ ...basket, update: true }, order, cart]]);
+  assert.deepEqual(world.committedPrimitives, [[]]);
+  assert.ok(world.history.includes("Committed 3 catalog or glossary changes"));
+
+  // An agent's revised plan carries the terms unless it brings its own.
+  const again = fakeWorld();
+  again.world.plannerReply = world.plannerReply;
+  const db2 = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const id2 = runIdFor("24");
+  await start(createFactory(again.ops, db2), "24");
+  const good = { summary: "1. src/a.ts: x.", tests: "t" };
+  v = await resume(createFactory(again.ops, db2), id2, { plan: good, agent: true });
+  assert.deepEqual([v.waiting?.newTerms, v.waiting?.carried], [[basket, order, cart], true], "carried");
+  v = await resume(createFactory(again.ops, db2), id2, { plan: good, agent: true, terms: [] });
+  assert.deepEqual([v.waiting?.newTerms, v.waiting?.carried], [[], undefined], "dropped");
 });
 
 test("a plan revised by the agent carries the earlier ADRs and catalog entries unless it brings its own", async () => {

@@ -6,7 +6,7 @@
 //                                         setup step below not yet done (--yes runs them and writes, no questions)
 //   flowline setup sandbox                an agent proposes the sandbox setup; tried in a sandbox, written if you agree
 //   flowline setup acceptance             the same for offline acceptance: a staging script and a starter adapter
-//   flowline setup docs                   an agent proposes .factory/docs/primitives.yaml and context.md; written if you agree
+//   flowline setup docs                   an agent proposes .factory/docs/primitives.yaml and context.yaml; written if you agree
 //   flowline assets                       restage acceptance assets with the committed stage.sh (after a lockfile change)
 //   flowline server start [--attach]      serve this repo's board in the background, on its own port;
 //                                         --attach (-a) keeps it in this terminal (Ctrl-C stops it)
@@ -15,7 +15,7 @@
 //   flowline skills install               add the work-item skill to .claude/skills, so your agent knows the flow
 //   flowline model <role> <provider/model>  switch planner/coder/review/tester, even while the board runs
 //   flowline check <item|file>            is a work item ready to start? names what is missing (read-only)
-//   flowline check docs                   a bad catalog, and catalog paths and ADR links in .factory/docs/ that no longer resolve
+//   flowline check docs                   a bad catalog or glossary, and catalog paths and ADR links in .factory/docs/ that no longer resolve
 //   flowline start <item>                 start a run for a work item
 //   flowline status [<item>]              list runs, or show what one is waiting for
 //   flowline inspect <item> [--diff]      the item's worktree, sandbox and changed files; --diff prints the diff
@@ -195,8 +195,14 @@ async function main() {
   }
 
   if (command === "check" && issueArg === "docs") {
-    const { ADR_DIR, PRIMITIVES_PATH, RETIRED_PATH, docsFindings } =
-      await import("./rules.ts");
+    const {
+      ADR_DIR,
+      CONTEXT_PATH,
+      PRIMITIVES_PATH,
+      RETIRED_PATH,
+      RETIRED_TERMS_PATH,
+      docsFindings,
+    } = await import("./rules.ts");
 
     const { projectRoot } = await import("./config.ts");
     const at = (path: string) => join(projectRoot, path);
@@ -210,9 +216,16 @@ async function main() {
         })),
     );
 
+    const read = (path: string) =>
+      readFile(at(path), "utf8").catch(() => "");
+
     const found = docsFindings(
-      await readFile(at(PRIMITIVES_PATH), "utf8").catch(() => ""),
-      await readFile(at(RETIRED_PATH), "utf8").catch(() => ""),
+      {
+        primitives: await read(PRIMITIVES_PATH),
+        retired: await read(RETIRED_PATH),
+        context: await read(CONTEXT_PATH),
+        retiredTerms: await read(RETIRED_TERMS_PATH),
+      },
       adrs,
       (path) => existsSync(at(path)),
     );
@@ -222,7 +235,7 @@ async function main() {
     return console.log(
       found.length
         ? `.factory/docs has broken links:\n${found.map((f) => `  - ${f}`).join("\n")}`
-        : ".factory/docs: every catalog path and ADR link resolves, and no catalog ADR is superseded",
+        : ".factory/docs: every catalog path and ADR link resolves, and no catalog or glossary ADR is superseded",
     );
   }
 

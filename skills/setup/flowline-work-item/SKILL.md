@@ -9,7 +9,7 @@ This repository is built by Flowline: the developer defines the work, Flowline p
 
 ## 1. Read before you write
 
-Read the project's decisions and building blocks first: the ADRs in `.factory/docs/adrs/`, the primitives catalog `.factory/docs/primitives.yaml` and the terms in `.factory/docs/context.md` (the MCP's `read_docs` gives all three as the base branch has them). Follow accepted ADRs, reuse a listed primitive rather than planning a new one, and use the project's terms. Then read the code the work touches.
+Read the project's decisions and building blocks first: the ADRs in `.factory/docs/adrs/`, the primitives catalog `.factory/docs/primitives.yaml` and the terms in `.factory/docs/context.yaml` (the MCP's `read_docs` gives all three as the base branch has them). Follow accepted ADRs, reuse a listed primitive rather than planning a new one, and use the project's terms. Then read the code the work touches.
 
 Never plan an edit to `.factory/` or another path in `paths.protected` (`.factory/config.json`): a work item cannot change them, and a plan that does is refused.
 

@@ -20,9 +20,14 @@ import {
   docsSection,
   itemTemplate,
   parsePrimitives,
+  parseTerms,
   PRIMITIVES_PATH,
   PRIMITIVES_USE,
   RETIRED_PATH,
+  RETIRED_TERMS_PATH,
+  TermChange,
+  termEntries,
+  termLine,
   protectedEdit,
   isStack,
   itemChanges,
@@ -161,11 +166,13 @@ async function describeRun(
     w?.reliedOn?.length && `Relies on ADRs: ${w.reliedOn.join(", ")}.`,
     w?.usesPrimitives?.length && `Uses primitives: ${w.usesPrimitives.join(", ")}.`,
     w?.carried &&
-      "The ADRs and catalog changes below were drafted with the plan this one replaced: check they still match it.",
+      "The ADRs, catalog and glossary changes below were drafted with the plan this one replaced: check they still match it.",
     w?.adrs?.length &&
       `### Decisions to record (approving the plan approves them)\n${w.adrs.join("\n\n")}`,
     w?.newPrimitives?.length &&
       `### Catalog changes proposed (approving the plan proposes them; the outcome confirms them)\n${list(validChanges(w.newPrimitives), catalogLine)}`,
+    w?.newTerms?.length &&
+      `### Glossary changes proposed (approving the plan approves them)\n${list(validChanges(w.newTerms, TermChange), termLine)}`,
     w?.findings &&
       `### Reviewers: ${findings.length ? `${findings.length} still open` : "nothing open"}\n${list(findings, (f) => `${f.severity}: ${f.description}${f.file && f.file !== "issue" ? ` (${f.file}:${f.line})` : ""}`)}`,
     w?.unreviewed?.length && `No readable findings from ${w.unreviewed.join(", ")}.`,
@@ -201,7 +208,7 @@ const tool = <S extends z.ZodType>(t: Tool<S>) => t as unknown as Tool;
 /** The tools, by name. A thrown error is reported to the agent as a failed call. */
 export const tools: Record<string, Tool> = {
   read_docs: tool({
-    description: `Use before drafting or planning any work here, and when the developer asks how the project does something: the project's knowledge on the base branch: its terms (${CONTEXT_PATH}), its primitives catalog (${PRIMITIVES_PATH}: building blocks to reuse, by group) and its decisions (ADRs in ${ADR_DIR}: number, title, status). Pass adr (a number or file name) to read one ADR in full, or retired: true for the retired primitives (${RETIRED_PATH}), before proposing a new one.`,
+    description: `Use before drafting or planning any work here, and when the developer asks how the project does something: the project's knowledge on the base branch: its terms (${CONTEXT_PATH}: one line each), its primitives catalog (${PRIMITIVES_PATH}: building blocks to reuse, by group) and its decisions (ADRs in ${ADR_DIR}: number, title, status). Pass adr (a number or file name) to read one ADR in full, or retired: true for the retired primitives and terms (${RETIRED_PATH}, ${RETIRED_TERMS_PATH}), before proposing a new one.`,
     input: z.object({
       adr: z
         .union([z.number().int(), z.string()])
@@ -210,13 +217,20 @@ export const tools: Record<string, Tool> = {
       retired: z
         .boolean()
         .optional()
-        .describe("Return the retired primitives instead: when, by which item and why each left the catalog"),
+        .describe("Return the retired primitives and terms instead: when, by which item and why each left the catalog or glossary"),
     }),
     async run({ adr, retired }) {
       const known = await knowledge();
 
       if (retired)
-        return known.retired?.trim() || `No ${RETIRED_PATH} on ${config.base}: nothing retired yet.`;
+        return (
+          [
+            known.retired?.trim() && `## ${RETIRED_PATH}\n${known.retired.trim()}`,
+            known.retiredTerms?.trim() && `## ${RETIRED_TERMS_PATH}\n${known.retiredTerms.trim()}`,
+          ]
+            .filter(Boolean)
+            .join("\n\n") || `No ${RETIRED_PATH} or ${RETIRED_TERMS_PATH} on ${config.base}: nothing retired yet.`
+        );
 
       if (adr !== undefined) {
         const wanted = String(adr).padStart(4, "0");
@@ -232,6 +246,7 @@ export const tools: Record<string, Tool> = {
       }
 
       const catalog = parsePrimitives(known.primitives ?? "");
+      const terms = parseTerms(known.context ?? "");
 
       const adrs = known.adrs.map((a) => {
         const { title, status } = adrMeta(a);
@@ -247,8 +262,9 @@ export const tools: Record<string, Tool> = {
           `No ${PRIMITIVES_PATH} yet: run \`flowline setup docs\`.`,
         "error" in catalog &&
           `${PRIMITIVES_PATH} is invalid: ${catalog.error}`,
-        known.retired?.trim() &&
-          `Retired primitives: read_docs { retired: true }.`,
+        "error" in terms && `${CONTEXT_PATH} is invalid: ${terms.error}`,
+        (known.retired?.trim() || known.retiredTerms?.trim()) &&
+          `Retired primitives and terms: read_docs { retired: true }.`,
         adrs.length
           ? `## The project's decisions (${ADR_DIR} on ${config.base})\nRead one in full with read_docs { adr }. Follow the accepted ones; a superseded one points at its successor.\n\n${adrs.join("\n")}`
           : `No ADRs in ${ADR_DIR} yet.`,
@@ -391,7 +407,7 @@ export const tools: Record<string, Tool> = {
 
   revise_plan: tool({
     description:
-      "Use when the developer wants a different plan for a run waiting at plan approval: proposes a revised plan for an item whose run waits at plan approval (or for a plan), as the developer asked. It goes to the board, where the card shows it for the developer to approve; it never approves, sends back or answers. The plan is what the planner writes: summary (one short line on scope, then numbered steps `1. `, `2. `, … naming the files and what changes, ending with a `Not changed:` line) and tests (the tests to add or change, by spec file). A step that edits a protected path is refused, as the planner's is. The ADR drafts and catalog changes waiting with the earlier plan stay attached unless you pass adrs or primitives, which replace them ([] drops them); the result lists what is attached, so check it still matches the new plan.",
+      "Use when the developer wants a different plan for a run waiting at plan approval: proposes a revised plan for an item whose run waits at plan approval (or for a plan), as the developer asked. It goes to the board, where the card shows it for the developer to approve; it never approves, sends back or answers. The plan is what the planner writes: summary (one short line on scope, then numbered steps `1. `, `2. `, … naming the files and what changes, ending with a `Not changed:` line) and tests (the tests to add or change, by spec file). A step that edits a protected path is refused, as the planner's is. The ADR drafts, catalog and glossary changes waiting with the earlier plan stay attached unless you pass adrs, primitives or terms, which replace them ([] drops them); the result lists what is attached, so check it still matches the new plan.",
     input: z.object({
       id: z.string(),
       plan: z.object({
@@ -408,8 +424,14 @@ export const tools: Record<string, Tool> = {
         .describe(
           "Catalog changes: a whole entry ({id, group, name, summary, code: [roots], docs: [], adrs: [ADR paths], not?}; a new group also takes groupName) where an id the catalog lists replaces that entry and a new id adds one, or {id, retire: {reason}} to retire a listed entry whose code the change deletes or that no longer applies. Replaces the earlier plan's; [] drops them",
         ),
+      terms: z
+        .array(TermChange)
+        .optional()
+        .describe(
+          "Glossary changes, shaped like catalog ones: a whole term ({id, term, meaning, not?, adrs: [ADR paths, [] when none]}) where an id the glossary lists replaces that term and a new id adds one, or {id, retire: {reason}} to retire a listed term the change removes. Replaces the earlier plan's; [] drops them",
+        ),
     }),
-    async run({ id, plan, adrs, primitives }) {
+    async run({ id, plan, adrs, primitives, terms }) {
       const item = await using.tracker.read(id);
       const run = await using.runOf(item.id);
       const w = run?.v.waiting;
@@ -437,28 +459,41 @@ export const tools: Record<string, Tool> = {
         agent: true,
         ...(adrs && { adrs }),
         ...(primitives && { primitives }),
+        ...(terms && { terms }),
       });
 
       // What goes with the plan: as passed, or what waited with the earlier one.
       const earlier = w.kind === "plan-approval" ? (w as Record<string, any>) : {};
       const attachedAdrs: string[] = adrs ?? earlier.adrs ?? [];
 
+      const known = primitives?.length || terms?.length ? await knowledge() : undefined;
+
       const attached: CatalogChange[] = primitives?.length
-        ? markUpdates(primitives, catalogEntries((await knowledge()).primitives ?? ""))
+        ? markUpdates(primitives, catalogEntries(known?.primitives ?? ""))
         : (primitives ?? validChanges(earlier.newPrimitives));
+
+      const attachedTerms: TermChange[] = terms?.length
+        ? markUpdates(terms, termEntries(known?.context ?? ""))
+        : (terms ?? validChanges(earlier.newTerms, TermChange));
+
+      const added = (p: { id: string; update?: boolean }) => `${p.update ? "update" : "add"} \`${p.id}\``;
 
       const what = [
         ...attachedAdrs.map((a) => `ADR '${a.split("\n")[0].replace(/^# NNNN:\s*/, "").trim()}'`),
-        ...(attached.length ? [`catalog: ${attached.map((p) => ("retire" in p ? catalogLine(p) : `${p.update ? "update" : "add"} \`${p.id}\``)).join(", ")}`] : []),
+        ...(attached.length ? [`catalog: ${attached.map((p) => ("retire" in p ? catalogLine(p) : added(p))).join(", ")}`] : []),
+        ...(attachedTerms.length ? [`glossary: ${attachedTerms.map((t) => ("retire" in t ? termLine(t) : added(t))).join(", ")}`] : []),
       ];
 
-      const carried = (!adrs && attachedAdrs.length) || (!primitives && attached.length);
+      const carried =
+        (!adrs && attachedAdrs.length) ||
+        (!primitives && attached.length) ||
+        (!terms && attachedTerms.length);
 
       return [
         "Sent to the board: the card shows the revised plan for your approval.",
-        what.length ? `Attached: ${what.join("; ")}.` : "Attached: no ADRs or catalog changes.",
+        what.length ? `Attached: ${what.join("; ")}.` : "Attached: no ADRs, catalog or glossary changes.",
         carried &&
-          "What was not passed is carried from the earlier plan: pass adrs: [] or primitives: [] to drop it, or new ones to replace it.",
+          "What was not passed is carried from the earlier plan: pass adrs: [], primitives: [] or terms: [] to drop it, or new ones to replace it.",
       ]
         .filter(Boolean)
         .join(" ");

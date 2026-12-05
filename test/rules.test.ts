@@ -14,7 +14,13 @@ import {
   numberAdrs,
   parsePrimitives,
   parseRetired,
+  parseRetiredTerms,
+  parseTerms,
   retiredSection,
+  TermChange,
+  termLine,
+  TERMS_USE,
+  validChanges,
   parsePlan,
   planPrompt,
   markUpdates,
@@ -326,9 +332,43 @@ test("the primitives catalog, Kody's shape: version 1, groups, entries with grou
   assert.match(JSON.stringify(parseRetired(`version: 1\nprimitives:\n${entry("cron")}`)), /retired/, "a retired entry says when, by which item and why");
 });
 
-test("docs as prompt sections: context.md and the catalog by group, compact; retired entries only as a short list; missing files add nothing", () => {
-  const text = docsSection({ context: "- basket: an order\n", primitives: KODY }, "Reuse them.");
-  assert.match(text, /## The project's terms \(\.factory\/docs\/context\.md on the base branch\)\n- basket: an order/);
+const TERMS = `# the glossary
+version: 1
+terms:
+  - id: basket
+    term: Basket
+    meaning: an order before checkout
+    not: an order
+    adrs: [.factory/docs/adrs/0003-cron.md]
+`;
+
+const termEntry = (id: string, more = "") => `  - id: ${id}\n    term: ${id}\n    meaning: m\n    adrs: []\n${more}`;
+
+test("the glossary: version 1, terms with id, term, meaning, not? and required adrs (may be []); ids kebab-case and unique; retired terms say when, by which item and why", () => {
+  assert.deepEqual(parseTerms(TERMS), [
+    { id: "basket", term: "Basket", meaning: "an order before checkout", not: "an order", adrs: [".factory/docs/adrs/0003-cron.md"] },
+  ]);
+  assert.deepEqual(parseTerms(""), [], "an empty glossary");
+  const error = (yaml: string) => (parseTerms(yaml) as { error: string }).error;
+  assert.match(error(TERMS.replace("    adrs: [.factory/docs/adrs/0003-cron.md]\n", "")), /terms\.0\.adrs/, "adrs is required");
+  assert.match(error(TERMS.replace("id: basket", "id: Basket")), /kebab-case/);
+  assert.match(error(`version: 1\nterms:\n${termEntry("x")}${termEntry("x")}`), /id x is listed twice/);
+  assert.match(error("# Terms\n\n- basket: an order\n"), /object/, "context.md's Markdown is refused");
+  assert.deepEqual(parseRetiredTerms(`version: 1\nterms:\n${termEntry("cart", "    retired: 2026-12-05\n    item: 42\n    reason: r\n")}`), [
+    { id: "cart", term: "cart", meaning: "m", adrs: [], retired: "2026-12-05", item: "42", reason: "r" },
+  ]);
+  assert.ok("error" in (parseRetiredTerms(`version: 1\nterms:\n${termEntry("cart")}`) as object));
+});
+
+test("docs as prompt sections: the glossary one line per term and the catalog by group, compact; retired entries and terms only as short lists; missing files add nothing", () => {
+  const text = docsSection({ context: TERMS, primitives: KODY }, "Reuse them.", "Propose terms.");
+  assert.match(
+    text,
+    /## The project's terms \(\.factory\/docs\/context\.yaml on the base branch\)\nPropose terms\.\n\n- `basket` Basket: an order before checkout Not: an order ADRs: \.factory\/docs\/adrs\/0003-cron\.md\.\n/,
+  );
+  assert.doesNotMatch(text, /# the glossary/);
+  assert.match(docsSection({ context: TERMS }, "x"), /context\.yaml on the base branch\)\n- `basket`/, "only the planner is told to propose terms");
+  assert.match(docsSection({ context: "- basket: x\n" }, "x"), /```yaml\n- basket: x\n```/, "an invalid glossary as written");
   assert.match(
     text,
     /## The project's building blocks .*\nReuse them\.\n\n### Networking \(group `net`\)\n- `http-client` http client: every outbound call Code: src\/lib\/http\/\. ADRs: \.factory\/docs\/adrs\/0004-one-client\.md\. Not for: the UI$/,
@@ -338,10 +378,13 @@ test("docs as prompt sections: context.md and the catalog by group, compact; ret
   assert.equal(docsSection({ context: "", primitives: "  " }, "Reuse them."), "");
   assert.equal(docsSection({}, "Reuse them."), "");
   assert.equal(
-    retiredSection(`version: 1\nprimitives:\n${entry("cron", "    retired: 2026-12-05\n    item: 42\n    reason: jobs run on the queue\n")}`),
-    "## Retired building blocks (.factory/docs/retired/primitives.yaml on the base branch)\nIds stay taken. Read the file for an entry in full.\n- `cron` cron: jobs run on the queue (2026-12-05, 42)",
+    retiredSection({
+      retired: `version: 1\nprimitives:\n${entry("cron", "    retired: 2026-12-05\n    item: 42\n    reason: jobs run on the queue\n")}`,
+      retiredTerms: `version: 1\nterms:\n${termEntry("cart", "    retired: 2026-12-05\n    item: 43\n    reason: it is a basket\n")}`,
+    }),
+    "## Retired building blocks (.factory/docs/retired/primitives.yaml on the base branch)\nIds stay taken. Read the file for an entry in full.\n- `cron` cron: jobs run on the queue (2026-12-05, 42)\n\n## Retired terms (.factory/docs/retired/context.yaml on the base branch)\nIds stay taken. Read the file for an entry in full.\n- `cart` cart: it is a basket (2026-12-05, 43)",
   );
-  assert.equal(retiredSection(""), "");
+  assert.equal(retiredSection({}), "");
 });
 
 test("the planner's reply names the primitives it uses and proposes valid catalog changes only: whole entries or retires", () => {
@@ -361,6 +404,30 @@ test("the planner's reply names the primitives it uses and proposes valid catalo
   assert.deepEqual(parsed?.usesPrimitives, ["job-queue"]);
   assert.deepEqual(parsed?.newPrimitives, [{ ...add, docs: [] }, { id: "cron", retire: { reason: "deleted" } }]);
   assert.deepEqual(parsePlan('```json\n{"summary":"s","tests":"t"}\n```')?.newPrimitives, []);
+});
+
+test("the planner's reply proposes valid glossary changes only, marked as updates by id and shown like catalog ones", () => {
+  const basket = { id: "basket", term: "Basket", meaning: "an order before checkout", adrs: [] };
+
+  const parsed = parsePlan(
+    "```json\n" +
+      JSON.stringify({
+        summary: "s",
+        tests: "t",
+        newTerms: [basket, { id: "order", term: "Order", meaning: "a paid basket", adrs: [] }, { id: "cart", retire: { reason: "it is a basket" } }, { id: "x", term: "x" }, { ...basket, adrs: undefined }],
+      }) +
+      "\n```",
+  );
+
+  assert.deepEqual(parsed?.newTerms.length, 3);
+  assert.deepEqual(parsePlan('```json\n{"summary":"s","tests":"t"}\n```')?.newTerms, []);
+  assert.match(TERMS_USE, /newTerms[\s\S]*\{"id","retire":\{"reason"\}\}/);
+  assert.deepEqual(markUpdates(parsed!.newTerms, [basket]).map(termLine), [
+    "update `basket`: Basket: an order before checkout",
+    "add `order`: Order: a paid basket",
+    "retire `cart`: it is a basket",
+  ]);
+  assert.deepEqual(validChanges([basket, { id: "y" }], TermChange), [basket]);
 });
 
 test("a catalog proposal whose id the catalog lists is an update, a retire stays one; told to the planner and shown", () => {
@@ -414,7 +481,7 @@ test("the planner is told never to edit protected paths; a plan step that edits 
   assert.equal(protectedEdit("2. Update .factory/docs/primitives.yaml with it.", patterns), reason);
   assert.equal(
     protectedEdit(
-      "1. Read .factory/docs/context.md, then src/a.ts: change the call.\n2. src/b.ts: match the `use` in .factory/docs/primitives.yaml.\nNot changed: .factory/docs/primitives.yaml (the developer updates its auth entry).",
+      "1. Read .factory/docs/context.yaml, then src/a.ts: change the call.\n2. src/b.ts: match the `use` in .factory/docs/primitives.yaml.\nNot changed: .factory/docs/primitives.yaml (the developer updates its auth entry).",
       patterns,
     ),
     null,
@@ -436,18 +503,29 @@ test("check docs: code, docs and adrs paths resolve, adrs are current ADR files,
   const retired = `version: 1\nprimitives:\n${entry("cron", "    retired: 2026-12-05\n    item: 42\n    reason: r\n")}${entry("old", "    retired: 2026-12-05\n    item: 42\n    reason: r\n")}`;
   const real = new Set(["src/queue/", "src/cron/", "docs/queue.md", "docs/0003-cron.md", ".factory/docs/adrs/0001-no-queue.md", ".factory/docs/adrs/0003-cron.md"]);
 
-  assert.deepEqual(docsFindings(catalog, retired, adrs, (p) => real.has(p)), [
+  const context = `version: 1\nterms:\n${termEntry("basket", "")}  - id: cart\n    term: Cart\n    meaning: m\n    adrs: [.factory/docs/adrs/0001-no-queue.md]\n`;
+  const retiredTerms = `version: 1\nterms:\n${termEntry("cart", "    retired: 2026-12-05\n    item: 42\n    reason: r\n")}`;
+
+  assert.deepEqual(docsFindings({ primitives: catalog, retired, context, retiredTerms }, adrs, (p) => real.has(p)), [
     "queue: src/gone.ts does not exist",
     "queue: .factory/docs/adrs/0001-no-queue.md is superseded by 0002: link the current one",
     "queue: docs/0003-cron.md is not an ADR in .factory/docs/adrs",
     "queue: .factory/docs/adrs/0007-x.md does not exist",
     "cron is both live and retired, or retired twice: ids stay unique",
+    "cart: .factory/docs/adrs/0001-no-queue.md is superseded by 0002: link the current one",
+    "cart is both live and retired, or retired twice: ids stay unique",
     "0002-queue.md: superseded by 0009, which does not exist",
   ]);
-  assert.deepEqual(docsFindings("", "", [], () => false), [], "no catalog, no ADRs: nothing to report");
-  assert.match(docsFindings("- name: x", "", [], () => true)[0], /primitives\.yaml is invalid/);
-  assert.match(docsFindings("", "primitives: x", [], () => true)[0], /retired\/primitives\.yaml is invalid/);
-  assert.match(docsFindings(catalogOf(entry("q"), entry("q")), "", [], () => true)[0], /primitives\.yaml is invalid: id q is listed twice/);
+  assert.deepEqual(docsFindings({}, [], () => false), [], "no catalog, no glossary, no ADRs: nothing to report");
+  assert.match(docsFindings({ primitives: "- name: x" }, [], () => true)[0], /primitives\.yaml is invalid/);
+  assert.match(docsFindings({ retired: "primitives: x" }, [], () => true)[0], /retired\/primitives\.yaml is invalid/);
+  assert.match(docsFindings({ primitives: catalogOf(entry("q"), entry("q")) }, [], () => true)[0], /primitives\.yaml is invalid: id q is listed twice/);
+  assert.match(docsFindings({ context: "- basket: x" }, [], () => true)[0], /context\.yaml is invalid/);
+  assert.match(docsFindings({ retiredTerms: "terms: x" }, [], () => true)[0], /retired\/context\.yaml is invalid/);
+  assert.deepEqual(
+    docsFindings({}, [], (p) => p === ".factory/docs/context.md"),
+    [".factory/docs/context.md is no longer read: convert it to .factory/docs/context.yaml (version: 1, terms with id, term, meaning, not?, adrs) and delete it"],
+  );
 });
 
 test("friction: known kinds from the reply's last Friction block, at most three; none or no block is nothing", () => {

@@ -17,7 +17,7 @@ cd ~/code/your-project
 flowline setup        # writes .factory/, checks your machine and origin, then offers the three steps below
 flowline setup sandbox  # an agent proposes the sandbox toolchain and checks, tried in a sandbox before writing
 flowline setup acceptance  # the same for offline acceptance: staged assets and a starter adapter
-flowline setup docs   # an agent proposes the primitives catalog and context.md that every agent reads
+flowline setup docs   # an agent proposes the primitives catalog and glossary (context.yaml) that every agent reads
 flowline server start  # serves the board in the background; prints its URL (first free port from 4111); --attach keeps it in this terminal
 flowline server stop   # stops only this project's server
 flowline check <item>  # is a work item (id or file) ready to start? names what is missing

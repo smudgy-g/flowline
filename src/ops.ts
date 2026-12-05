@@ -41,7 +41,11 @@ import {
   Primitive,
   PRIMITIVES_PATH,
   RETIRED_PATH,
+  RETIRED_TERMS_PATH,
   sha256,
+  Term,
+  type CatalogChange,
+  type TermChange,
   type Friction,
   type Issue,
 } from "./rules.ts";
@@ -858,6 +862,149 @@ export async function withSetupCheckout<T>(
   }
 }
 
+const field = (node: YAMLMap, key: string) => String(node.get(key) ?? "");
+
+/** `doc`'s block list under `key`, created when missing. */
+const seqOf = (doc: Document, key: string) => {
+  if (!doc.has(key)) doc.set(key, doc.createNode([]));
+
+  const seq = doc.get(key, true) as YAMLSeq<YAMLMap>;
+  seq.flow = false;
+  return seq;
+};
+
+/**
+ * Approved catalog or glossary changes applied to the worktree's file, its comments, layout and order kept: an update
+ * replaces the entry with its id in place, an add goes where `place` says (or is skipped with its reason), a retire
+ * moves the entry to `retiredPath` with when, by which item and why. A change whose id is gone (or an add whose id is
+ * taken, live or retired) is skipped. Returns the files written and why any change was skipped.
+ */
+async function applyChanges(
+  worktree: string,
+  changes: (CatalogChange | TermChange)[],
+  o: {
+    path: string;
+    retiredPath: string;
+    key: string;
+    what: string;
+    empty: object;
+    comment: string;
+    date: string;
+    item: string;
+    place: (
+      doc: Document,
+      live: YAMLSeq<YAMLMap>,
+      change: object,
+    ) => string | { at: number; entry: object };
+  },
+): Promise<{ written: string[]; skipped: string[] }> {
+  const skipped: string[] = [];
+
+  if (!changes.length) return { written: [], skipped };
+
+  const open = async (path: string, empty: object) => {
+    const text = await readFile(`${worktree}/${path}`, "utf8").catch(() => "");
+    return text.trim()
+      ? parseDocument(text, { schema: "failsafe" })
+      : new Document(empty, { schema: "failsafe" });
+  };
+
+  const doc = await open(o.path, o.empty);
+  const retired = await open(o.retiredPath, { version: "1", [o.key]: [] });
+  retired.commentBefore ??= o.comment;
+
+  if (!isMap(doc.contents) || !isMap(retired.contents))
+    return {
+      written: [],
+      skipped: [`every ${o.what} change: ${o.path} or ${o.retiredPath} is not a version: 1 map`],
+    };
+
+  const live = seqOf(doc, o.key);
+  const gone = seqOf(retired, o.key);
+  let changed = false;
+  let retiredAny = false;
+
+  for (const change of changes) {
+    const at = live.items.findIndex((n) => field(n, "id") === change.id);
+
+    if ("retire" in change) {
+      if (at === -1) {
+        skipped.push(`retire ${change.id}: the ${o.what} no longer lists ${change.id}`);
+        continue;
+      }
+
+      const [node] = live.items.splice(at, 1);
+      const next = live.items[at];
+
+      if (node!.commentBefore && next)
+        next.commentBefore = [node!.commentBefore, next.commentBefore]
+          .filter(Boolean)
+          .join("\n");
+
+      gone.items.push(
+        retired.createNode({
+          ...(node!.toJSON() as object),
+          retired: o.date,
+          item: o.item,
+          reason: change.retire.reason,
+        }) as YAMLMap,
+      );
+      changed = retiredAny = true;
+      continue;
+    }
+
+    const { update, ...entry } = change;
+    const verb = update ? "update" : "add";
+
+    if (update && at === -1) {
+      skipped.push(`update ${entry.id}: the ${o.what} no longer lists ${entry.id}`);
+      continue;
+    }
+
+    if (!update && at !== -1) {
+      skipped.push(`add ${entry.id}: the ${o.what} already lists ${entry.id}`);
+      continue;
+    }
+
+    if (!update && gone.items.some((n) => field(n, "id") === entry.id)) {
+      skipped.push(`add ${entry.id}: ${o.retiredPath} lists ${entry.id}, and ids stay taken`);
+      continue;
+    }
+
+    const placed = o.place(doc, live, entry);
+
+    if (typeof placed === "string") {
+      skipped.push(`${verb} ${entry.id}: ${placed}`);
+      continue;
+    }
+
+    // Parsed again by `place` for the file's key order, whatever order the proposal came in.
+    const node = doc.createNode(placed.entry) as YAMLMap;
+
+    if (update) {
+      node.commentBefore = live.items[at]!.commentBefore;
+      live.items[at] = node;
+    } else live.items.splice(placed.at, 0, node);
+
+    changed = true;
+  }
+
+  const written: string[] = [];
+
+  if (changed) {
+    await writeFile(`${worktree}/${o.path}`, doc.toString());
+    written.push(o.path);
+  }
+
+  if (retiredAny) {
+    await mkdir(dirname(`${worktree}/${o.retiredPath}`), { recursive: true });
+    await writeFile(`${worktree}/${o.retiredPath}`, retired.toString());
+    written.push(o.retiredPath);
+  }
+
+  return { written, skipped };
+}
+
 export const realOps: Ops = {
   paused,
   claim,
@@ -1082,10 +1229,11 @@ export const realOps: Ops = {
       primitives: await show(PRIMITIVES_PATH).catch(() => ""),
       retired: await show(RETIRED_PATH).catch(() => ""),
       context: await show(CONTEXT_PATH).catch(() => ""),
+      retiredTerms: await show(RETIRED_TERMS_PATH).catch(() => ""),
     };
   },
 
-  async commitAdrs(worktree, drafts, primitives, item) {
+  async commitAdrs(worktree, drafts, primitives, terms, item) {
     await checkWorktree(worktree);
     const branch = await run(worktree, "git", ["branch", "--show-current"]);
     const base = await baseOf(worktree);
@@ -1109,160 +1257,69 @@ export const realOps: Ops = {
       .filter(Boolean)
       .map((p) => basename(p));
 
-    const files = numberAdrs(
-      drafts,
-      taken,
-      new Date().toISOString().slice(0, 10),
-    );
+    const date = new Date().toISOString().slice(0, 10);
+    const files = numberAdrs(drafts, taken, date);
 
     await mkdir(`${worktree}/${ADR_DIR}`, { recursive: true });
 
     for (const file of files)
       await writeFile(`${worktree}/${file.path}`, file.text);
 
-    // Approved catalog changes go into the branch's catalog, its comments, layout and order kept: an update replaces
-    // the entry with its id in place, an add goes after its group's last entry (its group added first when new), a
-    // retire moves the entry to RETIRED_PATH with when, by which item and why. A change whose id is gone (or an add
-    // whose id is taken, live or retired) is skipped.
-    let added = 0;
-    let retiredAny = false;
-    const skipped: string[] = [];
+    const catalog = await applyChanges(worktree, primitives, {
+      path: PRIMITIVES_PATH,
+      retiredPath: RETIRED_PATH,
+      key: "primitives",
+      what: "catalog",
+      empty: { version: "1", groups: [], primitives: [] },
+      comment:
+        " Primitives retired by Flowline work items, moved here from ../primitives.yaml with when, by which item and\n why. Kept for their history and never path-checked; their ids stay taken.",
+      date,
+      item,
+      // An add goes after its group's last entry, its group added first when new.
+      place(doc, live, change) {
+        const { groupName, ...entry } = change as Exclude<CatalogChange, { retire: unknown }>;
+        const groups = seqOf(doc, "groups");
 
-    if (primitives.length) {
-      const read = (path: string) =>
-        readFile(`${worktree}/${path}`, "utf8").catch(() => "");
+        if (!groups.items.some((g) => field(g, "id") === entry.group)) {
+          if (!groupName) return `group ${entry.group} is not in the catalog`;
 
-      const open = async (path: string, empty: object) => {
-        const text = await read(path);
-        return text.trim()
-          ? parseDocument(text, { schema: "failsafe" })
-          : new Document(empty, { schema: "failsafe" });
-      };
-
-      const catalog = await open(PRIMITIVES_PATH, {
-        version: "1",
-        groups: [],
-        primitives: [],
-      });
-
-      const retired = await open(RETIRED_PATH, { version: "1", primitives: [] });
-      retired.commentBefore ??=
-        " Primitives retired by Flowline work items, moved here from ../primitives.yaml with when, by which item and\n why. Kept for their history and never path-checked; their ids stay taken.";
-
-      const list = (doc: Document, key: string) => {
-        if (!doc.has(key)) doc.set(key, doc.createNode([]));
-
-        const seq = doc.get(key, true) as YAMLSeq<YAMLMap>;
-        seq.flow = false;
-        return seq;
-      };
-
-      if (!isMap(catalog.contents) || !isMap(retired.contents))
-        skipped.push(
-          `every catalog change: ${PRIMITIVES_PATH} or ${RETIRED_PATH} is not a version: 1 map`,
-        );
-      else {
-        const groups = list(catalog, "groups");
-        const live = list(catalog, "primitives");
-        const gone = list(retired, "primitives");
-        const field = (node: YAMLMap, key: string) => String(node.get(key) ?? "");
-        const date = new Date().toISOString().slice(0, 10);
-
-        for (const change of primitives) {
-          const at = live.items.findIndex((n) => field(n, "id") === change.id);
-
-          if ("retire" in change) {
-            if (at === -1) {
-              skipped.push(`retire ${change.id}: the catalog no longer lists ${change.id}`);
-              continue;
-            }
-
-            const [node] = live.items.splice(at, 1);
-            const next = live.items[at];
-
-            if (node!.commentBefore && next)
-              next.commentBefore = [node!.commentBefore, next.commentBefore]
-                .filter(Boolean)
-                .join("\n");
-
-            gone.items.push(
-              retired.createNode({
-                ...(node!.toJSON() as object),
-                retired: date,
-                item,
-                reason: change.retire.reason,
-              }) as YAMLMap,
-            );
-            retiredAny = true;
-            added++;
-            continue;
-          }
-
-          const { update, groupName, ...entry } = change;
-
-          if (update && at === -1) {
-            skipped.push(`update ${entry.id}: the catalog no longer lists ${entry.id}`);
-            continue;
-          }
-
-          if (!update && at !== -1) {
-            skipped.push(`add ${entry.id}: the catalog already lists ${entry.id}`);
-            continue;
-          }
-
-          if (!update && gone.items.some((n) => field(n, "id") === entry.id)) {
-            skipped.push(`add ${entry.id}: ${RETIRED_PATH} lists ${entry.id}, and ids stay taken`);
-            continue;
-          }
-
-          if (!groups.items.some((g) => field(g, "id") === entry.group)) {
-            if (!groupName) {
-              skipped.push(`${update ? "update" : "add"} ${entry.id}: group ${entry.group} is not in the catalog`);
-              continue;
-            }
-
-            groups.items.push(
-              catalog.createNode({ id: entry.group, name: groupName }) as YAMLMap,
-            );
-          }
-
-          // Parsed again for the catalog's key order, whatever order the proposal came in.
-          const node = catalog.createNode(Primitive.parse(entry)) as YAMLMap;
-
-          if (update) {
-            node.commentBefore = live.items[at]!.commentBefore;
-            live.items[at] = node;
-          } else {
-            const last = live.items.findLastIndex((n) => field(n, "group") === entry.group);
-            live.items.splice(last === -1 ? live.items.length : last + 1, 0, node);
-          }
-
-          added++;
+          groups.items.push(doc.createNode({ id: entry.group, name: groupName }) as YAMLMap);
         }
-      }
 
-      if (added) await writeFile(`${worktree}/${PRIMITIVES_PATH}`, catalog.toString());
+        const last = live.items.findLastIndex((n) => field(n, "group") === entry.group);
+        return { at: last === -1 ? live.items.length : last + 1, entry: Primitive.parse(entry) };
+      },
+    });
 
-      if (retiredAny) {
-        await mkdir(dirname(`${worktree}/${RETIRED_PATH}`), { recursive: true });
-        await writeFile(`${worktree}/${RETIRED_PATH}`, retired.toString());
-      }
-    }
+    const glossary = await applyChanges(worktree, terms, {
+      path: CONTEXT_PATH,
+      retiredPath: RETIRED_TERMS_PATH,
+      key: "terms",
+      what: "glossary",
+      empty: { version: "1", terms: [] },
+      comment:
+        " Terms retired by Flowline work items, moved here from ../context.yaml with when, by which item and why. Kept\n for their history; their ids stay taken.",
+      date,
+      item,
+      place: (_doc, live, change) => ({ at: live.items.length, entry: Term.parse(change) }),
+    });
 
-    if (!files.length && !added)
+    const written = [...catalog.written, ...glossary.written];
+    const skipped = [...catalog.skipped, ...glossary.skipped];
+
+    if (!files.length && !written.length)
       return { head: await run(worktree, "git", ["rev-parse", "HEAD"]), skipped };
 
     await run(worktree, "git", [
       "add",
       "--",
       ...files.map((f) => f.path),
-      ...(added ? [PRIMITIVES_PATH] : []),
-      ...(retiredAny ? [RETIRED_PATH] : []),
+      ...written,
     ]);
     await run(worktree, "git", [
       "commit",
       "-m",
-      "docs: record the decisions and building blocks approved with this change",
+      "docs: record the decisions, building blocks and terms approved with this change",
     ]);
 
     try {
@@ -1274,12 +1331,11 @@ export const realOps: Ops = {
         touched.some(
           (f) =>
             !f.startsWith(`${ADR_DIR}/`) &&
-            f !== PRIMITIVES_PATH &&
-            f !== RETIRED_PATH,
+            ![PRIMITIVES_PATH, RETIRED_PATH, CONTEXT_PATH, RETIRED_TERMS_PATH].includes(f),
         )
       )
         throw new Error(
-          `The ADR commit touched more than ADRs and the catalog: ${touched.join(", ")}`,
+          `The ADR commit touched more than ADRs, the catalog and the glossary: ${touched.join(", ")}`,
         );
 
       await run(worktree, "git", ["push", "origin", branch]);

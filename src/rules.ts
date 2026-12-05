@@ -133,7 +133,7 @@ export function planPrompt(
       "- questions: only decisions the issue leaves open that would change the plan. For each, say the default you planned and why. An empty list when there are none.",
       "Respect the issue's Out of scope. Never grow scope; put extras in `Not changed:`.",
       knowledge.protectedPaths?.length &&
-        `- Never plan a step that edits ${knowledge.protectedPaths.map((p) => `\`${p}\``).join(", ")}: a work item can't change them. A catalog add, update or retire goes in newPrimitives, an ADR in adrs; a change to context.md goes in \`Not changed:\` as a note for the developer.`,
+        `- Never plan a step that edits ${knowledge.protectedPaths.map((p) => `\`${p}\``).join(", ")}: a work item can't change them. A catalog add, update or retire goes in newPrimitives, a glossary one in newTerms, an ADR in adrs.`,
       "- The coder can only edit files in this worktree. It can't run commands, read git history, or see UAT runs or their logs, and UAT journeys are human-owned and outside the worktree. Never plan a step that asks it to investigate a run, compare branches, or change a journey. After a UAT failure, read the failed journey (it is in the failure) against the code. If the journey no longer matches what the issue asks for (say it skips a field the issue makes required), plan no code for it; put it in questions with the exact journey change the human must make.",
     ]
       .filter(Boolean)
@@ -187,6 +187,7 @@ export function parsePlan(text: string): {
   adrs: string[];
   usesPrimitives: string[];
   newPrimitives: CatalogChange[];
+  newTerms: TermChange[];
 } | null {
   const block = [...text.matchAll(/```json\s*([\s\S]*?)```/g)].at(-1)?.[1];
 
@@ -204,6 +205,7 @@ export function parsePlan(text: string): {
       adrs,
       usesPrimitives,
       newPrimitives,
+      newTerms,
     } = JSON.parse(block ?? "");
 
     if (typeof summary !== "string" || !summary.trim()) return null;
@@ -219,6 +221,7 @@ export function parsePlan(text: string): {
         .filter((a) => ADR_DRAFT.test(a)),
       usesPrimitives: strings(usesPrimitives),
       newPrimitives: validChanges(newPrimitives),
+      newTerms: validChanges(newTerms, TermChange),
     };
   } catch {
     return null;
@@ -316,7 +319,11 @@ export function adrSection(adrs: AdrFile[]): string {
 export const PRIMITIVES_PATH = ".factory/docs/primitives.yaml";
 /** Entries a plan retired, moved out of the catalog with when, by which item and why. */
 export const RETIRED_PATH = ".factory/docs/retired/primitives.yaml";
-export const CONTEXT_PATH = ".factory/docs/context.md";
+/** The project's glossary, and the terms a plan retired from it. */
+export const CONTEXT_PATH = ".factory/docs/context.yaml";
+export const RETIRED_TERMS_PATH = ".factory/docs/retired/context.yaml";
+/** The glossary's old Markdown form: no longer read, and `flowline check docs` asks to convert it. */
+export const OLD_CONTEXT_PATH = ".factory/docs/context.md";
 
 const text = z.string().trim().min(1);
 
@@ -378,25 +385,53 @@ export const CatalogChange = z.union([
 ]);
 export type CatalogChange = z.infer<typeof CatalogChange>;
 
-/** The valid catalog changes in `list`; anything else (an older shape kept in run state) is dropped. */
-export const validChanges = (list: unknown): CatalogChange[] =>
-  (Array.isArray(list) ? list : []).flatMap((c) => {
-    const parsed = CatalogChange.safeParse(c);
+/**
+ * One glossary term: `id` its stable kebab-case key (never changes, stays taken once retired), `term` the word as
+ * written, `meaning` what it means here, `not` what it is not or is confused with, `adrs` the ADR files behind it
+ * ([] when none, which is most terms).
+ */
+export const Term = z.object({
+  id: Id,
+  term: text,
+  meaning: text,
+  not: text.optional(),
+  adrs: z.array(text),
+});
+export type Term = z.infer<typeof Term>;
+
+export const RetiredTerm = Term.extend({ retired: text, item: text, reason: text });
+export type RetiredTerm = z.infer<typeof RetiredTerm>;
+
+/** A plan's glossary proposal, shaped like a catalog one: a retire, or a whole term (`update` set by Flowline). */
+export const TermChange = z.union([
+  Retire,
+  Term.extend({ update: z.boolean().optional() }),
+]);
+export type TermChange = z.infer<typeof TermChange>;
+
+/** The valid changes in `list` (catalog ones unless `schema` says); anything else (an older shape kept in run state) is dropped. */
+export function validChanges(list: unknown): CatalogChange[];
+export function validChanges<T>(list: unknown, schema: z.ZodType<T>): T[];
+
+export function validChanges(list: unknown, schema: z.ZodType = CatalogChange) {
+  return (Array.isArray(list) ? list : []).flatMap((c) => {
+    const parsed = schema.safeParse(c);
     return parsed.success ? [parsed.data] : [];
   });
+}
 
-/** Each proposal marked as an update (its id is in `catalog`) or an add; a retire stays as it is. */
-export const markUpdates = (
-  proposed: CatalogChange[],
-  catalog: Primitive[],
-): CatalogChange[] =>
+/** Each proposal marked as an update (its id is in `listed`) or an add; a retire stays as it is. */
+export const markUpdates = <C extends { id: string }>(
+  proposed: C[],
+  listed: { id: string }[],
+): C[] =>
   proposed.map((change) => {
     if ("retire" in change) return change;
 
-    const { update: _, ...entry } = change;
-    return catalog.some((p) => p.id === entry.id)
-      ? { ...entry, update: true }
-      : entry;
+    const { update: _, ...entry } = change as C & { update?: boolean };
+    return (
+      listed.some((p) => p.id === entry.id) ? { ...entry, update: true } : entry
+    ) as C;
   });
 
 /** A catalog proposal for people: "update `auth`: …", "add `toast`: …" or "retire `cron`: why". */
@@ -404,6 +439,12 @@ export const catalogLine = (p: CatalogChange) =>
   "retire" in p
     ? `retire \`${p.id}\`: ${p.retire.reason}`
     : `${p.update ? "update" : "add"} \`${p.id}\`: ${p.name} (${p.groupName ? `new group ${p.groupName}` : p.group}) · ${p.code.join(", ")}: ${p.summary}${p.not ? ` Not for: ${p.not}` : ""}`;
+
+/** A glossary proposal for people: "add `basket`: Basket: …" or "retire `cart`: why". */
+export const termLine = (t: TermChange) =>
+  "retire" in t
+    ? `retire \`${t.id}\`: ${t.retire.reason}`
+    : `${t.update ? "update" : "add"} \`${t.id}\`: ${t.term}: ${t.meaning}${t.not ? ` Not: ${t.not}` : ""}`;
 
 /** An ADR draft keeps the template's `# NNNN: Title` heading, so Flowline can number it. */
 export const ADR_DRAFT = /^# NNNN: \S/;
@@ -456,25 +497,50 @@ export const catalogEntries = (yaml: string): Primitive[] => {
   return "error" in catalog ? [] : catalog.primitives;
 };
 
-/** The retired entries, or what is wrong with the file. An empty file has none. */
-export function parseRetired(
+/** A `version: 1` file's `key` list, or what is wrong with it. An empty file has none. */
+function parseList<T>(
   yaml: string,
-): RetiredPrimitive[] | { error: string } {
+  key: string,
+  entry: z.ZodType<T>,
+): T[] | { error: string } {
   try {
     const parsed = z
-      .object({ version: Version, primitives: z.array(RetiredPrimitive) })
+      .object({ version: Version, [key]: z.array(entry) })
       .safeParse(
-        parseYaml(yaml, { schema: "failsafe" }) ?? {
-          version: "1",
-          primitives: [],
-        },
+        parseYaml(yaml, { schema: "failsafe" }) ?? { version: "1", [key]: [] },
       );
 
-    return parsed.success ? parsed.data.primitives : { error: issues(parsed.error) };
+    return parsed.success
+      ? (parsed.data[key] as T[])
+      : { error: issues(parsed.error) };
   } catch (error) {
     return { error: (error as Error).message };
   }
 }
+
+/** The retired entries, or what is wrong with the file. An empty file has none. */
+export const parseRetired = (yaml: string) =>
+  parseList(yaml, "primitives", RetiredPrimitive);
+
+/** The glossary's terms, or what is wrong with it. An empty file is an empty glossary. */
+export function parseTerms(yaml: string): Term[] | { error: string } {
+  const terms = parseList(yaml, "terms", Term);
+
+  if (!Array.isArray(terms)) return terms;
+
+  const id = twice(terms.map((t) => t.id));
+  return id ? { error: `id ${id} is listed twice` } : terms;
+}
+
+/** The terms of a glossary that parses, else none. */
+export const termEntries = (yaml: string): Term[] => {
+  const terms = parseTerms(yaml);
+  return Array.isArray(terms) ? terms : [];
+};
+
+/** The retired terms, or what is wrong with the file. An empty file has none. */
+export const parseRetiredTerms = (yaml: string) =>
+  parseList(yaml, "terms", RetiredTerm);
 
 /** What each role is told to do with the catalog. */
 export const PRIMITIVES_USE = {
@@ -483,6 +549,29 @@ export const PRIMITIVES_USE = {
   review:
     "New code that duplicates a listed primitive is a finding naming the primitive to use instead; its severity is your call.",
 };
+
+/** What the planner is told to do with the glossary. */
+export const TERMS_USE =
+  'Propose glossary changes in newTerms, shaped like catalog changes; most plans change none: then newTerms is []. Add: a term the change introduces that the project will keep using, a whole entry {"id","term","meaning","not"?,"adrs":[ADR file paths, [] when none]} with a new kebab-case id that neither the glossary nor the retired list uses. Update: when the change makes a listed meaning wrong, the corrected whole entry under the same id. Retire: when the change removes the concept, {"id","retire":{"reason"}}. Never reword a meaning for style.';
+
+/** The glossary one line per term; a glossary that does not parse as written. */
+function glossaryText(yaml: string): string {
+  const terms = parseTerms(yaml);
+
+  if (!Array.isArray(terms)) return `\`\`\`yaml\n${yaml.trim()}\n\`\`\``;
+
+  return terms
+    .map((t) =>
+      [
+        `- \`${t.id}\` ${t.term}: ${t.meaning}`,
+        t.not && `Not: ${t.not}`,
+        t.adrs.length && `ADRs: ${t.adrs.join(", ")}.`,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    )
+    .join("\n");
+}
 
 /** One entry as a compact line: `id` name: summary, then its code, docs, ADRs and when not to use it. */
 const entryLine = (p: Primitive) =>
@@ -514,16 +603,17 @@ function catalogText(yaml: string): string {
 }
 
 /**
- * The base branch's context.md and primitives catalog as prompt sections, `use` saying what to do with the catalog;
- * "" for each that is missing.
+ * The base branch's glossary and primitives catalog as prompt sections, `use` saying what to do with the catalog and
+ * `termsUse` with the glossary (the planner's); "" for each that is missing.
  */
 export function docsSection(
   { context = "", primitives = "" }: { context?: string; primitives?: string },
   use: string,
+  termsUse = "",
 ): string {
   return [
     context.trim() &&
-      `## The project's terms (${CONTEXT_PATH} on the base branch)\n${context.trim()}`,
+      `## The project's terms (${CONTEXT_PATH} on the base branch)\n${termsUse && `${termsUse}\n\n`}${glossaryText(context)}`,
     primitives.trim() &&
       `## The project's building blocks (${PRIMITIVES_PATH} on the base branch)\n${use}\n\n${catalogText(primitives)}`,
   ]
@@ -531,23 +621,45 @@ export function docsSection(
     .join("\n\n");
 }
 
-/** The retired entries as a short list for the planner (id, name, why); "" when there are none. */
-export function retiredSection(retired = ""): string {
-  const entries = parseRetired(retired);
+/** The retired entries and terms as short lists for the planner (id, name, why); "" for each with none. */
+export function retiredSection({
+  retired = "",
+  retiredTerms = "",
+}: {
+  retired?: string;
+  retiredTerms?: string;
+}): string {
+  const list = <T extends { id: string; reason: string; retired: string; item: string }>(
+    title: string,
+    path: string,
+    entries: T[] | { error: string },
+    name: (e: T) => string,
+  ) =>
+    Array.isArray(entries) && entries.length
+      ? `## ${title} (${path} on the base branch)\nIds stay taken. Read the file for an entry in full.\n${entries.map((e) => `- \`${e.id}\` ${name(e)}: ${e.reason} (${e.retired}, ${e.item})`).join("\n")}`
+      : "";
 
-  if (!Array.isArray(entries) || !entries.length) return "";
-
-  return `## Retired building blocks (${RETIRED_PATH} on the base branch)\nIds stay taken. Read the file for an entry in full.\n${entries.map((p) => `- \`${p.id}\` ${p.name}: ${p.reason} (${p.retired}, ${p.item})`).join("\n")}`;
+  return [
+    list("Retired building blocks", RETIRED_PATH, parseRetired(retired), (p) => p.name),
+    list("Retired terms", RETIRED_TERMS_PATH, parseRetiredTerms(retiredTerms), (t) => t.term),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 /**
- * `flowline check docs`: what no longer resolves in `.factory/docs/`. Each live entry's code, docs and adrs paths
- * exist, its adrs are ADR files that are not superseded, and ids are unique across live and retired entries (retired
- * ones only parse: their code is gone on purpose); every superseded-by link names an ADR. [] when all is well.
+ * `flowline check docs`: what no longer resolves in `.factory/docs/`. Each live catalog entry's code, docs and adrs
+ * paths exist, and each live entry's and term's adrs are ADR files that are not superseded; ids are unique across live
+ * and retired entries, and across live and retired terms (retired ones only parse: their code is gone on purpose);
+ * every superseded-by link names an ADR; a leftover context.md is to be converted. [] when all is well.
  */
 export function docsFindings(
-  primitives: string,
-  retired: string,
+  {
+    primitives = "",
+    retired = "",
+    context = "",
+    retiredTerms = "",
+  }: { primitives?: string; retired?: string; context?: string; retiredTerms?: string },
   adrs: AdrFile[],
   exists: (path: string) => boolean,
 ): string[] {
@@ -558,6 +670,8 @@ export function docsFindings(
   const resolves = (n: string) => numbers.has(Number(n));
   const catalog = parsePrimitives(primitives);
   const gone = parseRetired(retired);
+  const terms = parseTerms(context);
+  const goneTerms = parseRetiredTerms(retiredTerms);
 
   const adrFinding = (path: string) => {
     if (!exists(path)) return `${path} does not exist`;
@@ -573,6 +687,31 @@ export function docsFindings(
       : null;
   };
 
+  const adrFindings = (id: string, paths: string[]) =>
+    paths.flatMap((path) => {
+      const found = adrFinding(path);
+      return found ? [`${id}: ${found}`] : [];
+    });
+
+  /** Retired ids also live, or retired twice; or the retired file's own error. */
+  const taken = (
+    path: string,
+    live: { id: string }[],
+    dead: { id: string }[] | { error: string },
+  ) =>
+    Array.isArray(dead)
+      ? [
+          ...new Set(
+            dead
+              .map((e) => e.id)
+              .filter(
+                (id, i, ids) =>
+                  ids.indexOf(id) !== i || live.some((e) => e.id === id),
+              ),
+          ),
+        ].map((id) => `${id} is both live and retired, or retired twice: ids stay unique`)
+      : [`${path} is invalid: ${dead.error}`];
+
   return [
     ...("error" in catalog
       ? [`${PRIMITIVES_PATH} is invalid: ${catalog.error}`]
@@ -580,25 +719,13 @@ export function docsFindings(
           ...[...p.code, ...p.docs]
             .filter((path) => !exists(path))
             .map((path) => `${p.id}: ${path} does not exist`),
-          ...p.adrs.flatMap((path) => {
-            const found = adrFinding(path);
-            return found ? [`${p.id}: ${found}`] : [];
-          }),
+          ...adrFindings(p.id, p.adrs),
         ])),
-    ...(Array.isArray(gone)
-      ? [
-          ...new Set(
-            gone
-              .map((p) => p.id)
-              .filter(
-                (id, i, ids) =>
-                  ids.indexOf(id) !== i ||
-                  ("primitives" in catalog &&
-                    catalog.primitives.some((p) => p.id === id)),
-              ),
-          ),
-        ].map((id) => `${id} is both live and retired, or retired twice: ids stay unique`)
-      : [`${RETIRED_PATH} is invalid: ${gone.error}`]),
+    ...taken(RETIRED_PATH, "error" in catalog ? [] : catalog.primitives, gone),
+    ...(Array.isArray(terms)
+      ? terms.flatMap((t) => adrFindings(t.id, t.adrs))
+      : [`${CONTEXT_PATH} is invalid: ${terms.error}`]),
+    ...taken(RETIRED_TERMS_PATH, Array.isArray(terms) ? terms : [], goneTerms),
     ...adrs.flatMap(({ name, text }) => {
       const to = /superseded by\W*(\d+)/i.exec(
         /^\W*Status:\W*(.+)$/im.exec(text)?.[1] ?? "",
@@ -608,6 +735,9 @@ export function docsFindings(
         ? [`${name}: superseded by ${to}, which does not exist`]
         : [];
     }),
+    ...(exists(OLD_CONTEXT_PATH)
+      ? [`${OLD_CONTEXT_PATH} is no longer read: convert it to ${CONTEXT_PATH} (version: 1, terms with id, term, meaning, not?, adrs) and delete it`]
+      : []),
   ];
 }
 

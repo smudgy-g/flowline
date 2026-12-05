@@ -352,9 +352,10 @@ function resumeDataFor(
     baseline?: string;
     /** With plan: the developer's agent wrote it (`flowline mcp` revise_plan). */
     agent?: boolean;
-    /** With the agent's plan: ADR drafts and catalog entries replacing the earlier plan's (checked on resume). */
+    /** With the agent's plan: ADR drafts, catalog and glossary changes replacing the earlier plan's (checked on resume). */
     adrs?: string[];
     primitives?: unknown[];
+    terms?: unknown[];
   },
 ): ResumeData {
   const decision =
@@ -424,6 +425,7 @@ function resumeDataFor(
         agent: true,
         ...(body.adrs && { adrs: body.adrs }),
         ...(body.primitives && { primitives: body.primitives }),
+        ...(body.terms && { terms: body.terms }),
       }),
     };
 
@@ -1016,6 +1018,7 @@ export function boardRoutes(factory: () => Factory) {
           agent?: boolean;
           adrs?: string[];
           primitives?: unknown[];
+          terms?: unknown[];
         }>();
 
         const v = await view(factory(), runId);

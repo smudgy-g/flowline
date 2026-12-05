@@ -80,9 +80,12 @@ test('staging runs stage.sh with network and the assets directory mounted writab
 
 const catalog = 'version: 1\ngroups:\n  - id: net\n    name: Networking\nprimitives:\n  - id: http-client\n    group: net\n    name: http client\n    summary: every outbound call\n    code: [src/lib/http/]\n    adrs: []\n';
 
-// A fake setup checkout (holding `existing`): each agent call writes its catalog reply, context.md, a stray file and,
-// when its scope allows, AGENTS.md; `untracked` lists the files named in `left`.
-function docsCheckout(t: any, replies: string[], existing: Record<string, string> = {}, left: string[] = []) {
+const glossary = 'version: 1\nterms:\n  - id: basket\n    term: Basket\n    meaning: an order\n    adrs: []\n';
+
+// A fake setup checkout (holding `existing`): each agent call writes its catalog reply, a glossary (the next of
+// `glossaries`, else a valid one), a stray file and, when its scope allows, AGENTS.md; `untracked` lists the files named
+// in `left`.
+function docsCheckout(t: any, replies: string[], existing: Record<string, string> = {}, left: string[] = [], glossaries: string[] = []) {
   const seen = { prompts: [] as string[], scopes: [] as string[][], dirs: [] as string[] };
 
   const checkout = (async (work: any) => {
@@ -98,7 +101,7 @@ function docsCheckout(t: any, replies: string[], existing: Record<string, string
         seen.prompts.push(prompt);
         seen.scopes.push(scope);
         await writeFile(join(dir, '.factory/docs/primitives.yaml'), replies.shift()!);
-        await writeFile(join(dir, '.factory/docs/context.md'), '- basket: an order\n');
+        await writeFile(join(dir, '.factory/docs/context.yaml'), glossaries.shift() ?? glossary);
         await writeFile(join(dir, 'stray.ts'), 'never copied');
 
         if (scope.includes('AGENTS.md')) await writeFile(join(dir, 'AGENTS.md'), '# Example\n');
@@ -121,9 +124,9 @@ test('setup docs: the agent may write only the docs and a general AGENTS.md, a b
   t.mock.method(console, 'log', (line: string) => logs.push(line));
 
   await setupDocs({ checkout, confirm: async () => false });
-  assert.deepEqual(scopes[0], ['.factory/docs/primitives.yaml', '.factory/docs/context.md', 'AGENTS.md'], 'the agent may write only these');
+  assert.deepEqual(scopes[0], ['.factory/docs/primitives.yaml', '.factory/docs/context.yaml', 'AGENTS.md'], 'the agent may write only these');
   assert.match(prompts[0], /no agent instructions file: also write a general root AGENTS\.md/);
-  assert.ok(logs.some(l => /writes \.factory\/docs\/primitives\.yaml, \.factory\/docs\/context\.md, AGENTS\.md/.test(l)), 'the summary names AGENTS.md');
+  assert.ok(logs.some(l => /writes \.factory\/docs\/primitives\.yaml, \.factory\/docs\/context\.yaml, AGENTS\.md/.test(l)), 'the summary names AGENTS.md');
   assert.match(prompts[1], /Your last proposal failed:[\s\S]*primitives\.yaml is invalid/);
   assert.ok(!existsSync(join(projectRoot, '.factory/docs')), 'declined: nothing written');
   assert.equal(await readFile(join(stateRoot, 'docs-setup/.factory/docs/primitives.yaml'), 'utf8'), catalog, 'kept under the state dir');
@@ -131,7 +134,7 @@ test('setup docs: the agent may write only the docs and a general AGENTS.md, a b
   await setupDocs({ checkout, confirm: async () => true });
   t.after(() => rm(join(projectRoot, 'AGENTS.md'), { force: true }));
   assert.equal(await readFile(join(projectRoot, '.factory/docs/primitives.yaml'), 'utf8'), catalog);
-  assert.equal(await readFile(join(projectRoot, '.factory/docs/context.md'), 'utf8'), '- basket: an order\n');
+  assert.equal(await readFile(join(projectRoot, '.factory/docs/context.yaml'), 'utf8'), glossary);
   assert.equal(await readFile(join(projectRoot, 'AGENTS.md'), 'utf8'), `# Example\n\n${FLOWLINE_SECTION}\n`, 'Flowline adds its section to the proposed AGENTS.md');
   assert.ok(logs.some(l => /AGENTS\.md ends with the Flowline section/.test(l)), 'the summary says so');
   assert.ok(!existsSync(join(projectRoot, 'stray.ts')));
@@ -145,7 +148,7 @@ test("setup docs builds on the project's own instructions and never writes AGENT
   const { checkout, seen } = docsCheckout(t, [catalog], { 'CLAUDE.md': '# Ours\n' });
 
   await setupDocs({ checkout, confirm: async () => false });
-  assert.deepEqual(seen.scopes[0], ['.factory/docs/primitives.yaml', '.factory/docs/context.md'], 'AGENTS.md is not allowed');
+  assert.deepEqual(seen.scopes[0], ['.factory/docs/primitives.yaml', '.factory/docs/context.yaml'], 'AGENTS.md is not allowed');
   assert.match(seen.prompts[0], /instructions are in CLAUDE\.md: build on them/);
   assert.ok(logs.includes("Using the project's CLAUDE.md (Flowline asks before adding its section)"));
   assert.ok(!logs.some(l => /writes .*AGENTS\.md/.test(l)), 'AGENTS.md is not proposed');
@@ -158,6 +161,11 @@ test("setup docs builds on the project's own instructions and never writes AGENT
   assert.equal(process.exitCode, 1);
   process.exitCode = 0;
   assert.ok(!existsSync(join(projectRoot, 'AGENTS.md')));
+
+  // A glossary that does not parse is retried too.
+  const bad = docsCheckout(t, [catalog, catalog], { 'CLAUDE.md': '# Ours\n' }, [], ['- basket: an order\n']);
+  await setupDocs({ checkout: bad.checkout, confirm: async () => false });
+  assert.match(bad.seen.prompts[1]!, /Your last proposal failed:[\s\S]*context\.yaml is invalid/);
 });
 
 test("setup docs adds Flowline's section to the project's own instructions only on a yes, after the docs are written", async (t) => {
@@ -223,18 +231,18 @@ test("a gitignored AGENTS.md in the project checkout is the project's instructio
   assert.equal(await readFile(join(dir, 'AGENTS.md'), 'utf8'), '# Local\n');
 });
 
-test('a docs proposal is shown as catalog names, ids, groups and code, and context.md headings with their terms', () => {
+test('a docs proposal is shown as catalog names, ids, groups and code, and each glossary term with its id', () => {
   const catalog = 'version: 1\ngroups:\n  - id: net\n    name: Networking\n  - id: data\n    name: Data\nprimitives:\n  - id: http-client\n    group: net\n    name: http client\n    summary: every outbound call\n    code: [src/lib/http/]\n    adrs: []\n  - id: db\n    group: data\n    name: db\n    summary: queries\n    code: [src/db/, migrations/]\n    adrs: []\n';
-  const context = '# Terms\n\n## Orders\n\n- basket: an order before checkout\n- order: a paid basket\n\n## Payments\n\n- capture: taking the money\n';
+  const context = `${glossary}  - id: order\n    term: Order\n    meaning: a paid basket\n    adrs: []\n`;
   assert.equal(docsSummary(catalog, context), [
     '.factory/docs/primitives.yaml: 2 entries',
     '  http client (http-client)  Networking → src/lib/http/',
     '  db (db)                    Data → src/db/, migrations/',
-    '.factory/docs/context.md: 3 terms',
-    '  Orders    2 terms',
-    '  Payments  1 term',
+    '.factory/docs/context.yaml: 2 terms',
+    '  Basket (basket)',
+    '  Order (order)',
   ].join('\n'));
-  assert.equal(docsSummary('', '- basket: an order\n'), '.factory/docs/primitives.yaml: 0 entries\n.factory/docs/context.md: 1 term');
+  assert.equal(docsSummary('', glossary), '.factory/docs/primitives.yaml: 0 entries\n.factory/docs/context.yaml: 1 term\n  Basket (basket)');
 });
 
 test('a sandbox proposal is shown as its commands, PATH, hosts and files, not the script', () => {
