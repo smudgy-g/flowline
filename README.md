@@ -22,12 +22,12 @@ flowline board start  # background; prints this project's board URL (first free 
 flowline board stop   # stops only this project's background board
 flowline check <item>  # is a work item (id or file) ready to start? names what is missing
 flowline check docs   # catalog paths and ADR links in .factory/docs/ that no longer resolve
-flowline mcp          # MCP server on stdio for your own agent: docs, templates, check and create items (docs/mcp.md)
+flowline mcp          # MCP server on stdio for your own agent: docs, templates, check, create, read and correct items (docs/mcp.md)
 ```
 
 Each work item runs in **its own Docker Sandbox** (`sbx`): a microVM with its own kernel and Docker engine. The factory itself — board, run database, git, credentials and the Pi agents — stays on your machine. Every command that executes project code (install, fixes, checks, tests, preview, acceptance) runs inside the item's sandbox, so agent-written code never runs on your host and one work item cannot touch another.
 
-Start with [the config and first-work-item guide](docs/config.md); [the full setup walkthrough](docs/setup.md) covers the machine, acceptance adapter and troubleshooting; [MCP for your own agent](docs/mcp.md) lets the agent you already use read the project's docs and file work items. [What's planned](docs/future.md).
+Start with [the config and first-work-item guide](docs/config.md); [the full setup walkthrough](docs/setup.md) covers the machine, acceptance adapter and troubleshooting; [MCP for your own agent](docs/mcp.md) lets the agent you already use read the project's docs, file work items, and read or correct them while they run. [What's planned](docs/future.md).
 
 ## What lives where
 
