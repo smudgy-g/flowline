@@ -33,6 +33,7 @@ import {
   warn,
   working,
   writeOrView,
+  yesNo,
 } from "./ui.ts";
 
 // ponytail: fixed number of rounds; make it a flag if real projects need more.
@@ -413,11 +414,14 @@ type Deps = {
   confirm: typeof writeOrView;
   /** The sandboxes tries run in (sandbox setup only). */
   client?: Sandbox;
+  /** A yes/no question, default no (docs setup's Flowline section). */
+  ask?: (message: string) => Promise<boolean>;
 };
 
 async function propose(
   kind: Kind,
-  after?: (profile: Profile) => Promise<void>,
+  /** Runs once the proposal is written; returns any further files it wrote, to commit with it. */
+  after?: (profile: Profile) => Promise<string[] | void>,
   cleanup?: () => Promise<void>,
   { checkout, confirm }: Deps = {
     checkout: withSetupCheckout,
@@ -564,9 +568,9 @@ async function propose(
       `${JSON.stringify(proposal.profile, null, 2)}\n`,
     );
 
-  await after?.(proposal.profile);
+  const more = (await after?.(proposal.profile)) || [];
   outro(
-    `Written. Commit ${scripts.join(", ")}${kind.changes ? " and .factory/config.json" : ""} to ${profile.base} and push; runs read them from origin/${profile.base}.`,
+    `Written. Commit ${[...scripts, ...more].join(", ")}${kind.changes ? " and .factory/config.json" : ""} to ${profile.base} and push; runs read them from origin/${profile.base}.`,
   );
 }
 
@@ -634,12 +638,83 @@ export async function instructionsFile(dir: string) {
   for (const file of INSTRUCTIONS) if (await found(file)) return file;
 }
 
+const START = "<!-- flowline:start -->";
+const END = "<!-- flowline:end -->";
+
+/** Flowline's own section of the project's agent instructions; setup docs adds it, never the docs agent. */
+export const FLOWLINE_SECTION = `${START}
+## Flowline
+
+Work in this repository is defined as Flowline work items and run by Flowline: sandbox, checks, review and acceptance. Approvals are the developer's, on the board.
+
+When the developer asks to build, fix or plan something, draft it as a work item. With the \`flowline\` MCP tools connected: \`read_docs\` and \`read_template\` first, then \`check_item\`, and \`create_item\` only when the developer says so; \`read_item\` reads a running item, and \`update_item\` or \`revise_plan\` corrects one; never approve. Without them, write the item to a file and run \`flowline check <file>\`.
+
+Reuse what \`.factory/docs/primitives.yaml\` lists, follow the ADRs in \`.factory/docs/adrs/\`, and never edit \`.factory/\`.
+${END}`;
+
+/**
+ * `text` with Flowline's section appended after a blank line, or put in place of the text between its markers
+ * (nothing outside them changes); an error when only one marker is there, since that is not ours to guess.
+ */
+export function withSection(text: string): string | { error: string } {
+  const start = text.indexOf(START);
+  const end = text.indexOf(END);
+
+  if (start < 0 && end < 0)
+    return text
+      ? `${text}${text.endsWith("\n") ? "" : "\n"}\n${FLOWLINE_SECTION}\n`
+      : `${FLOWLINE_SECTION}\n`;
+
+  if (start < 0 || end < start)
+    return { error: `its Flowline markers are damaged (${START} … ${END})` };
+
+  return text.slice(0, start) + FLOWLINE_SECTION + text.slice(end + END.length);
+}
+
+/**
+ * Asks to add Flowline's section to the project's own instructions file (default no) and adds it on a yes; a
+ * symlink is written through to its target. Returns the file when it was changed.
+ */
+export async function addSection(
+  file: string,
+  ask: (message: string) => Promise<boolean> = (m) => yesNo(m, false),
+) {
+  const path = join(projectRoot, file);
+  const text = await readFile(path, "utf8").catch(() => undefined);
+
+  if (text === undefined)
+    return void warn(
+      `${file} is not in this checkout: Flowline section not added`,
+    );
+
+  const next = withSection(text);
+
+  if (typeof next !== "string")
+    return void warn(
+      `${file}: ${next.error}; Flowline section not added. Fix or remove them and run this again.`,
+    );
+
+  if (next === text) return void ok(`${file} already has the Flowline section`);
+
+  note(FLOWLINE_SECTION, "Flowline section");
+
+  if (!(await ask(`Add this Flowline section to the end of ${file}?`)))
+    return void info(`${file} not changed.`);
+
+  // writeFile follows a symlink (CLAUDE.md → AGENTS.md), so the target changes, once.
+  await writeFile(path, next);
+  ok(`Added the Flowline section to ${file}`);
+  return [file];
+}
+
 /**
  * `flowline setup docs`: an agent proposes the primitives catalog and context.md, building on the project's agent
- * instructions, or proposes a general AGENTS.md when it has none; written only if you agree.
+ * instructions, or proposes a general AGENTS.md when it has none; written only if you agree. Flowline adds its own
+ * marked section to the instructions: to the proposed AGENTS.md, or to the project's own file on a separate yes.
  */
 export function setupDocs(deps?: Deps) {
   const docs = [PRIMITIVES_PATH, CONTEXT_PATH];
+  let own: string | undefined;
 
   return propose(
     {
@@ -650,9 +725,12 @@ export function setupDocs(deps?: Deps) {
       merge: mergeDocs,
       attempt: async () => "",
       async prepare(dir) {
-        const own = await instructionsFile(dir);
+        own = await instructionsFile(dir);
 
-        if (own) info(`Using the project's ${own} (not changed)`);
+        if (own)
+          info(
+            `Using the project's ${own} (Flowline asks before adding its section)`,
+          );
 
         const files = own ? docs : [...docs, "AGENTS.md"];
 
@@ -670,12 +748,20 @@ export function setupDocs(deps?: Deps) {
             if (left.length)
               return `Docs setup writes only ${files.join(", ")}; it also left: ${left.join(", ")}`;
 
-            return !own &&
-              !(
-                await readFile(join(dir, "AGENTS.md"), "utf8").catch(() => "")
-              ).trim()
-              ? "AGENTS.md is missing"
-              : "";
+            if (own) return "";
+
+            const agents = join(dir, "AGENTS.md");
+            const text = await readFile(agents, "utf8").catch(() => "");
+
+            if (!text.trim()) return "AGENTS.md is missing";
+
+            // Flowline's section goes into the proposed AGENTS.md, so the proposal you approve shows it.
+            const next = withSection(text);
+
+            if (typeof next !== "string") return `AGENTS.md: ${next.error}`;
+
+            await writeFile(agents, next);
+            return "";
           },
         };
       },
@@ -684,10 +770,13 @@ export function setupDocs(deps?: Deps) {
           written[PRIMITIVES_PATH]!,
           written[CONTEXT_PATH]!,
           Object.keys(written),
-        ),
+        ) +
+        (written["AGENTS.md"]
+          ? "\nAGENTS.md ends with the Flowline section"
+          : ""),
       passed: "the catalog is valid",
     },
-    undefined,
+    async () => (own ? addSection(own, deps?.ask) : undefined),
     undefined,
     deps,
   );
