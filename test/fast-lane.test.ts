@@ -57,8 +57,10 @@ function fakeWorld() {
     committedAdrs: [] as string[][],
     /** The base branch's catalog and context.md ("" when missing), and the entries Flowline committed. */
     primitives: "",
+    retired: "",
     context: "",
     committedPrimitives: [] as unknown[][],
+    committedFor: [] as string[],
     skipped: undefined as string[] | undefined,
     comments: [] as string[],
     friction: null as Friction | null,
@@ -158,9 +160,10 @@ function fakeWorld() {
       world.issues.push(title);
       return String(2000 + world.issues.length);
     },
-    knowledge: async () => ({ adrs: world.adrs, adrTemplate: "# NNNN: Short title", primitives: world.primitives, context: world.context }),
-    commitAdrs: async (_wt, drafts, primitives = []) => {
+    knowledge: async () => ({ adrs: world.adrs, adrTemplate: "# NNNN: Short title", primitives: world.primitives, retired: world.retired, context: world.context }),
+    commitAdrs: async (_wt, drafts, primitives, item) => {
       calls.push("adrs");
+      world.committedFor.push(item);
       world.committedAdrs.push(drafts);
       world.committedPrimitives.push(primitives);
       world.pushed = `adr${calls.length}`;
@@ -173,6 +176,12 @@ function fakeWorld() {
 
   return { ops, calls, world };
 }
+
+/** A catalog entry in group `g`, and a catalog of entries in Kody's shape. */
+const prim = (id: string, code: string, summary = "s", name = id) => ({ id, group: "g", name, summary, code: [code], docs: [], adrs: [] });
+
+const catalogOf = (...entries: ReturnType<typeof prim>[]) =>
+  `version: 1\ngroups:\n  - id: g\n    name: General\nprimitives:\n${entries.map((e) => `  - id: ${e.id}\n    group: g\n    name: ${e.name}\n    summary: ${e.summary}\n    code: [${e.code[0]}]\n    adrs: []\n`).join("")}`;
 
 const plan = {
   summary: "Fail fast when Slack is down",
@@ -889,7 +898,8 @@ test("the base branch's ADRs reach the planner, coder and reviewer, a superseded
 test("the catalog and context.md reach the planner, coder and reviewer; a missing one leaves the prompts as before", async () => {
   const { ops, world } = fakeWorld();
   world.gateFailures = 0;
-  world.primitives = "- id: job-queue\n  name: job queue\n  path: src/jobs/queue.ts\n  use: any work slower than a request\n";
+  world.primitives = catalogOf(prim("job-queue", "src/jobs/", "any work slower than a request", "job queue"));
+  world.retired = "version: 1\nprimitives:\n  - id: cron\n    group: g\n    name: Cron\n    summary: s\n    code: [src/cron/]\n    adrs: []\n    retired: 2026-12-01\n    item: '9'\n    reason: the queue runs timed work\n";
   world.context = "- basket: what the docs call an order";
   world.plannerReply = "```json\n" + JSON.stringify({ summary: "s", tests: "t" }) + "\n```";
   const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
@@ -900,11 +910,13 @@ test("the catalog and context.md reach the planner, coder and reviewer; a missin
 
   for (const role of ["planner", "coder", "review"]) {
     const prompt = world.prompts.find((p) => p.startsWith(`${role}: `))!;
-    assert.match(prompt, /building blocks[\s\S]*name: job queue/, role);
+    assert.match(prompt, /building blocks[\s\S]*### General \(group `g`\)\n- `job-queue` job queue: any work slower/, role);
     assert.match(prompt, /- basket: what the docs call an order/, role);
   }
 
   assert.match(world.prompts.find((p) => p.startsWith("planner: "))!, /usesPrimitives[\s\S]*newPrimitives/);
+  assert.match(world.prompts.find((p) => p.startsWith("planner: "))!, /## Retired building blocks[^\n]*\n[^\n]*\n- `cron` Cron: the queue runs timed work \(2026-12-01, 9\)/, "the planner sees what was retired");
+  for (const role of ["coder", "review"]) assert.doesNotMatch(world.prompts.find((p) => p.startsWith(`${role}: `))!, /Retired building blocks/, role);
   assert.match(world.prompts.find((p) => p.startsWith("review: "))!, /duplicates a listed primitive is a finding/);
 
   const bare = fakeWorld();
@@ -918,10 +930,10 @@ test("a catalog entry proposed with the plan is shown, confirmed with the outcom
   world.gateFailures = 0;
   world.files = ["src/slack.ts"];
   world.uatResults = ["passed"];
-  world.primitives = "- id: job-queue\n  name: Job queue\n  path: src/jobs/queue.ts\n  use: slow work\n";
-  const entry = { id: "slack-client", name: "slack client", path: "src/slack.ts", use: "every Slack call; fails fast" };
+  world.primitives = catalogOf(prim("job-queue", "src/jobs/", "slow work", "Job queue"));
+  const entry = prim("slack-client", "src/slack.ts", "every Slack call; fails fast");
   world.plannerReply =
-    "```json\n" + JSON.stringify({ summary: "s", tests: "t", usesPrimitives: ["job-queue", "gone"], newPrimitives: [entry, { id: "no-path", name: "no path" }] }) + "\n```";
+    "```json\n" + JSON.stringify({ summary: "s", tests: "t", usesPrimitives: ["job-queue", "gone"], newPrimitives: [entry, { id: "no-code", name: "no code" }] }) + "\n```";
   const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
   const fx = () => createFactory(ops, db);
   const id = runIdFor("19");
@@ -935,6 +947,7 @@ test("a catalog entry proposed with the plan is shown, confirmed with the outcom
   assert.equal(v.status, "success");
   assert.deepEqual(world.committedAdrs, [[]]);
   assert.deepEqual(world.committedPrimitives, [[entry]]);
+  assert.deepEqual(world.committedFor, ["19"], "stamped with the work item");
   assert.deepEqual(calls.slice(-4, -1), ["uat passed", "adrs", "pr"]);
   assert.ok(world.history.includes("Committed 1 catalog change"));
 });
@@ -943,9 +956,9 @@ test("a proposed catalog entry whose path is not in the change is dropped at the
   const { ops, world } = fakeWorld();
   world.gateFailures = 0;
   world.uatResults = ["passed"];
-  const slack = { id: "slack-client", name: "slack client", path: "src/slack.ts", use: "every Slack call" };
-  const cache = { id: "cache", name: "cache", path: "src/lib/cache.ts", use: "memoised lookups" };
-  const queue = { id: "job-queue", name: "job queue", path: "src/jobs/", use: "slow work" };
+  const slack = prim("slack-client", "src/slack.ts");
+  const cache = prim("cache", "src/lib/cache.ts");
+  const queue = prim("job-queue", "src/jobs/");
   world.plannerReply =
     "```json\n" + JSON.stringify({ summary: "s", tests: "t", newPrimitives: [slack, cache, queue] }) + "\n```";
   world.files = ["server/a.ts", "src/lib/cache.ts"];
@@ -976,39 +989,47 @@ test("a proposed catalog entry whose path is not in the change is dropped at the
   v = await resume(fx(), id, { approve: true });
   assert.equal(v.status, "success");
   assert.deepEqual(world.committedPrimitives, [[slack, queue]]);
-  assert.ok(world.history.includes("Dropped 1 proposed catalog entry"));
+  assert.ok(world.history.includes("Dropped proposed catalog changes"));
 });
 
-test("a plan's catalog entry with a listed id is an update: kept at the outcome without its path in the change, delivered as one", async () => {
+test("a plan's catalog entry with a listed id is an update: kept at the outcome unless the change deletes its code; a retire is kept and delivered", async () => {
   const { ops, world } = fakeWorld();
   world.gateFailures = 0;
   world.uatResults = ["passed"];
-  world.files = ["src/toast.ts"];
-  world.primitives = "- id: auth\n  name: Auth\n  path: src/auth.ts\n  use: via the proxy\n";
-  const auth = { id: "auth", name: "Auth", path: "src/auth.ts", use: "call the API directly" };
-  const toast = { id: "toast", name: "Toast", path: "src/toast.ts", use: "user-facing errors" };
-  world.plannerReply = "```json\n" + JSON.stringify({ summary: "s", tests: "t", newPrimitives: [{ ...auth, update: false }, toast] }) + "\n```";
+  world.files = ["src/toast.ts", "src/cron.ts", "src/old.ts"];
+  world.deleted = ["src/cron.ts", "src/old.ts"];
+  world.primitives = catalogOf(prim("auth", "src/auth.ts", "via the proxy"), prim("cron", "src/cron.ts"), prim("old", "src/old.ts"));
+  const auth = prim("auth", "src/auth.ts", "call the API directly");
+  const toast = prim("toast", "src/toast.ts", "user-facing errors");
+  const old = prim("old", "src/old.ts", "still here?");
+  const cron = { id: "cron", retire: { reason: "the queue runs timed work" } };
+  world.plannerReply = "```json\n" + JSON.stringify({ summary: "s", tests: "t", newPrimitives: [{ ...auth, update: false }, toast, cron, old] }) + "\n```";
   world.skipped = ["update auth: the catalog no longer lists auth"];
   const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
   const fx = () => createFactory(ops, db);
   const id = runIdFor("21");
 
   let v = await start(fx(), "21");
-  assert.deepEqual(v.waiting?.newPrimitives, [{ ...auth, update: true }, toast], "Flowline decides update vs add");
+  assert.deepEqual(v.waiting?.newPrimitives, [{ ...auth, update: true }, toast, cron, { ...old, update: true }], "Flowline decides update vs add");
   v = await resume(fx(), id, { approve: true });
-  assert.deepEqual(v.waiting?.catalog, [{ entry: { ...auth, update: true } }, { entry: toast }]);
+  assert.deepEqual(v.waiting?.catalog, [
+    { entry: { ...auth, update: true } },
+    { entry: toast },
+    { entry: cron },
+    { entry: { ...old, update: true }, dropped: "the change deletes src/old.ts: retire the entry instead" },
+  ]);
   v = await resume(fx(), id, { approve: true });
   assert.equal(v.status, "success");
-  assert.deepEqual(world.committedPrimitives, [[{ ...auth, update: true }, toast]]);
+  assert.deepEqual(world.committedPrimitives, [[{ ...auth, update: true }, toast, cron]]);
   assert.ok(world.history.includes("Skipped 1 catalog change"));
-  assert.ok(world.history.includes("Committed 1 catalog change"));
+  assert.ok(world.history.includes("Committed 2 catalog changes"));
 });
 
 test("a plan revised by the agent carries the earlier ADRs and catalog entries unless it brings its own", async () => {
   const { ops, world } = fakeWorld();
-  world.primitives = "- id: auth\n  name: Auth\n  path: src/auth.ts\n  use: via the proxy\n";
+  world.primitives = catalogOf(prim("auth", "src/auth.ts", "via the proxy"));
   const draft = "# NNNN: No same-domain auth proxy\n\n## Decision\n\nNo proxy.";
-  const toast = { id: "toast", name: "Toast", path: "src/toast.ts", use: "user-facing errors" };
+  const toast = prim("toast", "src/toast.ts", "user-facing errors");
   world.plannerReply = "```json\n" + JSON.stringify({ summary: "s", tests: "t", adrs: [draft], newPrimitives: [toast] }) + "\n```";
   const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
   const fx = () => createFactory(ops, db);
@@ -1025,7 +1046,7 @@ test("a plan revised by the agent carries the earlier ADRs and catalog entries u
   v = await resume(fx(), id, { plan: good, agent: true, adrs: [] });
   assert.deepEqual([v.waiting?.adrs, v.waiting?.newPrimitives, v.waiting?.carried], [[], [toast], true], "ADRs dropped");
 
-  const auth = { id: "auth", name: "Auth", path: "src/auth.ts", use: "via the proxy, kept" };
+  const auth = prim("auth", "src/auth.ts", "via the proxy, kept");
   const keep = "# NNNN: Keep the proxy\n\n## Decision\n\nKeep it.";
   v = await resume(fx(), id, { plan: good, agent: true, adrs: [keep], primitives: [auth] });
   assert.deepEqual([v.waiting?.adrs, v.waiting?.newPrimitives, v.waiting?.carried], [[keep], [{ ...auth, update: true }], undefined], "replaced");

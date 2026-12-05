@@ -15,7 +15,7 @@
 //   flowline skills install               add the work-item skill to .claude/skills, so your agent knows the flow
 //   flowline model <role> <provider/model>  switch planner/coder/review/tester, even while the board runs
 //   flowline check <item|file>            is a work item ready to start? names what is missing (read-only)
-//   flowline check docs                   bad catalog ids, and catalog paths and ADR links in .factory/docs/ that no longer resolve
+//   flowline check docs                   a bad catalog, and catalog paths and ADR links in .factory/docs/ that no longer resolve
 //   flowline start <item>                 start a run for a work item
 //   flowline status [<item>]              list runs, or show what one is waiting for
 //   flowline inspect <item> [--diff]      the item's worktree, sandbox and changed files; --diff prints the diff
@@ -195,7 +195,7 @@ async function main() {
   }
 
   if (command === "check" && issueArg === "docs") {
-    const { ADR_DIR, PRIMITIVES_PATH, docsFindings } =
+    const { ADR_DIR, PRIMITIVES_PATH, RETIRED_PATH, docsFindings } =
       await import("./rules.ts");
 
     const { projectRoot } = await import("./config.ts");
@@ -212,6 +212,7 @@ async function main() {
 
     const found = docsFindings(
       await readFile(at(PRIMITIVES_PATH), "utf8").catch(() => ""),
+      await readFile(at(RETIRED_PATH), "utf8").catch(() => ""),
       adrs,
       (path) => existsSync(at(path)),
     );
@@ -221,7 +222,7 @@ async function main() {
     return console.log(
       found.length
         ? `.factory/docs has broken links:\n${found.map((f) => `  - ${f}`).join("\n")}`
-        : ".factory/docs: every catalog path and ADR link resolves",
+        : ".factory/docs: every catalog path and ADR link resolves, and no catalog ADR is superseded",
     );
   }
 

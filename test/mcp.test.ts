@@ -13,7 +13,15 @@ const git = (...args: string[]) =>
 
 await mkdir(join(root, ".factory/docs/adrs"), { recursive: true });
 await writeFile(join(root, ".factory/docs/adrs/0001-no-orm.md"), "# 0001: No ORM\n\n- **Status:** accepted\n\nPlain SQL.\n");
-await writeFile(join(root, ".factory/docs/primitives.yaml"), "- id: db\n  name: Database\n  path: src/db.ts\n  use: every query\n");
+await writeFile(
+  join(root, ".factory/docs/primitives.yaml"),
+  "version: 1\ngroups:\n  - id: data\n    name: Data\nprimitives:\n  - id: db\n    group: data\n    name: Database\n    summary: every query\n    code: [src/db/]\n    adrs: []\n",
+);
+await mkdir(join(root, ".factory/docs/retired"), { recursive: true });
+await writeFile(
+  join(root, ".factory/docs/retired/primitives.yaml"),
+  "version: 1\nprimitives:\n  - id: orm\n    group: data\n    name: ORM\n    summary: s\n    code: [src/orm/]\n    adrs: []\n    retired: 2026-12-01\n    item: '3'\n    reason: plain SQL\n",
+);
 git("init", "-qb", "main");
 git("add", ".factory");
 git("commit", "-qm", "docs");
@@ -70,7 +78,9 @@ test("read_docs lists the base branch's ADRs and catalog, says what is missing, 
   const docs = (await call("read_docs", {})).result.content[0].text;
 
   assert.match(docs, /- 0001: No ORM \(accepted\)/);
-  assert.match(docs, /id: db/);
+  assert.match(docs, /### Data \(group `data`\)\n- `db` Database: every query Code: src\/db\/\./);
+  assert.match(docs, /Retired primitives: read_docs \{ retired: true \}/);
+  assert.match((await call("read_docs", { retired: true })).result.content[0].text, /id: orm[\s\S]*reason: plain SQL/);
   assert.match(docs, /No \.factory\/docs\/context\.md yet: run `flowline setup docs`/);
 
   assert.match((await call("read_docs", { adr: 1 })).result.content[0].text, /Plain SQL/);
@@ -196,7 +206,7 @@ test("revise_plan lists the ADRs and catalog changes it carries, and replaces or
     kind: "plan-approval",
     message: "m",
     adrs: ["# NNNN: No same-domain auth proxy\n\n## Decision\n\nNo proxy."],
-    newPrimitives: [{ id: "toast", name: "Toast", path: "src/toast.ts", use: "errors" }],
+    newPrimitives: [{ id: "toast", group: "ui", groupName: "Interface", name: "Toast", summary: "errors", code: ["src/toast/"], docs: [], adrs: [] }],
   };
 
   using.runOf = (async () => ({ v: { status: "suspended", waiting: earlier } })) as unknown as typeof using.runOf;
@@ -208,13 +218,14 @@ test("revise_plan lists the ADRs and catalog changes it carries, and replaces or
   const dropped = (await call("revise_plan", { id: "speed", plan, adrs: [] })).result.content[0].text;
   assert.match(dropped, /Attached: catalog: add `toast`\. What was not passed is carried/);
 
-  const db = { id: "db", name: "Database", path: "src/db.ts", use: "every query, through the pool" };
-  const replaced = (await call("revise_plan", { id: "speed", plan, adrs: ["# NNNN: Keep the proxy\n\nKept."], primitives: [db] })).result.content[0].text;
-  assert.equal(replaced, "Sent to the board: the card shows the revised plan for your approval. Attached: ADR 'Keep the proxy'; catalog: update `db`.");
+  const db = { id: "db", group: "data", name: "Database", summary: "every query, through the pool", code: ["src/db/"], docs: [], adrs: [] };
+  const orm = { id: "orm-v2", retire: { reason: "plain SQL" } };
+  const replaced = (await call("revise_plan", { id: "speed", plan, adrs: ["# NNNN: Keep the proxy\n\nKept."], primitives: [db, orm] })).result.content[0].text;
+  assert.equal(replaced, "Sent to the board: the card shows the revised plan for your approval. Attached: ADR 'Keep the proxy'; catalog: update `db`, retire `orm-v2`: plain SQL.");
   assert.deepEqual(posts.map((p) => [(p as { adrs?: unknown }).adrs, (p as { primitives?: unknown }).primitives]), [
     [undefined, undefined],
     [[], undefined],
-    [["# NNNN: Keep the proxy\n\nKept."], [db]],
+    [["# NNNN: Keep the proxy\n\nKept."], [db, orm]],
   ]);
 
   const bad = await call("revise_plan", { id: "speed", plan, adrs: ["No heading"] });
@@ -222,9 +233,9 @@ test("revise_plan lists the ADRs and catalog changes it carries, and replaces or
   assert.equal(posts.length, 3);
 
   using.runOf = (async () => ({
-    v: { status: "suspended", waiting: { ...earlier, carried: true, plan, newPrimitives: [...earlier.newPrimitives, { ...db, update: true }] } },
+    v: { status: "suspended", waiting: { ...earlier, carried: true, plan, newPrimitives: [...earlier.newPrimitives, { ...db, update: true }, orm, { id: "old", path: "p", use: "u" }] } },
   })) as unknown as typeof using.runOf;
   const read = (await call("read_item", { id: "speed" })).result.content[0].text;
   assert.match(read, /drafted with the plan this one replaced[\s\S]*No same-domain auth proxy/);
-  assert.match(read, /- add `toast`: Toast · src\/toast\.ts: errors\n- update `db`: Database · src\/db\.ts: every query, through the pool/);
+  assert.match(read, /- add `toast`: Toast \(new group Interface\) · src\/toast\/: errors\n- update `db`: Database \(data\) · src\/db\/: every query, through the pool\n- retire `orm-v2`: plain SQL$/, "an entry in an older shape is left out");
 });

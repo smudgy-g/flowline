@@ -39,7 +39,7 @@ test("ADRs are read from the base branch and committed alone, numbered on from t
   await mkdir(join(base, ".factory/docs"), { recursive: true });
   await writeFile(
     join(base, ".factory/docs/primitives.yaml"),
-    "# Building blocks\n- id: job-queue\n  name: job queue\n  path: src/jobs/queue.ts\n  use: slow work\n  adrs: [0003]\n",
+    "# Building blocks\nversion: 1\ngroups:\n  - id: jobs\n    name: Background work\nprimitives:\n  # --- jobs\n  - id: cron\n    group: jobs\n    name: cron\n    summary: timed work\n    code: [src/cron/]\n    adrs: [.factory/docs/adrs/0001-use-cron.md]\n  - id: job-queue\n    group: jobs\n    name: job queue\n    summary: slow work\n    code: [src/jobs/]\n    adrs: [.factory/docs/adrs/0003-a-queue.md]\n",
   );
   await writeFile(join(base, ".factory/docs/context.md"), "- basket: an order\n");
   await adr(base, "0001-use-cron.md", ADR("0001: Use cron"));
@@ -79,43 +79,73 @@ test("ADRs are read from the base branch and committed alone, numbered on from t
   assert.match(known.primitives ?? "", /name: job queue/);
   assert.equal(known.context, "- basket: an order");
   const none = await realOps.knowledge(bare);
-  assert.deepEqual([none.adrs, none.primitives, none.context], [[], "", ""], "missing files: nothing");
+  assert.deepEqual([none.adrs, none.primitives, none.retired, none.context], [[], "", "", ""], "missing files: nothing");
 
-  const { head, skipped } = await realOps.commitAdrs(worktree, [
-    "# NNNN: Retry Slack by hand\n\n- **Status:** accepted\n- **Date:** YYYY-MM-DD\n\n## Decision\n\nNo automatic retry.",
-  ], [{ id: "slack-client", name: "slack client", path: "src/slack.ts", use: "every Slack call", adrs: ["0005"] }]);
+  const slack = { id: "slack-client", group: "msg", groupName: "Messaging", name: "slack client", summary: "every Slack call", code: ["src/slack/"], docs: [], adrs: [".factory/docs/adrs/0005-retry-slack-by-hand.md"] };
+
+  const { head, skipped } = await realOps.commitAdrs(
+    worktree,
+    ["# NNNN: Retry Slack by hand\n\n- **Status:** accepted\n- **Date:** YYYY-MM-DD\n\n## Decision\n\nNo automatic retry."],
+    [slack, { id: "cron", retire: { reason: "the queue runs timed work" } }],
+    "42-item",
+  );
 
   assert.deepEqual(skipped, []);
   assert.equal(git(worktree, "rev-parse", "HEAD^"), coder, "after the coder's change");
   assert.equal(
     git(worktree, "diff", "--name-only", "HEAD^", "HEAD"),
-    ".factory/docs/adrs/0005-retry-slack-by-hand.md\n.factory/docs/primitives.yaml",
-    "the ADR and the catalog, nothing else",
+    ".factory/docs/adrs/0005-retry-slack-by-hand.md\n.factory/docs/primitives.yaml\n.factory/docs/retired/primitives.yaml",
+    "the ADR, the catalog and the retired entries, nothing else",
   );
-  const catalog = await readFile(join(worktree, ".factory/docs/primitives.yaml"), "utf8");
-  assert.match(catalog, /^# Building blocks\n- id: job-queue\n[\s\S]*adrs: \[ 0003 \]\n- id: slack-client\n  name: slack client\n/, "appended, comment and ADR number kept");
+  const today = new Date().toISOString().slice(0, 10);
+  assert.equal(
+    await readFile(join(worktree, ".factory/docs/primitives.yaml"), "utf8"),
+    "# Building blocks\nversion: 1\ngroups:\n  - id: jobs\n    name: Background work\n  - id: msg\n    name: Messaging\nprimitives:\n  # --- jobs\n  - id: job-queue\n    group: jobs\n    name: job queue\n    summary: slow work\n    code: [ src/jobs/ ]\n    adrs: [ .factory/docs/adrs/0003-a-queue.md ]\n  - id: slack-client\n    group: msg\n    name: slack client\n    summary: every Slack call\n    code:\n      - src/slack/\n    docs: []\n    adrs:\n      - .factory/docs/adrs/0005-retry-slack-by-hand.md\n",
+    "the new group added with its entry, the retired one moved out with the comment kept, the rest as written",
+  );
+  assert.equal(
+    await readFile(join(worktree, ".factory/docs/retired/primitives.yaml"), "utf8"),
+    `# Primitives retired by Flowline work items, moved here from ../primitives.yaml with when, by which item and\n# why. Kept for their history and never path-checked; their ids stay taken.\n\nversion: 1\nprimitives:\n  - id: cron\n    group: jobs\n    name: cron\n    summary: timed work\n    code:\n      - src/cron/\n    adrs:\n      - .factory/docs/adrs/0001-use-cron.md\n    retired: ${today}\n    item: 42-item\n    reason: the queue runs timed work\n`,
+  );
   assert.equal(git(root, "--git-dir", "origin.git", "rev-parse", "42-item"), head, "pushed");
   const text = await readFile(join(worktree, ".factory/docs/adrs/0005-retry-slack-by-hand.md"), "utf8");
   assert.match(text, /^# 0005: Retry Slack by hand\n/);
   assert.match(text, /\*\*Date:\*\* \d{4}-\d{2}-\d{2}\n/);
 
-  // An id the catalog already lists is not added again; with nothing new, there is no commit.
-  const same = await realOps.commitAdrs(worktree, [], [{ id: "slack-client", name: "Slack messages", path: "src/slack.ts", use: "again" }]);
-  assert.deepEqual(same, { head, skipped: ["add slack-client: the catalog already lists slack-client"] }, "no commit for a duplicate entry");
-  assert.equal((await readFile(join(worktree, ".factory/docs/primitives.yaml"), "utf8")).match(/id: slack-client/g)?.length, 1);
+  // An id the catalog or the retired file lists is not added again; with nothing new, there is no commit.
+  const same = await realOps.commitAdrs(worktree, [], [slack, { ...slack, id: "cron", group: "jobs" }], "42-item");
+  assert.deepEqual(
+    same,
+    { head, skipped: ["add slack-client: the catalog already lists slack-client", "add cron: .factory/docs/retired/primitives.yaml lists cron, and ids stay taken"] },
+    "no commit for a duplicate entry",
+  );
 
-  // An update replaces its entry in place, the others and their order kept; an update whose id is gone is skipped.
-  const updated = await realOps.commitAdrs(worktree, [], [
-    { id: "job-queue", name: "job queue", path: "src/jobs/", use: "slow work, retried", update: true },
-    { id: "gone", name: "gone", path: "src/gone.ts", use: "nothing", update: true },
-    { id: "cache", name: "cache", path: "src/cache.ts", use: "memoised lookups" },
+  // An update replaces its entry in place; an add goes after its group's entries; a change whose id is gone, or an
+  // add in a group the catalog lacks with no groupName, is skipped.
+  const entry = { group: "jobs", docs: [], adrs: [] };
+
+  const updated = await realOps.commitAdrs(
+    worktree,
+    [],
+    [
+      { ...entry, id: "job-queue", name: "job queue", summary: "slow work, retried", code: ["src/jobs/"], update: true },
+      { ...entry, id: "gone", name: "gone", summary: "nothing", code: ["src/gone.ts"], update: true },
+      { id: "gone", retire: { reason: "r" } },
+      { ...entry, id: "cache", name: "cache", summary: "memoised lookups", code: ["src/cache/"] },
+      { ...entry, id: "toast", group: "ui", name: "toast", summary: "errors", code: ["src/toast/"] },
+    ],
+    "42-item",
+  );
+
+  assert.deepEqual(updated.skipped, [
+    "update gone: the catalog no longer lists gone",
+    "retire gone: the catalog no longer lists gone",
+    "add toast: group ui is not in the catalog",
   ]);
-
-  assert.deepEqual(updated.skipped, ["update gone: the catalog no longer lists gone"]);
-  assert.equal(
+  assert.match(
     await readFile(join(worktree, ".factory/docs/primitives.yaml"), "utf8"),
-    "# Building blocks\n- id: job-queue\n  name: job queue\n  path: src/jobs/\n  use: slow work, retried\n- id: slack-client\n  name: slack client\n  path: src/slack.ts\n  use: every Slack call\n  adrs:\n    - 0005\n- id: cache\n  name: cache\n  path: src/cache.ts\n  use: memoised lookups\n",
-    "updated in place, added at the end",
+    /  # --- jobs\n  - id: job-queue\n    group: jobs\n    name: job queue\n    summary: slow work, retried\n    code:\n      - src\/jobs\/\n    docs: \[\]\n    adrs: \[\]\n  - id: cache\n[\s\S]*\n  - id: slack-client\n/,
+    "updated in place, the comment kept, added after its group",
   );
   assert.equal(git(worktree, "diff", "--name-only", "HEAD^", "HEAD"), ".factory/docs/primitives.yaml");
 });

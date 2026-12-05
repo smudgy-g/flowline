@@ -78,7 +78,7 @@ test('staging runs stage.sh with network and the assets directory mounted writab
     ['bash .factory/acceptance/stage.sh', '/state/cache/assets-x'], ['remove', 'assets-1']]);
 });
 
-const catalog = '- id: http-client\n  name: http client\n  path: src/lib/http.ts\n  use: every outbound call\n';
+const catalog = 'version: 1\ngroups:\n  - id: net\n    name: Networking\nprimitives:\n  - id: http-client\n    group: net\n    name: http client\n    summary: every outbound call\n    code: [src/lib/http/]\n    adrs: []\n';
 
 // A fake setup checkout (holding `existing`): each agent call writes its catalog reply, context.md, a stray file and,
 // when its scope allows, AGENTS.md; `untracked` lists the files named in `left`.
@@ -223,13 +223,13 @@ test("a gitignored AGENTS.md in the project checkout is the project's instructio
   assert.equal(await readFile(join(dir, 'AGENTS.md'), 'utf8'), '# Local\n');
 });
 
-test('a docs proposal is shown as catalog names, ids and paths, and context.md headings with their terms', () => {
-  const catalog = '- id: http-client\n  name: http client\n  path: src/lib/http.ts\n  use: every outbound call\n- id: db\n  name: db\n  path: src/db/index.ts\n  use: queries\n';
+test('a docs proposal is shown as catalog names, ids, groups and code, and context.md headings with their terms', () => {
+  const catalog = 'version: 1\ngroups:\n  - id: net\n    name: Networking\n  - id: data\n    name: Data\nprimitives:\n  - id: http-client\n    group: net\n    name: http client\n    summary: every outbound call\n    code: [src/lib/http/]\n    adrs: []\n  - id: db\n    group: data\n    name: db\n    summary: queries\n    code: [src/db/, migrations/]\n    adrs: []\n';
   const context = '# Terms\n\n## Orders\n\n- basket: an order before checkout\n- order: a paid basket\n\n## Payments\n\n- capture: taking the money\n';
   assert.equal(docsSummary(catalog, context), [
     '.factory/docs/primitives.yaml: 2 entries',
-    '  http client (http-client)  → src/lib/http.ts',
-    '  db (db)                    → src/db/index.ts',
+    '  http client (http-client)  Networking → src/lib/http/',
+    '  db (db)                    Data → src/db/, migrations/',
     '.factory/docs/context.md: 3 terms',
     '  Orders    2 terms',
     '  Payments  1 term',

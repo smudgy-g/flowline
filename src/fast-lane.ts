@@ -29,7 +29,9 @@ import {
   describeFindings,
   draftPrBody,
   parseFindings,
-  parsePrimitives,
+  catalogEntries,
+  retiredSection,
+  validChanges,
   reviewPrompt,
   workItemName,
   itemChanges,
@@ -46,7 +48,6 @@ import {
   CatalogChange,
   catalogLine,
   markUpdates,
-  Primitive,
   PRIMITIVES_USE,
   type AdrFile,
   type FrictionDelta,
@@ -115,17 +116,19 @@ export type Ops = {
     adrs: AdrFile[];
     adrTemplate: string;
     primitives?: string;
+    retired?: string;
     context?: string;
   }>;
   /**
    * Commits approved ADR drafts (numbered after the base branch's) and catalog changes (an update replaces its entry
-   * in place, an add goes at the end) alone on the pushed branch, and pushes; returns the head and why any catalog
-   * change was skipped.
+   * in place, an add goes after its group's entries, a retire moves its entry to RETIRED_PATH stamped with `item`)
+   * alone on the pushed branch, and pushes; returns the head and why any catalog change was skipped.
    */
   commitAdrs(
     worktree: string,
     drafts: string[],
-    primitives?: CatalogChange[],
+    primitives: CatalogChange[],
+    item: string,
   ): Promise<{ head: string; skipped: string[] }>;
   /** Adds an entry to the work item's written history (in its worktree). */
   record(worktree: string, title: string, body?: string): Promise<void>;
@@ -136,8 +139,9 @@ export type Ops = {
 export const MAX_BUILD_CYCLES = 6;
 
 /**
- * Each proposed catalog change against the change: an add is kept when its path (a file, or a folder holding one) is
- * added or modified on the task branch, an update unless the change deletes its path; otherwise `dropped` says why.
+ * Each proposed catalog change against the change: a retire is always kept (the human sees it); an update is kept
+ * unless the change deletes one of its code roots (then it should be a retire); an add is kept when one of its code
+ * roots (a file, or a folder holding one) is added or modified on the task branch. Otherwise `dropped` says why.
  */
 export function checkCatalog(
   proposed: CatalogChange[],
@@ -145,19 +149,28 @@ export function checkCatalog(
   deleted: string[],
 ): Array<{ entry: CatalogChange; dropped?: string }> {
   return proposed.map((entry) => {
-    const path = entry.path.replace(/^\.\//, "").replace(/\/+$/, "");
+    if ("retire" in entry) return { entry };
 
-    if (entry.update && !deleted.includes(path)) return { entry };
+    const roots = entry.code.map((p) => p.replace(/^\.\//, "").replace(/\/+$/, ""));
+    // ponytail: a root counts as deleted only when it is a deleted file; a folder emptied by the change is not seen.
+    const gone = roots.find((root) => deleted.includes(root));
 
-    const inChange = files.some(
-      (f) => !deleted.includes(f) && (f === path || f.startsWith(`${path}/`)),
+    if (entry.update)
+      return gone
+        ? { entry, dropped: `the change deletes ${gone}: retire the entry instead` }
+        : { entry };
+
+    const inChange = roots.some((root) =>
+      files.some(
+        (f) => !deleted.includes(f) && (f === root || f.startsWith(`${root}/`)),
+      ),
     );
 
     return inChange
       ? { entry }
       : {
           entry,
-          dropped: `${entry.path} ${deleted.includes(path) ? "is deleted by" : "is not in"} the change`,
+          dropped: `${gone ? `${gone} is deleted by` : `${entry.code.join(", ")} ${entry.code.length > 1 ? "are" : "is"} not in`} the change`,
         };
   });
 }
@@ -217,10 +230,13 @@ export const LaneState = z.object({
   answers: z.array(z.string()).optional(),
   /** ADR drafts approved with a plan, committed by Flowline when the change is delivered. */
   adrs: z.array(z.string()).optional(),
-  /** Catalog changes proposed with an approved plan, checked against the change at the next outcome gate. */
-  proposedPrimitives: z.array(CatalogChange).optional(),
-  /** Catalog changes confirmed with the outcome, committed with the ADRs. */
-  primitives: z.array(CatalogChange).optional(),
+  /**
+   * Catalog changes proposed with an approved plan, checked against the change at the next outcome gate. Unknown
+   * entries, so a run saved with an older shape still loads; read through validChanges, which drops those.
+   */
+  proposedPrimitives: z.array(z.unknown()).optional(),
+  /** Catalog changes confirmed with the outcome, committed with the ADRs (read through validChanges). */
+  primitives: z.array(z.unknown()).optional(),
   /** The commit that added them, once pushed. */
   adrCommit: z.string().optional(),
   /** The coder's last reply: why it stopped, what it skipped. Shown on the card. */
@@ -279,7 +295,7 @@ const Resume = z.object({
   agent: z.boolean().optional(),
   /** With plan: the ADR drafts and catalog entries to attach instead of the earlier plan's ([] drops them). */
   adrs: z.array(z.string().trim().regex(ADR_DRAFT)).optional(),
-  primitives: z.array(Primitive).optional(),
+  primitives: z.array(CatalogChange).optional(),
   approve: z
     .boolean()
     .optional()
@@ -583,8 +599,7 @@ export function createFastLane(ops: Ops) {
         // proposed until the outcome confirms them against the change.
         const adrs = (suspendData.adrs as string[] | undefined) ?? [];
 
-        const primitives =
-          (suspendData.newPrimitives as CatalogChange[] | undefined) ?? [];
+        const primitives = validChanges(suspendData.newPrimitives);
 
         await ops.record(
           state.worktree,
@@ -640,21 +655,17 @@ export function createFastLane(ops: Ops) {
         const adrs = resumeData.adrs ?? (earlier.adrs as string[] | undefined) ?? [];
 
         const proposed =
-          resumeData.primitives ??
-          (earlier.newPrimitives as CatalogChange[] | undefined) ??
-          [];
+          resumeData.primitives ?? validChanges(earlier.newPrimitives);
 
         const carried =
           (!resumeData.adrs && adrs.length > 0) ||
           (!resumeData.primitives && proposed.length > 0);
 
-        const listed = proposed.length
-          ? parsePrimitives((await ops.knowledge(state.baseline)).primitives ?? "")
-          : [];
-
         const newPrimitives = markUpdates(
           proposed,
-          Array.isArray(listed) ? listed : [],
+          proposed.length
+            ? catalogEntries((await ops.knowledge(state.baseline)).primitives ?? "")
+            : [],
         );
 
         if (resumeData.agent)
@@ -804,14 +815,15 @@ export function createFastLane(ops: Ops) {
           : state.plan;
 
       const known = await ops.knowledge(state.baseline);
-      const listed = parsePrimitives(known.primitives ?? "");
-      const catalog = Array.isArray(listed) ? listed : [];
+      const catalog = catalogEntries(known.primitives ?? "");
 
       const knowledge = {
         adrs: adrSection(known.adrs),
         answers: state.answers ?? [],
         template: known.adrTemplate,
-        docs: docsSection(known, PRIMITIVES_USE.plan),
+        docs: [docsSection(known, PRIMITIVES_USE.plan), retiredSection(known.retired)]
+          .filter(Boolean)
+          .join("\n\n"),
         protectedPaths: config.paths.protected,
       };
 
@@ -1394,11 +1406,9 @@ export function createFastLane(ops: Ops) {
       const { files, sensitive, deleted } = await ops.inspect(state.worktree);
       const digest = await ops.fingerprint(state.worktree);
 
-      const catalog = checkCatalog(
-        state.proposedPrimitives ?? [],
-        files,
-        deleted,
-      );
+      const proposed = validChanges(state.proposedPrimitives);
+      const stale = (state.proposedPrimitives?.length ?? 0) - proposed.length;
+      const catalog = checkCatalog(proposed, files, deleted);
 
       if (digest !== state.testedDigest)
         return suspend({
@@ -1420,13 +1430,16 @@ export function createFastLane(ops: Ops) {
             `Files: ${files.join(", ")}`,
           );
 
-          const dropped = catalog.filter((c) => c.dropped);
+          const dropped = [
+            ...catalog.flatMap((c) => (c.dropped ? [`${c.entry.id}: ${c.dropped}`] : [])),
+            ...(stale ? [`${stale} in an older catalog shape: propose ${stale > 1 ? "them" : "it"} again`] : []),
+          ];
 
           if (dropped.length)
             await ops.record(
               state.worktree,
-              `Dropped ${dropped.length} proposed catalog entr${dropped.length > 1 ? "ies" : "y"}`,
-              dropped.map((c) => `${c.entry.id}: ${c.dropped}`).join("\n"),
+              "Dropped proposed catalog changes",
+              dropped.join("\n"),
             );
 
           await setState({
@@ -1548,18 +1561,27 @@ export function createFastLane(ops: Ops) {
       // ponytail: a crash between the push and this save leaves the branch "moved"; adopt a head whose only change is
       // ADRs if that ever happens.
       const adrs = state.adrs ?? [];
-      const primitives = state.primitives ?? [];
+      const primitives = validChanges(state.primitives);
+      const stale = (state.primitives?.length ?? 0) - primitives.length;
 
       if (
         (adrs.length || primitives.length) &&
         !state.adrCommit &&
         !state.prUrl
       ) {
-        const { head, skipped } = await ops.commitAdrs(
+        const committed = await ops.commitAdrs(
           state.worktree,
           adrs,
           primitives,
+          state.issue?.number ?? state.workItem,
         );
+
+        const { head } = committed;
+
+        const skipped = [
+          ...committed.skipped,
+          ...(stale ? [`${stale} in an older catalog shape`] : []),
+        ];
 
         state = { ...state, adrCommit: head };
         await setState(state);
@@ -1571,7 +1593,7 @@ export function createFastLane(ops: Ops) {
             skipped.join("\n"),
           );
 
-        const applied = primitives.length - skipped.length;
+        const applied = primitives.length - committed.skipped.length;
 
         if (adrs.length || applied)
           await ops.record(

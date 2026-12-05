@@ -20,25 +20,43 @@ Read whatever exists: the README and contributing guide, `AGENTS.md`, `CLAUDE.md
 
 ## 2. Write `.factory/docs/primitives.yaml`
 
-A YAML list. Each entry:
+The shape of [Kody's primitives map](https://github.com/kody-hq/kody/blob/main/docs/contributing/architecture/primitives.yaml): a header comment, `version: 1`, the groups, then the entries.
 
 ```yaml
-- id: http-client
-  name: HTTP client
-  path: src/lib/http.ts
-  use: every outbound HTTP call; retries and auth headers are already here
-  not: browser fetches from the UI (use src/ui/api.ts)
-  adrs: ["0004"]
+# The project's building blocks, for Flowline's planner, coder and reviewers to reuse. Update it only when adding,
+# retiring or materially reshaping a primitive, not to reword a summary for ordinary work. Flowline applies the
+# changes a plan proposes when the work is delivered; retired entries move to retired/primitives.yaml.
+version: 1
+
+groups:
+  - id: net
+    name: Networking
+
+primitives:
+  - id: http-client
+    group: net
+    name: HTTP client
+    summary: Every outbound HTTP call; retries and auth headers are already here.
+    code:
+      - src/lib/http/
+    docs:
+      - docs/http.md
+    adrs:
+      - .factory/docs/adrs/0004-one-http-client.md
+    not: browser fetches from the UI (use src/ui/api.ts)
 ```
 
-- `id`, `name`, `path` and `use` are required; `not` and `adrs` only when they say something.
+- Keep the header comment: what the file is, that it changes only when a primitive is added, retired or materially reshaped, and that retired entries live in `retired/primitives.yaml`.
+- `groups` sorts the entries for people: a few broad areas, each a kebab-case `id` and a `name`. Every entry's `group` is one of them.
 - `id` is the entry's key: kebab-case (`http-client`), unique in the file, and never changed once written, since plans refer to it. `name` is the label people read.
-- `path` is a real file or folder, relative to the repository root.
-- `use` says when to reach for it and what it already does, so nobody writes it again. `not` says where it is the wrong choice, and what to use instead.
-- `adrs` lists the numbers of the ADRs in `.factory/docs/adrs/` that decided it, quoted.
-- **Keep it short:** real reusable building blocks only, usually 5 to 20. Not every file, not every exported function, not framework features anyone would know. When unsure, leave it out.
+- `summary` says when to reach for it and what it already does, so nobody writes it again.
+- `code` lists its roots, real paths relative to the repository root. Prefer one directory over a list of files.
+- `docs` lists the docs that explain it (`[]` when none). Decision records go in `adrs`, not here.
+- `adrs` is required: the paths of the ADRs in `.factory/docs/adrs/` that decided or shape it, `[]` when none. Never a superseded one: link its successor.
+- `not` (optional) says where it is the wrong choice, and what to use instead.
+- **Keep the map small:** real reusable building blocks only, usually 5 to 20. Not every file, not every exported function, not framework features anyone would know. When unsure, leave it out.
 
-If the file already exists, start from it: keep the entries that are still right (and their ids), fix the wrong ones, drop the ones whose path is gone.
+If the file already exists, start from it: keep the entries that are still right (and their ids), fix the wrong ones, drop the ones whose code is gone.
 
 ## 3. Write `.factory/docs/context.md`
 
@@ -56,4 +74,4 @@ Short (under about 60 lines) and general, for any agent working in the repositor
 
 ## 5. When a try fails
 
-You get what is wrong: a catalog that does not parse or an entry missing a required field, a missing `AGENTS.md`, or a file you should not have written. Fix it and write your files again.
+You get what is wrong: a catalog that does not parse, an entry missing a required field or naming a group not in `groups`, a missing `AGENTS.md`, or a file you should not have written. Fix it and write your files again.
