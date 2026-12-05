@@ -93,6 +93,8 @@ Levels: `full` (the project adapter and the tester's check for the item), `build
 
 ## 6. After delivery: the regression suite
 
+**Built** (slice 6), as described below. As built: the check commit comes before any ADR commit and is verified to touch only `.factory/acceptance/checks/<item>/`; the tester's reply may add `covers` globs, shown with the check. Merged checks are read from the run's pinned acceptance commit (the baseline), one directory per item; `covers` holds one path or glob per line, a literal path matching itself. Work items may never change the acceptance inputs or `.factory/acceptance/checks/`, whatever `paths.protected` says. The history and the card name each regression check that ran and why. A regression check failing twice offers Fix the code only: a merged check is approved already, and a wrong one is fixed or deleted on the base branch by hand. `flowline acceptance --all` runs every merged check on the base branch's tip and prints the verdict; it keeps nothing. Selection is one function, `selectRegression`; the final check (section 7) runs every merged check.
+
 When acceptance passes, the factory adds the item's check to the delivered branch as a separate commit, under `.factory/acceptance/checks/<item>/`, with a `covers` file listing the paths the item's PR changed (the tester may add more). The approved-change digest (`prepare` step) covers the coder's change only; the check commit is verified to touch nothing outside that directory. Merging the PR keeps the check; deleting the directory retires it.
 
 **Which regression checks run on a later item** (at every acceptance level except `off`):
@@ -115,7 +117,7 @@ The criteria of a stack (including a split item, which becomes one) belong to th
 "acceptance": { "fast": "build", "standard": "build", "runAllWhen": ["**/pnpm-lock.yaml"] }
 ```
 
-Agreed: `pullRequests` and `acceptance.runAllWhen`. Built: each lane's acceptance level sits under `acceptance` (`fast` and `standard`, each `full`, `build` or `off`, both defaulting to `build`). Also agreed: refusing items without criteria is always on (no setting for now); the size count ignores lockfiles and snapshots by default, and `pullRequests.ignore` replaces that list; files `.gitattributes` marks `linguist-generated` are always ignored. Built: `pullRequests` (3a reads `maxChangedLines` and `ignore`).
+Agreed: `pullRequests` and `acceptance.runAllWhen`. Built: `acceptance.runAllWhen` (globs, default `[]`). Built: each lane's acceptance level sits under `acceptance` (`fast` and `standard`, each `full`, `build` or `off`, both defaulting to `build`). Also agreed: refusing items without criteria is always on (no setting for now); the size count ignores lockfiles and snapshots by default, and `pullRequests.ignore` replaces that list; files `.gitattributes` marks `linguist-generated` are always ignored. Built: `pullRequests` (3a reads `maxChangedLines` and `ignore`).
 
 ## Build order (each a shippable slice)
 
@@ -124,7 +126,7 @@ Agreed: `pullRequests` and `acceptance.runAllWhen`. Built: each lane's acceptanc
 3. **Size gate:** estimate, `pullRequests` config, auto-split into a stack with criteria for each member, the build-time count. **3a built:** the config and the build-time count with its Carry on / Abandon wait. **3b built:** the planner's estimate and the split into a stack. Split off the rest at the build-time stop is not planned: the stop offers Carry on / Abandon.
 4. **Built. Acceptance levels:** `full`/`build`/`off` per lane and per item; `off` delivers without UAT and says so.
 5. **Built. The tester's check:** writing, base-branch trial, the approval card, pinning, `$CHECKS`, two-strikes rule, starter adapter update.
-6. **Regression suite:** commit on delivery, `covers`, selection, `runAllWhen`, `flowline acceptance --all`.
+6. **Built. Regression suite:** commit on delivery, `covers`, selection, `runAllWhen`, `flowline acceptance --all`.
 7. **Final check for stacks and splits,** with Add a fix PR.
 8. **Built. The `flowline-work-item` authoring skill** (`flowline skills install`).
 
