@@ -278,6 +278,8 @@ export type ResumeData = {
   proceed?: boolean;
   baseline?: string;
   plan?: { summary: string; tests: string };
+  /** With plan: the developer's own agent wrote it. */
+  agent?: boolean;
   approve?: boolean;
   reject?: string;
   findings?: unknown[];

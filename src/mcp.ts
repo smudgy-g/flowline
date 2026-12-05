@@ -1,7 +1,7 @@
 // `flowline mcp`: an MCP server over stdio (newline-delimited JSON-RPC 2.0, MCP 2025-06-18) for the developer's own
-// agent: it reads the project's knowledge, checks a draft work item and files a ready one through the tracker
-// (docs/spec-agent-knowledge.md, section 6; docs/mcp.md). stdout carries only protocol messages; anything else
-// goes to stderr.
+// agent: it reads the project's knowledge, checks a draft work item and files a ready one through the tracker, and
+// proposes a revised plan to the running board (docs/spec-agent-knowledge.md, section 6; docs/mcp.md). stdout carries
+// only protocol messages; anything else goes to stderr.
 import { existsSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { z } from "zod";
@@ -16,6 +16,7 @@ import {
   parsePrimitives,
   PRIMITIVES_PATH,
   PRIMITIVES_USE,
+  protectedEdit,
   isStack,
   itemChanges,
   readiness,
@@ -30,7 +31,7 @@ const { version } = JSON.parse(
 );
 
 const INSTRUCTIONS =
-  "Flowline is the software factory for this repository: the developer defines the work, Flowline proves it (sandbox, checks, review, acceptance, human approval). Before drafting a work item, read the project's decisions (ADRs) and primitives catalog with read_docs, and follow them: reuse a listed primitive rather than writing a new one. Fill the template from read_template, and run check_item on the draft. Create an item with create_item only when the developer asked for it, once check_item says it is ready; the tracker files it, never write .factory/items yourself. read_item shows an item and its run (the plan, what it waits on). Correct an item with update_item only as the developer asked; approvals and send-backs are the developer's, on the board.";
+  "Flowline is the software factory for this repository: the developer defines the work, Flowline proves it (sandbox, checks, review, acceptance, human approval). Before drafting a work item, read the project's decisions (ADRs) and primitives catalog with read_docs, and follow them: reuse a listed primitive rather than writing a new one. Fill the template from read_template, and run check_item on the draft. Create an item with create_item only when the developer asked for it, once check_item says it is ready; the tracker files it, never write .factory/items yourself. read_item shows an item and its run (the plan, what it waits on). Correct an item with update_item, or propose a revised plan for a run waiting at plan approval with revise_plan, only as the developer asked; approvals and send-backs stay the developer's, on the board.";
 
 /** The base branch's knowledge, pinned like the runs read it. */
 const knowledge = () =>
@@ -65,8 +66,37 @@ async function runOf(id: string) {
 
 let factory: import("./runs.ts").Factory | undefined;
 
-/** The tracker the item tools go through, and where runs are read from; a test swaps them for fakes. */
-export const using = { tracker, runOf };
+/**
+ * Sends an action to the running board, as its card does: the run lives in the board process, so only the board
+ * resumes it. The board this project started (`flowline board start`), else PORT or the default 4111.
+ */
+async function boardAct(item: string, body: object) {
+  const { owned } = await import("./board-process.ts");
+  const port = (await owned())?.port ?? (Number(process.env.PORT) || 4111);
+  let response: Response;
+
+  try {
+    response = await fetch(`http://127.0.0.1:${port}/board/act/${encodeURIComponent(item)}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("No board is running for this project. Start the board: flowline board start");
+  }
+
+  if (response.status === 409)
+    throw new Error("The run moved on since it was read: read_item again.");
+
+  if (!response.ok)
+    throw new Error(
+      ((await response.json().catch(() => ({}))) as { error?: string }).error ??
+        `The board answered ${response.status}`,
+    );
+}
+
+/** The tracker the item tools go through, where runs are read from, and the board; a test swaps them for fakes. */
+export const using = { tracker, runOf, boardAct };
 
 /** The tracker's section names a correction may replace. */
 const SECTION_NAMES: string[] = Object.values(SECTIONS);
@@ -338,6 +368,48 @@ export const tools: Record<string, Tool> = {
       ]
         .filter(Boolean)
         .join(" ");
+    },
+  }),
+
+  revise_plan: tool({
+    description:
+      "Proposes a revised plan for an item whose run waits at plan approval (or for a plan), as the developer asked. It goes to the board, where the card shows it for the developer to approve; it never approves, sends back or answers. The plan is what the planner writes: summary (one short line on scope, then numbered steps `1. `, `2. `, … naming the files and what changes, ending with a `Not changed:` line) and tests (the tests to add or change, by spec file). A step that edits a protected path is refused, as the planner's is.",
+    input: z.object({
+      id: z.string(),
+      plan: z.object({
+        summary: z.string().trim().min(1).describe("Scope line, then numbered steps"),
+        tests: z.string().trim().min(1).describe("The tests to add or change"),
+      }),
+    }),
+    async run({ id, plan }) {
+      const item = await using.tracker.read(id);
+      const run = await using.runOf(item.id);
+      const w = run?.v.waiting;
+
+      if (!run) throw new Error(`${item.id} has no run: start it from the board.`);
+
+      if (w?.kind !== "plan-approval" && w?.kind !== "plan") {
+        const { ASKS, STUCK } = await import("./board.ts");
+
+        throw new Error(
+          `${item.id}'s run is not waiting at plan approval: ${w ? `it waits on ${ASKS[w.kind] ?? STUCK[w.kind] ?? w.kind} (${w.kind})` : `it is ${run.v.status}${run.v.step ? ` at step ${run.v.step}` : ""}`}.`,
+        );
+      }
+
+      const refusal = protectedEdit(plan.summary, config.paths.protected);
+
+      if (refusal) throw new Error(refusal);
+
+      const { tokenOf } = await import("./board.ts");
+
+      await using.boardAct(item.id, {
+        token: tokenOf(w),
+        action: "plan",
+        ...plan,
+        agent: true,
+      });
+
+      return "Sent to the board: the card shows the revised plan for your approval.";
     },
   }),
 };

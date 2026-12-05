@@ -268,6 +268,8 @@ const Resume = z.object({
     .regex(/^[0-9a-f]{7,40}$/, "a factory commit sha")
     .optional(),
   plan: PlanSchema.optional(),
+  /** With plan: the developer's own agent wrote it (`flowline mcp` revise_plan). */
+  agent: z.boolean().optional(),
   approve: z
     .boolean()
     .optional()
@@ -620,10 +622,22 @@ export function createFastLane(ops: Ops) {
           });
         }
 
+        if (resumeData.agent)
+          await ops.record(
+            state.worktree,
+            "Your agent revised the plan",
+            planText(resumeData.plan),
+          );
+
         return suspend({
           kind: "plan-approval",
           message: "Human: read the plan, then approve (or reject with why).",
           plan: resumeData.plan,
+          // The ADRs and catalog entries drafted with an earlier plan still wait for approval.
+          ...(suspendData?.kind === "plan-approval" && {
+            adrs: suspendData.adrs,
+            newPrimitives: suspendData.newPrimitives,
+          }),
         });
       }
 

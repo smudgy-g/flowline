@@ -45,12 +45,12 @@ test("initialize echoes a supported protocol version and names the server", asyn
   assert.equal(other.result.protocolVersion, "2025-06-18");
 });
 
-test("tools/list shows the six tools with their input schemas", async () => {
+test("tools/list shows the seven tools with their input schemas", async () => {
   const r = (await handle({ id: 2, method: "tools/list" })) as {
     result: { tools: { name: string; inputSchema: { type: string; properties: object } }[] };
   };
 
-  assert.deepEqual(r.result.tools.map((t) => t.name), ["read_docs", "read_template", "check_item", "create_item", "read_item", "update_item"]);
+  assert.deepEqual(r.result.tools.map((t) => t.name), ["read_docs", "read_template", "check_item", "create_item", "read_item", "update_item", "revise_plan"]);
   assert.ok(r.result.tools.every((t) => t.inputSchema.type === "object"));
   assert.deepEqual(Object.keys(r.result.tools[2].inputSchema.properties), ["title", "body"]);
 });
@@ -152,4 +152,33 @@ test("update_item refuses an unknown section or an unready result without writin
     [["retitle", "speed"], "Faster"],
     [["section", "speed", "Outcome"], "Very fast."],
   ]);
+});
+
+test("revise_plan refuses a run not waiting at plan approval or a protected-path step, and sends a valid plan to the board", async () => {
+  const posts: [string, object][] = [];
+  using.tracker = trackerClient(async () => JSON.stringify(ITEM));
+
+  using.boardAct = async (item, body) => {
+    posts.push([item, body]);
+  };
+
+  const waiting = (kind: string) => (async () => ({ v: { status: "suspended", waiting: { step: "plan", kind, message: "m" } } })) as unknown as typeof using.runOf;
+  const plan = { summary: "Scope\n1. src/a.ts: fail fast.", tests: "a_test.go" };
+
+  using.runOf = waiting("outcome-approval");
+  const notThere = await call("revise_plan", { id: "speed", plan });
+  assert.equal(notThere.result.isError, true);
+  assert.match(notThere.result.content[0].text, /not waiting at plan approval: it waits on .*\(outcome-approval\)/);
+
+  using.runOf = waiting("plan-approval");
+  const guarded = await call("revise_plan", { id: "speed", plan: { summary: "1. Edit .factory/docs/context.md", tests: "t" } });
+  assert.equal(guarded.result.isError, true);
+  assert.match(guarded.result.content[0].text, /edits \.factory\/docs\/context\.md/);
+  assert.equal((await call("revise_plan", { id: "speed", plan: { summary: " ", tests: "t" } })).result.isError, true);
+  assert.equal(posts.length, 0);
+
+  const sent = await call("revise_plan", { id: "speed", plan });
+  assert.equal(sent.result.content[0].text, "Sent to the board: the card shows the revised plan for your approval.");
+  const { tokenOf } = await import("../src/board.ts");
+  assert.deepEqual(posts, [["speed", { token: tokenOf({ step: "plan", kind: "plan-approval", message: "m" }), action: "plan", ...plan, agent: true }]]);
 });
