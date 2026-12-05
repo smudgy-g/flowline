@@ -41,7 +41,10 @@ test("ADRs are read from the base branch and committed alone, numbered on from t
     join(base, ".factory/docs/primitives.yaml"),
     "# Building blocks\nversion: 1\ngroups:\n  - id: jobs\n    name: Background work\nprimitives:\n  # --- jobs\n  - id: cron\n    group: jobs\n    name: cron\n    summary: timed work\n    code: [src/cron/]\n    adrs: [.factory/docs/adrs/0001-use-cron.md]\n  - id: job-queue\n    group: jobs\n    name: job queue\n    summary: slow work\n    code: [src/jobs/]\n    adrs: [.factory/docs/adrs/0003-a-queue.md]\n",
   );
-  await writeFile(join(base, ".factory/docs/context.md"), "- basket: an order\n");
+  await writeFile(
+    join(base, ".factory/docs/context.yaml"),
+    "# Terms\nversion: 1\nterms:\n  - id: basket\n    term: Basket\n    meaning: an order\n    adrs: []\n  # carts are baskets\n  - id: cart\n    term: Cart\n    meaning: a basket\n    adrs: []\n",
+  );
   await adr(base, "0001-use-cron.md", ADR("0001: Use cron"));
   await adr(base, "0002-no-queue.md", ADR("0002: No queue", "superseded by 0003"));
   await adr(base, "0003-a-queue.md", ADR("0003: A queue"));
@@ -77,9 +80,9 @@ test("ADRs are read from the base branch and committed alone, numbered on from t
   );
   assert.match(known.adrTemplate, /^# NNNN: Short title/, "no project template: the package's");
   assert.match(known.primitives ?? "", /name: job queue/);
-  assert.equal(known.context, "- basket: an order");
+  assert.match(known.context ?? "", /id: basket/);
   const none = await realOps.knowledge(bare);
-  assert.deepEqual([none.adrs, none.primitives, none.retired, none.context], [[], "", "", ""], "missing files: nothing");
+  assert.deepEqual([none.adrs, none.primitives, none.retired, none.context, none.retiredTerms], [[], "", "", "", ""], "missing files: nothing");
 
   const slack = { id: "slack-client", group: "msg", groupName: "Messaging", name: "slack client", summary: "every Slack call", code: ["src/slack/"], docs: [], adrs: [".factory/docs/adrs/0005-retry-slack-by-hand.md"] };
 
@@ -87,6 +90,11 @@ test("ADRs are read from the base branch and committed alone, numbered on from t
     worktree,
     ["# NNNN: Retry Slack by hand\n\n- **Status:** accepted\n- **Date:** YYYY-MM-DD\n\n## Decision\n\nNo automatic retry."],
     [slack, { id: "cron", retire: { reason: "the queue runs timed work" } }],
+    [
+      { id: "order", term: "Order", meaning: "a paid basket", adrs: [] },
+      { id: "basket", term: "Basket", meaning: "an order before checkout", not: "an order", adrs: [], update: true },
+      { id: "cart", retire: { reason: "it is a basket" } },
+    ],
     "42-item",
   );
 
@@ -94,8 +102,8 @@ test("ADRs are read from the base branch and committed alone, numbered on from t
   assert.equal(git(worktree, "rev-parse", "HEAD^"), coder, "after the coder's change");
   assert.equal(
     git(worktree, "diff", "--name-only", "HEAD^", "HEAD"),
-    ".factory/docs/adrs/0005-retry-slack-by-hand.md\n.factory/docs/primitives.yaml\n.factory/docs/retired/primitives.yaml",
-    "the ADR, the catalog and the retired entries, nothing else",
+    ".factory/docs/adrs/0005-retry-slack-by-hand.md\n.factory/docs/context.yaml\n.factory/docs/primitives.yaml\n.factory/docs/retired/context.yaml\n.factory/docs/retired/primitives.yaml",
+    "the ADR, the catalog, the glossary and the retired entries and terms, nothing else",
   );
   const today = new Date().toISOString().slice(0, 10);
   assert.equal(
@@ -107,16 +115,40 @@ test("ADRs are read from the base branch and committed alone, numbered on from t
     await readFile(join(worktree, ".factory/docs/retired/primitives.yaml"), "utf8"),
     `# Primitives retired by Flowline work items, moved here from ../primitives.yaml with when, by which item and\n# why. Kept for their history and never path-checked; their ids stay taken.\n\nversion: 1\nprimitives:\n  - id: cron\n    group: jobs\n    name: cron\n    summary: timed work\n    code:\n      - src/cron/\n    adrs:\n      - .factory/docs/adrs/0001-use-cron.md\n    retired: ${today}\n    item: 42-item\n    reason: the queue runs timed work\n`,
   );
+  assert.equal(
+    await readFile(join(worktree, ".factory/docs/context.yaml"), "utf8"),
+    "# Terms\nversion: 1\nterms:\n  - id: basket\n    term: Basket\n    meaning: an order before checkout\n    not: an order\n    adrs: []\n  # carts are baskets\n  - id: order\n    term: Order\n    meaning: a paid basket\n    adrs: []\n",
+    "updated in place, the retired term moved out with its comment kept, the new one added at the end",
+  );
+  assert.equal(
+    await readFile(join(worktree, ".factory/docs/retired/context.yaml"), "utf8"),
+    `# Terms retired by Flowline work items, moved here from ../context.yaml with when, by which item and why. Kept\n# for their history; their ids stay taken.\n\nversion: 1\nterms:\n  - id: cart\n    term: Cart\n    meaning: a basket\n    adrs: []\n    retired: ${today}\n    item: 42-item\n    reason: it is a basket\n`,
+  );
   assert.equal(git(root, "--git-dir", "origin.git", "rev-parse", "42-item"), head, "pushed");
   const text = await readFile(join(worktree, ".factory/docs/adrs/0005-retry-slack-by-hand.md"), "utf8");
   assert.match(text, /^# 0005: Retry Slack by hand\n/);
   assert.match(text, /\*\*Date:\*\* \d{4}-\d{2}-\d{2}\n/);
 
   // An id the catalog or the retired file lists is not added again; with nothing new, there is no commit.
-  const same = await realOps.commitAdrs(worktree, [], [slack, { ...slack, id: "cron", group: "jobs" }], "42-item");
+  const same = await realOps.commitAdrs(
+    worktree,
+    [],
+    [slack, { ...slack, id: "cron", group: "jobs" }],
+    [{ id: "cart", term: "Cart", meaning: "back", adrs: [] }, { id: "gone", retire: { reason: "r" } }],
+    "42-item",
+  );
+
   assert.deepEqual(
     same,
-    { head, skipped: ["add slack-client: the catalog already lists slack-client", "add cron: .factory/docs/retired/primitives.yaml lists cron, and ids stay taken"] },
+    {
+      head,
+      skipped: [
+        "add slack-client: the catalog already lists slack-client",
+        "add cron: .factory/docs/retired/primitives.yaml lists cron, and ids stay taken",
+        "add cart: .factory/docs/retired/context.yaml lists cart, and ids stay taken",
+        "retire gone: the glossary no longer lists gone",
+      ],
+    },
     "no commit for a duplicate entry",
   );
 
@@ -134,6 +166,7 @@ test("ADRs are read from the base branch and committed alone, numbered on from t
       { ...entry, id: "cache", name: "cache", summary: "memoised lookups", code: ["src/cache/"] },
       { ...entry, id: "toast", group: "ui", name: "toast", summary: "errors", code: ["src/toast/"] },
     ],
+    [],
     "42-item",
   );
 

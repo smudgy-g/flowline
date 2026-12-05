@@ -20,7 +20,12 @@ import {
 } from "./config.ts";
 import { sandboxClient } from "./sandbox.ts";
 import { offlineAcceptance, withSetupCheckout } from "./ops.ts";
-import { CONTEXT_PATH, parsePrimitives, PRIMITIVES_PATH } from "./rules.ts";
+import {
+  CONTEXT_PATH,
+  parsePrimitives,
+  parseTerms,
+  PRIMITIVES_PATH,
+} from "./rules.ts";
 import {
   fail,
   info,
@@ -351,7 +356,7 @@ export function changesSummary(
   ].join("\n");
 }
 
-/** A docs proposal at a glance: each catalog entry's name, id, group and code, context.md's headings with their terms, and the files. */
+/** A docs proposal at a glance: each catalog entry's name, id, group and code, each glossary term with its id, and the files. */
 export function docsSummary(
   primitives: string,
   context: string,
@@ -363,21 +368,8 @@ export function docsSummary(
   const group = (id: string) =>
     ("groups" in catalog && catalog.groups.find((g) => g.id === id)?.name) || id;
 
-  // One line per term (the docs-setup skill), so a term is any line that is not blank or a heading.
-  const areas: Array<[string, number]> = [];
-
-  for (const line of context.split("\n")) {
-    const heading = /^#{1,6}\s+(.+)/.exec(line);
-
-    if (heading) areas.push([heading[1]!.trim(), 0]);
-    else if (line.trim()) {
-      if (!areas.length) areas.push(["", 0]);
-
-      areas.at(-1)![1]++;
-    }
-  }
-
-  const terms = (n: number) => `${n} term${n === 1 ? "" : "s"}`;
+  const parsed = parseTerms(context);
+  const terms = Array.isArray(parsed) ? parsed : [];
 
   return [
     `${PRIMITIVES_PATH}: ${entries.length} entr${entries.length === 1 ? "y" : "ies"}`,
@@ -386,12 +378,8 @@ export function docsSummary(
     ).map(
       (l) => `  ${l}`,
     ),
-    `${CONTEXT_PATH}: ${terms(areas.reduce((n, [, c]) => n + c, 0))}`,
-    ...table(
-      areas
-        .filter(([name, count]) => name && count)
-        .map(([name, count]) => [name, terms(count)]),
-    ).map((l) => `  ${l}`),
+    `${CONTEXT_PATH}: ${terms.length} term${terms.length === 1 ? "" : "s"}`,
+    ...terms.map((t) => `  ${t.term} (${t.id})`),
     ...(files.length ? [`writes ${files.join(", ")}`] : []),
   ].join("\n");
 }
@@ -714,7 +702,7 @@ export async function addSection(
 }
 
 /**
- * `flowline setup docs`: an agent proposes the primitives catalog and context.md, building on the project's agent
+ * `flowline setup docs`: an agent proposes the primitives catalog and the glossary (context.yaml), building on the project's agent
  * instructions, or proposes a general AGENTS.md when it has none; written only if you agree. Flowline adds its own
  * marked section to the instructions: to the proposed AGENTS.md, or to the project's own file on a separate yes.
  */
@@ -754,6 +742,13 @@ export function setupDocs(deps?: Deps) {
             if (left.length)
               return `Docs setup writes only ${files.join(", ")}; it also left: ${left.join(", ")}`;
 
+            const terms = parseTerms(
+              await readFile(join(dir, CONTEXT_PATH), "utf8").catch(() => ""),
+            );
+
+            if (!Array.isArray(terms))
+              return `${CONTEXT_PATH} is invalid:\n${terms.error}`;
+
             if (own) return "";
 
             const agents = join(dir, "AGENTS.md");
@@ -780,7 +775,7 @@ export function setupDocs(deps?: Deps) {
         (written["AGENTS.md"]
           ? "\nAGENTS.md ends with the Flowline section"
           : ""),
-      passed: "the catalog is valid",
+      passed: "the catalog and glossary are valid",
     },
     async () => (own ? addSection(own, deps?.ask) : undefined),
     undefined,

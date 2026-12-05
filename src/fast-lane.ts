@@ -30,6 +30,7 @@ import {
   draftPrBody,
   parseFindings,
   catalogEntries,
+  termEntries,
   retiredSection,
   validChanges,
   reviewPrompt,
@@ -47,6 +48,9 @@ import {
   ADR_DRAFT,
   CatalogChange,
   catalogLine,
+  termLine,
+  TermChange,
+  TERMS_USE,
   markUpdates,
   PRIMITIVES_USE,
   type AdrFile,
@@ -109,7 +113,8 @@ export type Ops = {
   /** A stack member split into more PRs: the stack inserts `parts` after it when it finishes. */
   recordSplit(base: string, member: string, parts: string[]): Promise<void>;
   /**
-   * The project's ADRs, ADR template, primitives catalog and context.md at a base-branch commit, pinned like the
+   * The project's ADRs, ADR template, primitives catalog and glossary (each with its retired file) at a base-branch
+   * commit, pinned like the
    * acceptance inputs: a task can't change the knowledge it is judged by. A missing file or folder: "" or none.
    */
   knowledge(at: string): Promise<{
@@ -118,16 +123,19 @@ export type Ops = {
     primitives?: string;
     retired?: string;
     context?: string;
+    retiredTerms?: string;
   }>;
   /**
    * Commits approved ADR drafts (numbered after the base branch's) and catalog changes (an update replaces its entry
    * in place, an add goes after its group's entries, a retire moves its entry to RETIRED_PATH stamped with `item`)
-   * alone on the pushed branch, and pushes; returns the head and why any catalog change was skipped.
+   * and glossary changes (the same, a term retired to RETIRED_TERMS_PATH) alone on the pushed branch, and pushes;
+   * returns the head and why any catalog or glossary change was skipped.
    */
   commitAdrs(
     worktree: string,
     drafts: string[],
     primitives: CatalogChange[],
+    terms: TermChange[],
     item: string,
   ): Promise<{ head: string; skipped: string[] }>;
   /** Adds an entry to the work item's written history (in its worktree). */
@@ -237,6 +245,8 @@ export const LaneState = z.object({
   proposedPrimitives: z.array(z.unknown()).optional(),
   /** Catalog changes confirmed with the outcome, committed with the ADRs (read through validChanges). */
   primitives: z.array(z.unknown()).optional(),
+  /** Glossary changes approved with a plan, committed with the ADRs (read through validChanges). */
+  terms: z.array(z.unknown()).optional(),
   /** The commit that added them, once pushed. */
   adrCommit: z.string().optional(),
   /** The coder's last reply: why it stopped, what it skipped. Shown on the card. */
@@ -293,9 +303,10 @@ const Resume = z.object({
   plan: PlanSchema.optional(),
   /** With plan: the developer's own agent wrote it (`flowline mcp` revise_plan). */
   agent: z.boolean().optional(),
-  /** With plan: the ADR drafts and catalog entries to attach instead of the earlier plan's ([] drops them). */
+  /** With plan: the ADR drafts, catalog and glossary changes to attach instead of the earlier plan's ([] drops them). */
   adrs: z.array(z.string().trim().regex(ADR_DRAFT)).optional(),
   primitives: z.array(CatalogChange).optional(),
+  terms: z.array(TermChange).optional(),
   approve: z
     .boolean()
     .optional()
@@ -401,6 +412,8 @@ const draftText = (d: NonNullable<ReturnType<typeof parsePlan>>) =>
     d.adrs.length && `Drafted ADRs:\n\n${d.adrs.join("\n\n")}`,
     d.newPrimitives.length &&
       `Proposed catalog changes:\n${d.newPrimitives.map(catalogLine).join("\n")}`,
+    d.newTerms.length &&
+      `Proposed glossary changes:\n${d.newTerms.map(termLine).join("\n")}`,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -595,11 +608,12 @@ export function createFastLane(ops: Ops) {
         if (resumeData.baseline)
           state = await moveBaseline(state, resumeData.baseline);
 
-        // Approving the plan approves the ADRs drafted from the human's answers with it; its catalog entries stay
-        // proposed until the outcome confirms them against the change.
+        // Approving the plan approves the ADRs drafted from the human's answers with it, and its glossary changes
+        // (no code to check them against); its catalog entries stay proposed until the outcome confirms them.
         const adrs = (suspendData.adrs as string[] | undefined) ?? [];
 
         const primitives = validChanges(suspendData.newPrimitives);
+        const terms = validChanges(suspendData.newTerms, TermChange);
 
         await ops.record(
           state.worktree,
@@ -612,6 +626,8 @@ export function createFastLane(ops: Ops) {
               `ADRs to commit on delivery:\n\n${adrs.join("\n\n")}`,
             primitives.length &&
               `Catalog changes proposed, checked against the change when you approve the outcome:\n${primitives.map(catalogLine).join("\n")}`,
+            terms.length &&
+              `Glossary changes to commit on delivery:\n${terms.map(termLine).join("\n")}`,
           ]
             .filter(Boolean)
             .join("\n\n"),
@@ -628,6 +644,7 @@ export function createFastLane(ops: Ops) {
             ...(state.proposedPrimitives ?? []),
             ...primitives,
           ],
+          terms: [...(state.terms ?? []), ...terms],
         });
         return { ok: true, approved: false };
       }
@@ -657,16 +674,25 @@ export function createFastLane(ops: Ops) {
         const proposed =
           resumeData.primitives ?? validChanges(earlier.newPrimitives);
 
+        const terms =
+          resumeData.terms ?? validChanges(earlier.newTerms, TermChange);
+
         const carried =
           (!resumeData.adrs && adrs.length > 0) ||
-          (!resumeData.primitives && proposed.length > 0);
+          (!resumeData.primitives && proposed.length > 0) ||
+          (!resumeData.terms && terms.length > 0);
+
+        const known: { primitives?: string; context?: string } =
+          proposed.length || terms.length
+            ? await ops.knowledge(state.baseline)
+            : {};
 
         const newPrimitives = markUpdates(
           proposed,
-          proposed.length
-            ? catalogEntries((await ops.knowledge(state.baseline)).primitives ?? "")
-            : [],
+          catalogEntries(known.primitives ?? ""),
         );
+
+        const newTerms = markUpdates(terms, termEntries(known.context ?? ""));
 
         if (resumeData.agent)
           await ops.record(
@@ -677,6 +703,8 @@ export function createFastLane(ops: Ops) {
               adrs.length && `ADRs attached:\n\n${adrs.join("\n\n")}`,
               newPrimitives.length &&
                 `Catalog changes attached:\n${newPrimitives.map(catalogLine).join("\n")}`,
+              newTerms.length &&
+                `Glossary changes attached:\n${newTerms.map(termLine).join("\n")}`,
             ]
               .filter(Boolean)
               .join("\n\n"),
@@ -688,6 +716,7 @@ export function createFastLane(ops: Ops) {
           plan: resumeData.plan,
           adrs,
           newPrimitives,
+          newTerms,
           ...(carried && { carried: true }),
         });
       }
@@ -821,7 +850,7 @@ export function createFastLane(ops: Ops) {
         adrs: adrSection(known.adrs),
         answers: state.answers ?? [],
         template: known.adrTemplate,
-        docs: [docsSection(known, PRIMITIVES_USE.plan), retiredSection(known.retired)]
+        docs: [docsSection(known, PRIMITIVES_USE.plan, TERMS_USE), retiredSection(known)]
           .filter(Boolean)
           .join("\n\n"),
         protectedPaths: config.paths.protected,
@@ -963,6 +992,7 @@ export function createFastLane(ops: Ops) {
           return entry ? `${entry.name} (${id})` : id;
         }),
         newPrimitives: markUpdates(drafted.newPrimitives, catalog),
+        newTerms: markUpdates(drafted.newTerms, termEntries(known.context ?? "")),
         ...(reviews && {
           findings: reviews.findings,
           proposedPrs: reviews.proposed,
@@ -1562,10 +1592,11 @@ export function createFastLane(ops: Ops) {
       // ADRs if that ever happens.
       const adrs = state.adrs ?? [];
       const primitives = validChanges(state.primitives);
+      const terms = validChanges(state.terms, TermChange);
       const stale = (state.primitives?.length ?? 0) - primitives.length;
 
       if (
-        (adrs.length || primitives.length) &&
+        (adrs.length || primitives.length || terms.length) &&
         !state.adrCommit &&
         !state.prUrl
       ) {
@@ -1573,6 +1604,7 @@ export function createFastLane(ops: Ops) {
           state.worktree,
           adrs,
           primitives,
+          terms,
           state.issue?.number ?? state.workItem,
         );
 
@@ -1589,11 +1621,12 @@ export function createFastLane(ops: Ops) {
         if (skipped.length)
           await ops.record(
             state.worktree,
-            `Skipped ${skipped.length} catalog change${skipped.length > 1 ? "s" : ""}`,
+            `Skipped ${skipped.length} catalog or glossary change${skipped.length > 1 ? "s" : ""}`,
             skipped.join("\n"),
           );
 
-        const applied = primitives.length - committed.skipped.length;
+        const applied =
+          primitives.length + terms.length - committed.skipped.length;
 
         if (adrs.length || applied)
           await ops.record(
@@ -1602,7 +1635,7 @@ export function createFastLane(ops: Ops) {
               adrs.length &&
                 `${adrs.length} approved ADR${adrs.length > 1 ? "s" : ""}`,
               applied &&
-                `${applied} catalog change${applied > 1 ? "s" : ""}`,
+                `${applied} catalog or glossary change${applied > 1 ? "s" : ""}`,
             ]
               .filter(Boolean)
               .join(" and ")}`,

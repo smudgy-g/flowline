@@ -1,6 +1,6 @@
 # Spec: agent knowledge — docs, decisions, templates and MCP
 
-Status: direction agreed 2026-12-03; build-order slices 1 (ADRs), 3 (friction form; an ADR, `context.md` or `primitives.yaml` change from an entry not yet), 4 (primitives catalog and `context.md`), 5 (MCP for the developer's agent) and the spike (6) done; slice 2 partly (the item and stack schema, not the PR template). Builds on [ready work items](spec-ready-items.md). Build order at the end.
+Status: direction agreed 2026-12-03; build-order slices 1 (ADRs), 3 (friction form; an ADR, `context.yaml` or `primitives.yaml` change from an entry not yet), 4 (primitives catalog and `context.yaml`), 5 (MCP for the developer's agent) and the spike (6) done; slice 2 partly (the item and stack schema, not the PR template). Builds on [ready work items](spec-ready-items.md). Build order at the end.
 
 **The developer defines the work, Flowline proves it.** The developer and their own agent write the work: items, plans, acceptance criteria, decisions. Flowline proves it: sandbox, checks, gates, a tester's check the coder never sees, approval and acceptance. Documentation is what lets agents do both well, so Flowline keeps it, serves it and improves it.
 
@@ -22,13 +22,12 @@ Status: direction agreed 2026-12-03; build-order slices 1 (ADRs), 3 (friction fo
 ```text
 .factory/docs/
   adrs/            decisions: 0001-short-title.md …
-  context.md       the project's terms and what they mean
+  context.yaml     the project's terms and what they mean (section 4)
   primitives.yaml  building blocks to reuse (section 4)
   retired/
     primitives.yaml  entries a plan retired: when, by which item and why (section 4)
+    context.yaml     terms a plan retired, the same way
 ```
-
-Next, not built: `context.md` becomes `context.yaml`, and `retired/` will also hold the terms a plan retires (`retired/context.yaml`).
 
 It is in `.factory/**`, which `paths.protected` already blocks, so no task can edit it. Changes arrive only as separate commits Flowline adds after the human approves them (as the ready-items spec does for regression checks), and they are pinned from the base branch like acceptance inputs: a work item cannot change the knowledge it is judged by. Every role reads it: today as readable files, later through MCP.
 
@@ -117,7 +116,7 @@ primitives:
 - Reviewers get it and flag new code that duplicates a listed primitive.
 - An ADR that says "no" names the primitive that covers the need (`adrs` links back).
 
-**How it is set up.** `flowline setup docs`, the same pattern as `flowline setup sandbox`: an agent reads the repository and proposes `primitives.yaml` and `context.md`; nothing is written until the human confirms; the agent can write only those proposal files and runs nothing. A project with no catalog works as today.
+**How it is set up.** `flowline setup docs`, the same pattern as `flowline setup sandbox`: an agent reads the repository and proposes `primitives.yaml` and `context.yaml`; nothing is written until the human confirms; the agent can write only those proposal files and runs nothing. A project with no catalog works as today.
 
 **How it stays current: add, update, retire.** A plan proposes catalog changes in one list (`newPrimitives`), each keyed by id:
 
@@ -125,9 +124,28 @@ primitives:
 - **Update:** a whole entry under a listed id, when the change makes the entry wrong. Flowline marks a proposal whose id the base branch's catalog lists as an update; the planner cannot set it.
 - **Retire:** `{ id, retire: { reason } }`, when the change deletes the entry's code or makes it obsolete. Before adding, the planner checks the retired list and says why a retired purpose is back.
 
-The card, `read_item` and `revise_plan` show each as `add <id>`, `update <id>` or `retire <id>: reason`. At the outcome gate an add is kept when one of its `code` roots is added or modified on the task branch; an update is kept unless the change deletes one of its roots (then the entry should be retired, and the human is told so); a retire is always kept, shown to the human. Approving the outcome keeps the passing changes; the others are dropped and noted in the item's history, and a sent-back outcome checks them again at the next gate. On delivery Flowline applies them in the ADR commit: an add goes after its group's entries, an update replaces its entry in place (other entries, their order and comments kept), and a retire moves the entry to `.factory/docs/retired/primitives.yaml` (created when missing: `version: 1`, `primitives:`) with `retired: <date>`, `item: <work item id>` and `reason`, its `adrs` kept. A change whose id is gone by then, or an add whose id either file lists, is skipped with a note in the item's history. Changing `context.md` from a plan is not built.
+The card, `read_item` and `revise_plan` show each as `add <id>`, `update <id>` or `retire <id>: reason`. At the outcome gate an add is kept when one of its `code` roots is added or modified on the task branch; an update is kept unless the change deletes one of its roots (then the entry should be retired, and the human is told so); a retire is always kept, shown to the human. Approving the outcome keeps the passing changes; the others are dropped and noted in the item's history, and a sent-back outcome checks them again at the next gate. On delivery Flowline applies them in the ADR commit: an add goes after its group's entries, an update replaces its entry in place (other entries, their order and comments kept), and a retire moves the entry to `.factory/docs/retired/primitives.yaml` (created when missing: `version: 1`, `primitives:`) with `retired: <date>`, `item: <work item id>` and `reason`, its `adrs` kept. A change whose id is gone by then, or an add whose id either file lists, is skipped with a note in the item's history.
 
 `flowline check docs` (cheap, no agent) reports a catalog that does not parse, `code`, `docs` and `adrs` paths that do not resolve, `adrs` entries that are not ADR files or are superseded, ids both live and retired, and `superseded by` links that do not resolve. Retired entries must parse but are not path-checked: their code is gone on purpose.
+
+**The glossary.** **Built.** `.factory/docs/context.yaml` holds the project's terms in the same pattern, without groups or code:
+
+```yaml
+# .factory/docs/context.yaml
+# What this is, and when to update it: only when a term is added, its meaning changes or it is retired.
+version: 1
+terms:
+  - id: basket
+    term: Basket
+    meaning: An order before checkout; the code's Basket, the docs' "cart".
+    not: an order, which is a paid basket
+    adrs: []
+```
+
+- `id` is kebab-case, unique across the glossary and `retired/context.yaml`, and never changes. `adrs` is required, as in the catalog, and is `[]` for most terms; `not` is optional.
+- Every role gets it one line per term. The planner also gets the retired terms as a short list, and proposes changes in `newTerms`, shaped like catalog changes: a whole term to add or update (Flowline marks an update by id), or `{ id, retire: { reason } }`. The card, `read_item` and `revise_plan` (`terms`) show them the same way.
+- A term has no code to check at the outcome gate, so approving the plan approves its glossary changes, like its ADRs. On delivery they go into the ADR commit: an add at the end, an update in place, a retire moved to `retired/context.yaml` with `retired`, `item` and `reason`.
+- `flowline check docs` reports a glossary or retired file that does not parse, `adrs` that do not resolve or are superseded, and ids both live and retired. A leftover `context.md` is reported with a note to convert it; there is no automatic migration.
 
 ## 5. Friction form
 
@@ -141,7 +159,7 @@ What slowed the run down, collected for every item, so the docs and the setup ge
 ```text
 Friction:
 - missing-doc: no doc says which tests need the database running
-- wrong-doc: context.md calls it "order", the code calls it "basket"
+- wrong-doc: context.yaml calls it "order", the code calls it "basket"
 ```
 
 Kinds: `missing-doc`, `wrong-doc`, `unclear-item`, `setup`, `tooling`, or `none`. At most three. Doc kinds are fixed in `.factory/docs/`, `unclear-item` in the item and its template, `setup` and `tooling` in the sandbox setup or Flowline itself. Measured signals are trusted more than reports; a report is a lead, not a fact.
@@ -150,7 +168,7 @@ Kinds: `missing-doc`, `wrong-doc`, `unclear-item`, `setup`, `tooling`, or `none`
 
 - The item's records (`items/<id>/friction.json` in the state directory) and its card.
 - A board view across items, grouped by kind, so the same missing doc reported five times stands out.
-- From any entry the human can turn it into a work item, an ADR, or a `context.md` or `primitives.yaml` change. Nothing is changed automatically: a fix starts only with a human click.
+- From any entry the human can turn it into a work item, an ADR, or a `context.yaml` or `primitives.yaml` change. Nothing is changed automatically: a fix starts only with a human click.
 
 **Factory friction** (about Flowline itself, for example a sandbox step that keeps failing) is kept apart from project friction. The human marks which it is on the card; `setup` and `tooling` default to factory friction, the rest to project friction. The human can send it as an issue to Flowline's GitHub repository: the board shows the exact issue text first, stripped of project content (paths, code, item text), and creates it with the host's `gh` login only on a click.
 
@@ -203,7 +221,7 @@ Coding agents run in the item's sandbox instead of on the host, so the sandbox, 
 4. **Models:** first "the same model for every role?"; only if not, a choice per role. A choice is an **agent and a model**, since a model needs an agent that can run it; the list shows only the selected agents' models, grouped by agent (`opencode models` and `pi --list-models` list theirs; Claude Code and Codex use a shipped list plus free entry). Several agents allow review by a different model family and fallbacks across providers. Each role's choice is confirmed by one tiny call through the real sandbox path.
 5. **Sandbox:** today's `flowline setup sandbox`, run by the chosen agent.
 6. **Acceptance:** today's `flowline setup acceptance`.
-7. **Docs:** `flowline setup docs` proposes `primitives.yaml` and `context.md` (section 4), building on the project's own agent instructions file (`AGENTS.md`, `CLAUDE.md` or `.github/copilot-instructions.md`) without changing it, or, when there is none, also proposing a short, general root `AGENTS.md`.
+7. **Docs:** `flowline setup docs` proposes `primitives.yaml` and `context.yaml` (section 4), building on the project's own agent instructions file (`AGENTS.md`, `CLAUDE.md` or `.github/copilot-instructions.md`) without changing it, or, when there is none, also proposing a short, general root `AGENTS.md`.
 8. **Secrets** (optional): secrets the project's tests need, as host and header; setup runs `sbx secret set-custom` attached to the terminal, and Flowline binds them to each item's sandbox (section 7).
 9. **Server:** `flowline server start`.
 
@@ -225,6 +243,6 @@ Coding agents run in the item's sandbox instead of on the host, so the sandbox, 
 ## Open questions
 
 - Does **Door: one-way** change anything beyond the PR body (force the standard lane, mark the approval)?
-- Should `context.md` be its own file or a section of ADRs? Kody keeps terms separate; `grill-with-docs` uses `CONTEXT.md`.
+- Should `context.yaml` be its own file or a section of ADRs? Kody keeps terms separate; `grill-with-docs` uses `CONTEXT.md`.
 - Later, should repeated friction of one kind propose a doc fix on its own (ladder rung 13, cleanup agents)? For now, only on a click.
 - Pluggable steps: a step as a command with JSON in and out, like the tracker and acceptance adapters. Far future; meanwhile, keep each step's inputs and outputs explicit when it is touched.
