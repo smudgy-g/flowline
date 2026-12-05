@@ -685,9 +685,9 @@ test("a refused draft the planner fixes on its retry waits for approval; a writt
   assert.match(v.waiting!.message, /refused[\s\S]*\.factory\/docs\/context\.md/);
 
   const good = { summary: "1. src/a.ts: fail fast.", tests: "t" };
-  v = await resume(fx(), id, { plan: good });
+  v = await resume(fx(), id, { plan: good, agent: true });
   assert.deepEqual(v.waiting?.plan, good);
-  assert.deepEqual(world.history.slice(2), ["The plan was refused"]);
+  assert.deepEqual(world.history.slice(2), ["The plan was refused", "Your agent revised the plan"]);
 });
 
 const json = (findings: object[]) =>

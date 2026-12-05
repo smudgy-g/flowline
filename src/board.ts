@@ -236,7 +236,7 @@ async function friction(item?: string) {
   return f ? { item: item!, ...withScopes(f) } : undefined;
 }
 
-const tokenOf = (waiting: RunView["waiting"]) =>
+export const tokenOf = (waiting: RunView["waiting"]) =>
   sha256(JSON.stringify(waiting));
 
 export async function card(
@@ -350,6 +350,8 @@ function resumeDataFor(
     design?: string;
     parts?: string;
     baseline?: string;
+    /** With plan: the developer's agent wrote it (`flowline mcp` revise_plan). */
+    agent?: boolean;
   },
 ): ResumeData {
   const decision =
@@ -406,13 +408,17 @@ function resumeDataFor(
       ? { retry: true, note: body.why.trim() }
       : { retry: true };
 
+  // The board writes a plan at the plan wait; the developer's agent may also revise one waiting for approval.
   if (
     body.action === "plan" &&
-    kind === "plan" &&
+    (kind === "plan" || (kind === "plan-approval" && body.agent)) &&
     body.summary?.trim() &&
     body.tests?.trim()
   )
-    return { plan: { summary: body.summary.trim(), tests: body.tests.trim() } };
+    return {
+      plan: { summary: body.summary.trim(), tests: body.tests.trim() },
+      ...(body.agent && { agent: true }),
+    };
 
   if (body.action === "design" && kind === "design" && body.design?.trim())
     return { design: body.design.trim() };
@@ -1000,6 +1006,7 @@ export function boardRoutes(factory: () => Factory) {
           design?: string;
           parts?: string;
           baseline?: string;
+          agent?: boolean;
         }>();
 
         const v = await view(factory(), runId);

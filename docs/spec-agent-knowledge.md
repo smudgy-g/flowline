@@ -138,7 +138,7 @@ Kinds: `missing-doc`, `wrong-doc`, `unclear-item`, `setup`, `tooling`, or `none`
 
 ## 6. MCP: one server, two audiences
 
-The developer's agent's server is `flowline mcp`, over stdio (built; [docs/mcp.md](mcp.md)). Built for items: read one with its run (plan, waits, findings) and correct its title and sections through the tracker; correcting a stack's sections works the same way. Not yet: correcting a plan or an acceptance definition. The coding agent's tools (slice 7) still need a network endpoint the sandbox's MCP gateway can reach, proposed from the board process on loopback.
+The developer's agent's server is `flowline mcp`, over stdio (built; [docs/mcp.md](mcp.md)). Built for items: read one with its run (plan, waits, findings) and correct its title and sections through the tracker; correcting a stack's sections works the same way. A plan waiting for approval is corrected with `revise_plan`, which sends it to the running board for the developer to approve. An acceptance definition is the item's criteria, corrected with `update_item`; the tester's per-item check is not built yet (ready-items spec). The coding agent's tools (slice 7) still need a network endpoint the sandbox's MCP gateway can reach, proposed from the board process on loopback.
 
 | Tool | Developer's agent | Coding agent in the sandbox |
 | --- | --- | --- |

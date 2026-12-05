@@ -12,7 +12,8 @@ const recordFile = join(stateRoot, 'board.json');
 type Record = { pid: number; port: number; identity: string };
 const url = (port: number) => `http://localhost:${port}/board`;
 
-async function owned(): Promise<Record | null> {
+/** The board started for this project, if it is still the one running. */
+export async function owned(): Promise<Record | null> {
   const record = await readFile(recordFile, 'utf8').then(s => JSON.parse(s) as Record, () => null);
 
   if (!record || !Number.isInteger(record.port) || !Number.isInteger(record.pid) || !record.identity) return null;
