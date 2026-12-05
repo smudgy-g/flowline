@@ -388,6 +388,13 @@ footer {
   text-align: center;
 }
 
+[hidden] {
+  display: none !important;
+}
+#overlay {
+  position: relative;
+  z-index: 10;
+}
 .scrim {
   position: fixed;
   inset: 0;
@@ -430,62 +437,285 @@ footer {
 }
 .top {
   display: flex;
-  gap: 12px;
+  gap: 16px;
   align-items: flex-start;
-  padding: 18px 22px;
-  border-bottom: 1px solid var(--line);
+  padding: 18px 24px 14px;
+}
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  font: 11.5px var(--mono);
+  color: var(--muted);
+}
+.meta a {
+  color: var(--muted);
+  text-decoration: none;
+}
+.meta a:hover {
+  color: var(--green-light);
 }
 .top h2 {
   margin: 0;
-  font-size: 17px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--strong);
+  overflow-wrap: anywhere;
 }
-.top .sub {
+.eyebrow {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--muted);
-  font-size: 13px;
+  margin-bottom: 4px;
+}
+.top:has(.eyebrow) {
+  border-bottom: 1px solid var(--line);
+}
+.top:has(.eyebrow) h2 {
+  font-size: 18px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chips:empty {
+  display: none;
+}
+.chip.mono {
+  font-family: var(--mono);
 }
 .close {
   margin-left: auto;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: none;
-  border: 0;
-  color: var(--muted);
-  font-size: 22px;
+  border: 1px solid var(--line-btn);
+  border-radius: 8px;
+  color: var(--text-2);
   cursor: pointer;
-  line-height: 1;
 }
-.steps {
+.close:hover {
+  color: var(--text);
+}
+.close .icon-svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* The card's five stages as bars. */
+.stepper {
+  list-style: none;
+  margin: 0;
+  padding: 0 24px 14px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.stepper li {
   display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-  padding: 12px 22px 0;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  --bar: var(--raised);
 }
-.steps span {
+.stepper .bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bar);
+}
+.stepper .name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 12px;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: var(--raised);
+  font-weight: 600;
   color: var(--muted);
 }
-.steps .ok {
+.stepper .sub {
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stepper li:not([class=""]) .name {
+  color: var(--strong);
+}
+.stepper .ok {
+  --bar: var(--green);
+}
+.stepper .ok .icon-svg {
   color: var(--green);
 }
-.steps .now {
-  color: var(--bg);
-  background: var(--blue);
-  font-weight: 600;
+.stepper .running {
+  --bar: var(--blue);
 }
-.steps .you {
-  color: var(--bg);
+.stepper .running .icon-svg {
+  color: var(--blue);
+}
+.stepper .needs {
+  --bar: var(--amber);
+}
+.stepper .stuck {
+  --bar: var(--red);
+}
+.stepper .paused {
+  --bar: var(--grey);
+}
+
+/* Now: what the card is doing or asking, and today's actions for it. */
+.now-box {
+  margin: 0 24px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line-card);
+  background: var(--card);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  line-height: 1.55;
+  --tone: var(--text);
+}
+.now-box.running {
+  background: var(--blue-box);
+  border-color: var(--blue-line);
+  --tone: var(--blue-light);
+}
+.now-box.needs {
+  background: var(--amber-box);
+  border-color: var(--amber-line);
+  --tone: var(--amber-light);
+}
+.now-box.done {
+  background: var(--green-box);
+  border-color: var(--green-line);
+  --tone: var(--green-light);
+}
+.now-box.stuck {
+  background: var(--red-box);
+  border-color: var(--red-line);
+  --tone: var(--red-light);
+}
+.now-box.paused {
+  --tone: var(--text-2);
+}
+.now-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--tone);
+}
+.now-title .icon-svg {
+  width: 14px;
+  height: 14px;
+}
+.now-box .ask b {
+  color: var(--tone);
+}
+.now-box pre.diff {
+  max-height: 340px;
+  overflow-y: auto;
+  border: 1px solid var(--line-card);
+  border-radius: 8px;
+  background: var(--bg);
+}
+/* A note in the box's own colour is just its text. */
+.now-box.running > .why.blue,
+.now-box.done > .why.green,
+.now-box.stuck > .why.red {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--text-2);
+}
+.now-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.now-actions:empty,
+#item-changed:empty {
+  display: none;
+}
+.now-actions textarea {
+  order: -1;
+  flex: 1 1 100%;
+  min-height: 72px;
+}
+.now-actions .field {
+  margin: 0;
+  flex: 1 1 100%;
+}
+.now-box.needs .btn.primary {
   background: var(--amber);
-  font-weight: 600;
+  border-color: var(--amber);
+  color: var(--on-amber);
 }
-.steps .bad {
-  color: var(--bg);
-  background: var(--red);
+.now-box:not(.done, .needs) .btn.primary {
+  font-weight: 500;
+  background: var(--raised-2);
+  border-color: var(--line-btn);
+  color: var(--text);
+}
+details .field {
+  margin: 10px 0;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  padding: 14px 24px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+}
+.tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 12px;
+  margin-bottom: -1px;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--grey);
+  font: inherit;
   font-weight: 600;
+  cursor: pointer;
+}
+.tabs [aria-selected="true"] {
+  color: var(--strong);
+  border-bottom-color: var(--green);
+}
+.tabs .count {
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--text-2);
+  font-size: 11px;
 }
 .content {
-  padding: 20px 32px 28px;
-  font-size: 15px;
+  padding: 18px 24px 24px;
+  font-size: 13.5px;
   line-height: 1.55;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -493,17 +723,14 @@ footer {
   flex: 1;
   align-content: start;
 }
-.ask {
-  font-size: 15px;
-}
 .ask b {
-  color: var(--amber);
+  color: var(--amber-light);
 }
 .why {
   background: var(--card);
   border-left: 3px solid var(--amber);
   padding: 10px 14px;
-  border-radius: 4px;
+  border-radius: 8px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -610,9 +837,6 @@ pre.diff .h {
   display: flex;
   gap: 10px;
 }
-.open-diff .btn {
-  text-decoration: none;
-}
 .checks {
   display: flex;
   gap: 16px;
@@ -626,12 +850,21 @@ pre.diff .h {
   display: flex;
   gap: 10px;
   align-items: center;
+  justify-content: flex-end;
   flex-wrap: wrap;
   position: sticky;
   bottom: 0;
+  margin-top: auto;
   background: var(--panel);
-  padding: 12px 22px;
+  padding: 14px 24px;
   border-top: 1px solid var(--line);
+}
+.btn.quiet-red {
+  margin-right: auto;
+  padding: 0 6px;
+  background: none;
+  border: 0;
+  color: var(--red-light);
 }
 .actions:empty {
   display: none;
@@ -656,8 +889,8 @@ pre.design {
   max-height: 50vh;
   overflow-y: auto;
 }
-.actions .error {
-  color: var(--red);
+.error {
+  color: var(--red-light);
   width: 100%;
   font-size: 13px;
 }
@@ -683,30 +916,39 @@ pre.design {
 .btn.outline:hover {
   color: var(--text);
 }
-button.primary {
+.btn.primary {
   font-weight: 600;
   background: var(--green);
   color: var(--on-green);
   border-color: var(--green);
 }
-button:disabled {
+a.btn.primary:hover {
+  color: var(--on-green);
+}
+.btn:disabled {
   opacity: 0.5;
   cursor: default;
 }
 input,
-textarea {
+textarea,
+select {
   font: inherit;
   padding: 8px 10px;
-  border-radius: 6px;
+  border-radius: 9px;
   border: 1px solid var(--line-btn);
   background: var(--bg);
   color: var(--text);
 }
+:is(input, textarea, select):focus {
+  outline: none;
+  border-color: var(--green);
+}
 .field {
   display: block;
-  margin: 14px 0;
-  color: var(--muted);
+  margin: 0;
+  color: var(--text-2);
   font-size: 12px;
+  font-weight: 500;
 }
 .field input,
 .field textarea {
@@ -719,15 +961,41 @@ textarea {
 .field textarea {
   font: 13px var(--mono);
 }
-.actions textarea {
-  order: -1;
-  flex: 1 1 100%;
-  min-height: 72px;
-}
 textarea {
   width: 100%;
   min-height: 90px;
   resize: vertical;
+}
+.md h3:first-child {
+  margin-top: 0;
+}
+.md h3 {
+  margin-top: 14px;
+}
+.md p {
+  white-space: normal;
+  margin: 6px 0;
+}
+.md ul,
+.md ol {
+  margin: 6px 0;
+  padding-left: 22px;
+}
+.md pre {
+  background: var(--card);
+  border: 1px solid var(--line-card);
+  border-radius: 8px;
+  padding: 10px 12px;
+  overflow-x: auto;
+}
+.md pre code {
+  background: none;
+  padding: 0;
+}
+.history {
+  white-space: pre-wrap;
+  font-size: 12.5px;
+  color: var(--text-2);
 }
 code {
   font: 12px var(--mono);
@@ -741,64 +1009,96 @@ code {
   max-width: 760px;
   width: 100%;
   margin: 0 auto;
-  gap: 4px;
+  gap: 18px;
 }
 .field .hint {
-  display: block;
-  margin-top: 2px;
+  color: var(--faint);
+  font-weight: 400;
+}
+.field .hint::before {
+  content: " · ";
 }
 .field select {
   display: block;
   margin-top: 6px;
-  font: inherit;
-  padding: 8px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--line-btn);
-  background: var(--bg);
-  color: var(--text);
+  height: 38px;
+  padding: 0 10px;
 }
 .form .field textarea {
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 1.5;
   min-height: 0;
+  padding: 10px 12px;
+}
+.form .field input {
+  height: 40px;
+  padding: 0 12px;
 }
 .rows {
   display: grid;
   gap: 6px;
-  margin: 6px 0;
+  margin: 8px 0;
 }
+/* A list entry, styled as the design's criteria rows. */
 .row {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 6px 0 12px;
+  background: #16181c;
+  border: 1px solid var(--line-card);
+  border-radius: 9px;
 }
-.row input {
+.row::before {
+  content: "✓";
+  color: var(--green);
+  font-weight: 700;
+}
+.row:focus-within {
+  border-color: var(--green);
+}
+.form .row input {
   flex: 1;
   margin: 0;
-  font-size: 14px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
 }
 .icon {
   background: none;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: 6px;
   color: var(--muted);
   cursor: pointer;
-  padding: 0 10px;
+  height: 26px;
+  padding: 0 8px;
   font: inherit;
 }
 .icon:hover {
   color: var(--text);
 }
 .btn.small {
-  height: 28px;
+  height: 30px;
   padding: 0 10px;
   font-size: 12px;
+}
+.check input {
+  display: inline;
+  width: auto;
+  height: auto;
+  margin: 0;
+  accent-color: var(--green);
 }
 .check {
   display: flex;
   gap: 8px;
   align-items: center;
   color: var(--text);
-  font-size: 14px;
+  font-size: 13px;
+  margin: 12px 0;
 }
 #new-members {
   counter-reset: pr;
@@ -808,16 +1108,20 @@ code {
 }
 .member {
   counter-increment: pr;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 4px 14px 10px;
+  background: var(--card);
+  border: 1px solid var(--line-card);
+  border-radius: 12px;
+  padding: 4px 14px 12px;
   position: relative;
 }
 .member legend::before {
   content: "PR " counter(pr);
-  color: var(--muted);
-  font-size: 12px;
+  color: var(--violet-light);
+  font: 600 11px var(--mono);
   padding: 0 4px;
+}
+.member .field {
+  margin-top: 8px;
 }
 .member-tools {
   position: absolute;

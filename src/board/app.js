@@ -1,13 +1,3 @@
-const STAGES = [
-  "Plan",
-  "Code",
-  "Tests",
-  "Review",
-  "Your OK",
-  "UAT",
-  "Draft PR",
-];
-
 const esc = (s) =>
   String(s ?? "").replace(
     /[&<>"']/g,
@@ -32,6 +22,94 @@ const ago = (t) => {
       : m < 1440
         ? `${Math.floor(m / 60)} h ${m % 60} min`
         : `${Math.floor(m / 1440)} d`;
+};
+
+// The work item's Markdown, escaped first: headings, lists, fenced code, `code`, **bold** and http(s) links only.
+const inlineMd = (s) =>
+  esc(s)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+    .replace(
+      /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
+      '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>',
+    );
+
+function md(text) {
+  const out = [];
+
+  let para = [],
+    list = null,
+    code = null;
+
+  const flush = () => {
+    if (para.length) out.push(`<p>${inlineMd(para.join(" "))}</p>`);
+
+    if (list) out.push(`</${list}>`);
+
+    para = [];
+    list = null;
+  };
+
+  for (const line of String(text ?? "").split("\n")) {
+    if (code) {
+      if (/^\s*```/.test(line)) {
+        out.push(`<pre><code>${esc(code.join("\n"))}</code></pre>`);
+        code = null;
+      } else code.push(line);
+
+      continue;
+    }
+
+    const h = /^#{1,6}\s+(.*)$/.exec(line);
+    const li = /^\s*(?:([-*+])|\d+[.)])\s+(.*)$/.exec(line);
+
+    if (/^\s*```/.test(line)) {
+      flush();
+      code = [];
+    } else if (h) {
+      flush();
+      out.push(`<h3>${inlineMd(h[1])}</h3>`);
+    } else if (li) {
+      const tag = li[1] ? "ul" : "ol";
+
+      if (list !== tag) {
+        flush();
+        out.push(`<${tag}>`);
+        list = tag;
+      }
+
+      out.push(`<li>${inlineMd(li[2])}</li>`);
+    } else if (!line.trim()) flush();
+    else {
+      if (list) flush();
+
+      para.push(line.trim());
+    }
+  }
+
+  if (code) out.push(`<pre><code>${esc(code.join("\n"))}</code></pre>`);
+
+  flush();
+  return `<div class="md">${out.join("")}</div>`;
+}
+
+// The card view's tabs. While a card's detail is built, tab() collects each section under its tab and leaves the rest
+// (the ask, the status, the error) for the Now box.
+const TABS = {
+  brief: "Brief",
+  plan: "Plan",
+  changes: "Changes",
+  friction: "Friction",
+  history: "History",
+};
+
+let tabbed = {},
+  openTab = null;
+
+const tab = (name, html) => {
+  if (html) tabbed[name] = (tabbed[name] ?? "") + html;
+
+  return "";
 };
 
 /** A step running longer than this is probably stuck (a full test suite takes about 15 min, UAT about 20). */
@@ -223,6 +301,13 @@ const STATUS_ICON = {
   paused: ICON("M8 5v14M16 5v14"),
 };
 
+const laneChip = (c) =>
+  c.column === "Items"
+    ? c.stack
+      ? '<span class="chip stack">Stack</span>'
+      : ""
+    : `<span class="chip">${c.standard ? "Standard" : "Fast"}</span>`;
+
 // The title is the card's button; its ::after covers the card, so the tracker link above it still opens on its own.
 const cardHtml = (c) => {
   const since =
@@ -230,34 +315,26 @@ const cardHtml = (c) => {
       ? ago(c.since)
       : "";
 
-  const lane =
-    c.column === "Items"
-      ? c.stack
-        ? '<span class="chip stack">Stack</span>'
-        : ""
-      : `<span class="chip">${c.standard ? "Standard" : "Fast"}</span>`;
-
   return `
   <article class="card ${c.kind}">
     <div class="card-top">${c.column === "Stacks" ? STACK_ICON : ""}<span>${esc(c.issue)}</span>${since ? `<span>· ${esc(since)}</span>` : ""}${c.url ? `<span>·</span><a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">tracker</a>` : ""}${c.many && c.column !== "Items" ? `<span>· ${esc(c.factory)}</span>` : ""}<span class="col">${esc(c.column)}</span></div>
     <button class="title" onclick="openCard('${esc(c.id)}')">${esc(c.title)}</button>
-    <div class="card-status">${lane}<span class="status">${STATUS_ICON[c.kind] ?? ""}${c.kind === "needs" ? "Needs you: " : ""}${esc(c.status)}${c.sandbox ? ` · Sandbox: ${esc(c.sandbox)}` : ""}</span></div>
+    <div class="card-status">${laneChip(c)}<span class="status">${STATUS_ICON[c.kind] ?? ""}${c.kind === "needs" ? "Needs you: " : ""}${esc(c.status)}${c.sandbox ? ` · Sandbox: ${esc(c.sandbox)}` : ""}</span></div>
   </article>`;
 };
 
+const TICK = ICON("M5 12l5 5 9-11");
+
+// The five board stages as bars: done before the card's, its own in the colour of its kind, grey after.
 function stepsBar(c) {
   if (c.column === "Items" || c.column === "Stacks") return "";
 
-  const at = STAGES.indexOf(c.column);
+  const at = BOARD_STAGES.findIndex((st) => st.columns.includes(c.column));
 
-  const cls = (n) =>
-    n < at || c.kind === "done"
-      ? "ok"
-      : n > at
-        ? ""
-        : { needs: "you", running: "now", stuck: "bad" }[c.kind];
-
-  return `<div class="steps">${STAGES.map((s, n) => `<span class="${cls(n)}">${s}${cls(n) === "ok" ? " ✓" : ""}</span>`).join("")}</div>`;
+  return `<ol class="stepper">${BOARD_STAGES.map((st, n) => {
+    const cls = n < at || c.kind === "done" ? "ok" : n > at ? "" : c.kind;
+    return `<li class="${cls}"><span class="bar"></span><span class="name">${cls === "ok" ? TICK : (STATUS_ICON[cls] ?? "")}${st.name}</span><span class="sub">${n === at ? `${esc(c.column)} · ${esc(c.status)}` : st.columns.join(" · ")}</span></li>`;
+  }).join("")}</ol>`;
 }
 
 // The standard lane's reviewer findings at a plan or design gate: what is still open after its automatic revisions.
@@ -284,9 +361,12 @@ const termChangeLine = (t) =>
     : `${t.update ? "update" : "add"} <code>${esc(t.id)}</code>: <b>${esc(t.term)}</b>: ${esc(t.meaning)}${t.not ? ` Not: ${esc(t.not)}` : ""}`;
 
 function planBlock(plan) {
-  return plan
-    ? `<h3>What changes</h3><p>${esc(plan.summary)}</p><h3>How it's tested</h3><p>${esc(plan.tests)}</p>`
-    : "";
+  return tab(
+    "plan",
+    plan
+      ? `<h3>What changes</h3><p>${esc(plan.summary)}</p><h3>How it's tested</h3><p>${esc(plan.tests)}</p>`
+      : "",
+  );
 }
 
 // The work item's written history (.agents/artefacts/factory/history.md in its worktree), newest first.
@@ -300,34 +380,43 @@ function historyBlock(c) {
     .filter((entry) => entry.trim())
     .reverse();
 
-  return `<details><summary>History: ${entries.length} entries, newest first</summary><div style="padding:0 12px 12px;max-height:420px;overflow:auto;white-space:pre-wrap;font-size:12px">${entries.map((entry) => esc(entry.trim())).join("\n\n")}</div></details>`;
+  return tab(
+    "history",
+    `<p class="muted">${entries.length} entries, newest first</p><div class="history">${entries.map((entry) => esc(entry.trim())).join("\n\n")}</div>`,
+  );
 }
 
 function stepsBlock(c) {
   const steps = c.lane?.steps,
     done = c.lane?.stepsDone ?? 0;
 
-  return steps?.length
-    ? `<details><summary>Coder steps: ${Math.min(done, steps.length)} of ${steps.length} given</summary><div style="padding:0 12px 12px">${steps.map((t, i) => `<p>${i < done ? "✓" : "·"} ${esc(t)}</p>`).join("")}</div></details>`
-    : "";
+  return tab(
+    "changes",
+    steps?.length
+      ? `<details><summary>Coder steps: ${Math.min(done, steps.length)} of ${steps.length} given</summary><div style="padding:0 12px 12px">${steps.map((t, i) => `<p>${i < done ? "✓" : "·"} ${esc(t)}</p>`).join("")}</div></details>`
+      : "",
+  );
 }
 
 function coderBlock(c) {
-  return c.lane?.coderReply
-    ? `<details><summary>What the coder said last</summary><div style="padding:0 12px 12px"><p>${esc(c.lane.coderReply)}</p></div></details>`
-    : "";
+  return tab(
+    "changes",
+    c.lane?.coderReply
+      ? `<details><summary>What the coder said last</summary><div style="padding:0 12px 12px"><p>${esc(c.lane.coderReply)}</p></div></details>`
+      : "",
+  );
 }
 
-function issueBlock(c) {
-  return c.lane?.issueBody
-    ? `<details><summary>The issue</summary><div style="padding:0 12px 12px"><p>${esc(c.lane.issueBody)}</p></div></details>`
-    : "";
-}
+// The work item, on the Brief tab.
+const issueBlock = (body) => tab("brief", body ? md(body) : "");
 
 function membersBlock(s) {
   if (!s?.members?.length) return "";
 
-  return `<h3>PRs in order · on <code>${esc(s.branch)}</code></h3><ol class="members">${s.members.map((m, i) => `<li class="${i < s.current ? "done" : i === s.current ? "now" : ""}">${esc(m.title)}${m.byHand ? ' <span class="tag test">by hand</span>' : ""}${m.number ? ` <a href="https://github.com/{{repo}}/issues/${m.number}" target="_blank">#${m.number}</a>` : ""}${i < s.current ? " ✓" : ""}</li>`).join("")}</ol>`;
+  return tab(
+    "plan",
+    `<h3>PRs in order · on <code>${esc(s.branch)}</code></h3><ol class="members">${s.members.map((m, i) => `<li class="${i < s.current ? "done" : i === s.current ? "now" : ""}">${esc(m.title)}${m.byHand ? ' <span class="tag test">by hand</span>' : ""}${m.number ? ` <a href="https://github.com/{{repo}}/issues/${m.number}" target="_blank">#${m.number}</a>` : ""}${i < s.current ? " ✓" : ""}</li>`).join("")}</ol>`,
+  );
 }
 
 // The stack's final check (acceptance level, own check, every merged check), or why there is none.
@@ -346,19 +435,21 @@ function stackDetail(c) {
   const w = c.waiting ?? {},
     s = c.stack;
 
-  const designBlock = s?.design
-    ? `<details><summary>The approved design</summary><pre class="design">${esc(s.design)}</pre></details>`
-    : "";
+  const designBlock = () =>
+    tab(
+      "plan",
+      s?.design
+        ? `<details><summary>The approved design</summary><pre class="design">${esc(s.design)}</pre></details>`
+        : "",
+    );
 
-  const issue = s?.issueBody
-    ? `<details><summary>The issue</summary><div style="padding:0 12px 12px"><p>${esc(s.issueBody)}</p></div></details>`
-    : "";
+  const issue = () => issueBlock(s?.issueBody);
 
   if (w.kind === "design")
     return [
       `<div class="ask"><b>Agree the stack's technical design.</b> One design for every PR: the data model, shared shapes, and what each PR reuses. Every PR's plan must follow it, and it goes into each sub-issue. Write it with the driver, or here.</div>
      ${w.message?.includes("\n") ? `<div class="why">${esc(w.message.split("\n").slice(1).join("\n"))}</div>` : ""}
-     <textarea id="design" style="min-height:320px;font:13px/1.5 var(--mono)">${esc(w.draft ?? "")}</textarea>${membersBlock(s)}${issue}`,
+     ${tab("plan", `<textarea id="design" style="min-height:320px;font:13px/1.5 var(--mono)">${esc(w.draft ?? "")}</textarea>`)}${membersBlock(s)}${issue()}`,
       `<button class="btn primary" onclick="act('design')">Save design</button><span class="muted">You'll approve it next. Approving creates the sub-issues.</span>`,
     ];
 
@@ -366,7 +457,7 @@ function stackDetail(c) {
     const proposed = w.proposed ?? [];
     return [
       `<div class="ask">Every PR in this stack follows this design. <b>Approve it</b>, or say what to change. Approving creates the stack branch and one sub-issue per PR.</div>
-     <pre class="design">${esc(w.design)}</pre>${s?.acceptance ? `<div class="why">${esc(s.acceptance.note)} After the last PR, a final check runs it on the finished stack branch${s.acceptance.level === "off" ? "; at off there is none" : s.acceptance.level === "full" ? ", with the stack's own check below and every merged check" : ", with every merged check"}.</div>` : ""}${itemCheckBlock(c, s?.check)}${reviewBlock(w)}${membersBlock(s)}${proposed.length ? `<h3>The reviewers' proposed PR list</h3><ol class="members">${proposed.map((m) => `<li>${esc(m.title)}${m.byHand ? ' <span class="tag test">by hand</span>' : ""}</li>`).join("")}</ol>` : ""}${issue}`,
+     ${tab("plan", `<pre class="design">${esc(w.design)}</pre>${s?.acceptance ? `<div class="why">${esc(s.acceptance.note)} After the last PR, a final check runs it on the finished stack branch${s.acceptance.level === "off" ? "; at off there is none" : s.acceptance.level === "full" ? ", with the stack's own check below and every merged check" : ", with every merged check"}.</div>` : ""}${itemCheckBlock(c, s?.check)}${reviewBlock(w)}`)}${membersBlock(s)}${tab("plan", proposed.length ? `<h3>The reviewers' proposed PR list</h3><ol class="members">${proposed.map((m) => `<li>${esc(m.title)}${m.byHand ? ' <span class="tag test">by hand</span>' : ""}</li>`).join("")}</ol>` : "")}${issue()}`,
       (s?.check
         ? `<label class="field">A note goes to<select id="send-to"><option value="driver">the design</option><option value="tester">the tester (the check)</option></select></label>`
         : "") +
@@ -386,19 +477,19 @@ function stackDetail(c) {
 
   if (w.kind === "by-hand")
     return [
-      `<div class="ask"><b>Do this step by hand</b>, then click Done. The factory doesn't do it (migrations, for example).</div><div class="why">${esc(w.message)}</div>${membersBlock(s)}${designBlock}`,
+      `<div class="ask"><b>Do this step by hand</b>, then click Done. The factory doesn't do it (migrations, for example).</div><div class="why">${esc(w.message)}</div>${membersBlock(s)}${designBlock()}`,
       `<button class="btn primary" onclick="act('approve')">Done</button>`,
     ];
 
   if (w.kind === "final-failed")
     return [
-      `<div class="ask">${esc(w.message)}</div><h3>What failed</h3><pre class="diff">${esc(w.detail ?? "")}</pre>${w.failed?.length ? `<p>Failing checks: ${w.failed.map((n) => `<code>${esc(n)}</code>`).join(", ")}</p>` : ""}${finalBlock(s)}${itemCheckBlock(c, s?.check)}${membersBlock(s)}${designBlock}`,
+      `<div class="ask">${esc(w.message)}</div><h3>What failed</h3><pre class="diff">${esc(w.detail ?? "")}</pre>${w.failed?.length ? `<p>Failing checks: ${w.failed.map((n) => `<code>${esc(n)}</code>`).join(", ")}</p>` : ""}${finalBlock(s)}${tab("plan", itemCheckBlock(c, s?.check))}${membersBlock(s)}${designBlock()}`,
       `<textarea id="why" rows="3" placeholder="Optional: a note for the fix PR"></textarea><button class="btn primary" onclick="act('fix-pr')">Add a fix PR</button><button class="btn" onclick="act('retry')">Run the final check again</button>`,
     ];
 
   if (w.kind === "member-running")
     return [
-      `<div class="why blue">${esc(w.message)}</div>${membersBlock(s)}${designBlock}`,
+      `<div class="why blue">${esc(w.message)}</div>${membersBlock(s)}${designBlock()}`,
       `<button class="btn" onclick="act('retry')">Check again</button><span class="muted">Clean up does this for you.</span>`,
     ];
 
@@ -407,12 +498,12 @@ function stackDetail(c) {
       c.merged
         ? `<div class="why green"><b>Accepted into {{base}}.</b> Clean up closes the work item and removes the card. The delivered change and its members stay in your tracker. The merge is on origin: <code>git pull</code> to get it in your own checkout.</div>${membersBlock(s)}`
         : `<div class="why green">Every member is merged into <code>${esc(s?.branch)}</code>, and the change into {{base}} is delivered. Review and merge it yourself.</div>${finalBlock(s)}${membersBlock(s)}`,
-      (c.merged
+      c.merged
         ? `<button class="btn primary" onclick="cleanUp(false)">Clean up</button>`
-        : "") +
-        (c.prUrl
-          ? `<a class="btn${c.merged ? "" : " primary"}" style="text-decoration:none;padding:8px 16px;border-radius:6px" href="${esc(c.prUrl)}" target="_blank">Open the change</a>`
-          : ""),
+        : "",
+      c.prUrl
+        ? `<a class="btn${c.merged ? "" : " primary"}" href="${esc(c.prUrl)}" target="_blank">Open the change</a>`
+        : "",
     ];
 
   if (c.kind === "running")
@@ -429,7 +520,7 @@ function detail(c) {
 
   if (c.column === "Items" && c.stack)
     return [
-      `<div class="ask">A stack, not started. Starting reads its PR list; then you agree one technical design for the whole stack. Approving the design creates the sub-issues, and the PRs run one after another.</div><pre class="design" id="item-body">Reading the work item…</pre>`,
+      `<div class="ask">A stack, not started. Starting reads its PR list; then you agree one technical design for the whole stack. Approving the design creates the sub-issues, and the PRs run one after another.</div>${tab("brief", '<div id="item-body" class="muted">Reading the work item…</div>')}`,
       startButtons(c, "Start stack"),
     ];
 
@@ -441,7 +532,7 @@ function detail(c) {
 
   if (c.column === "Items")
     return [
-      `<div class="ask">Not started. Starting reads the work item and sets up a run; then you agree a plan.</div><pre class="design" id="item-body">Reading the work item…</pre>`,
+      `<div class="ask">Not started. Starting reads the work item and sets up a run; then you agree a plan.</div>${tab("brief", '<div id="item-body" class="muted">Reading the work item…</div>')}`,
       startButtons(c, "Start"),
     ];
 
@@ -449,8 +540,8 @@ function detail(c) {
     return [
       `${overdue(c) ? `<div class="why red"><b>This is taking much longer than usual.</b> Check the worker and the latest output below. Tests are stopped after 40 min.</div>` : ""}
      <div class="why blue">${esc(c.status)}${ago(c.since) && ago(c.since) !== "just now" ? ` for ${esc(ago(c.since))}` : ""}. Nothing for you to do yet; the card moves when it's done.${c.lane?.cycles ? `\nBuild round ${c.lane.cycles}.` : ""}</div>
-     ${c.column === "UAT" ? acceptanceBlock(c) : ""}${c.column === "Tests" ? `<h3>Live output</h3><pre class="diff" id="log" style="max-height:340px;overflow-y:auto;border:1px solid var(--line);border-radius:6px"></pre>` : ""}
-     ${historyBlock(c)}${stepsBlock(c)}${coderBlock(c)}${planBlock(c.lane?.plan)}${issueBlock(c)}`,
+     ${c.column === "UAT" ? acceptanceBlock(c) : ""}${tab("changes", c.column === "Tests" ? `<h3>Live output</h3><pre class="diff" id="log" style="max-height:340px;overflow-y:auto;border:1px solid var(--line);border-radius:6px"></pre>` : "")}
+     ${historyBlock(c)}${stepsBlock(c)}${coderBlock(c)}${planBlock(c.lane?.plan)}${issueBlock(c.lane?.issueBody)}`,
       "",
     ];
 
@@ -462,23 +553,26 @@ function detail(c) {
       (c.merged
         ? `<button class="btn primary" onclick="cleanUp(false)">Clean up</button>`
         : "") +
-        (c.prUrl
-          ? `<a class="btn${c.merged || c.githubRepo ? "" : " primary"}" style="text-decoration:none;padding:8px 16px;border-radius:6px" href="${esc(c.prUrl)}" target="_blank">${c.githubRepo ? "Open delivery note" : "Open the change"}</a>`
-          : "") +
+        (!c.githubPrUrl && c.githubRepo && !c.merged
+          ? `<button class="btn primary" onclick="openGithubPr()">Create draft PR…</button>`
+          : ""),
+      (c.prUrl
+        ? `<a class="btn${c.merged || c.githubRepo ? "" : " primary"}" href="${esc(c.prUrl)}" target="_blank">${c.githubRepo ? "Open delivery note" : "Open the change"}</a>`
+        : "") +
         (c.githubPrUrl
-          ? `<a class="btn primary" style="text-decoration:none;padding:8px 16px;border-radius:6px" href="${esc(c.githubPrUrl)}" target="_blank" rel="noopener noreferrer">Open GitHub PR</a>`
-          : c.githubRepo && !c.merged
-            ? `<button class="btn primary" onclick="openGithubPr()">Create draft PR…</button>`
-            : "") +
-        (c.merged ? "" : abandonButton),
+          ? `<a class="btn primary" href="${esc(c.githubPrUrl)}" target="_blank" rel="noopener noreferrer">Open GitHub PR</a>`
+          : ""),
     ];
 
   if (w.kind === "plan")
     return [
       `<div class="ask"><b>Agree a plan.</b> The planner couldn't write one. Write it here (what changes, and how it's tested), or ask the driver.</div>
      ${w.message?.includes("\n") ? `<div class="why">${esc(w.message.split("\n").slice(1).join("\n"))}</div>` : ""}
-     <h3>What changes</h3><textarea id="summary">${esc(c.lane?.plan?.summary)}</textarea>
-     <h3>How it's tested</h3><textarea id="tests">${esc(c.lane?.plan?.tests)}</textarea>${issueBlock(c)}`,
+     ${tab(
+       "plan",
+       `<h3>What changes</h3><textarea id="summary">${esc(c.lane?.plan?.summary)}</textarea>
+     <h3>How it's tested</h3><textarea id="tests">${esc(c.lane?.plan?.tests)}</textarea>`,
+     )}${issueBlock(c.lane?.issueBody)}`,
       `<button class="btn primary" onclick="act('plan')">Save plan</button><span class="muted">You'll approve it next.</span>`,
     ];
 
@@ -491,8 +585,11 @@ function detail(c) {
 
     const member = /^stack\//.test(c.lane?.base ?? "");
     return [
-      `<div class="ask">${w.given ? "This is your plan, as written: the planner checked it and changed nothing. <b>Approve it</b>, or correct the item (or answer below) and send it back; the planner checks it again." : "This is what the coder will be told to do. <b>Approve it</b>, or send it back with what to change; the planner revises it."}</div>${w.itemProblems?.length ? `<div class="why red"><b>The corrected item can't be used yet.</b> This plan is still from the run's earlier copy. Fix the item, then send the plan back again.${w.itemProblems.map((p) => `<p>• ${esc(p)}</p>`).join("")}</div>` : ""}${w.scope ? `<div class="why">This PR is one part of a split: <b>${esc(w.scope)}</b></div>` : ""}${checkBlock(w)}${sizeBlock(w, member)}${acceptanceBlock(c)}${itemCheckBlock(c)}${w.questions?.length ? `<h3>Open questions (the plan uses the defaults given)</h3>${w.questions.map((q) => `<p>• ${esc(q)}</p>`).join("")}` : ""}${reviewBlock(w)}${planBlock(w.plan)}${w.reliedOn?.length ? `<p class="muted">Relies on ADRs ${esc(w.reliedOn.join(", "))}.</p>` : ""}${w.usesPrimitives?.length ? `<p class="muted">Uses primitives: ${esc(w.usesPrimitives.join(", "))}.</p>` : ""}${w.carried ? `<div class="why"><b>Drafted with an earlier plan.</b> The ADRs, catalog and glossary changes below came with the plan this one replaced: check they still match it before you approve.</div>` : ""}${w.adrs?.length ? `<h3>Decisions to record: approving the plan approves ${w.adrs.length > 1 ? "these ADRs" : "this ADR"}, committed when the change is delivered</h3>${w.adrs.map((a) => `<div class="why" style="white-space:pre-wrap">${esc(a)}</div>`).join("")}` : ""}${w.newPrimitives?.length ? `<h3>Catalog changes: proposed with the plan, confirmed when you approve the outcome (an added entry's code must be in the change), then committed with the ADRs; a retired entry moves to retired/primitives.yaml</h3>${w.newPrimitives.map((p) => `<div class="why">${changeLine(p)}</div>`).join("")}` : ""}${w.newTerms?.length ? `<h3>Glossary changes: approving the plan approves them, committed with the ADRs; a retired term moves to retired/context.yaml</h3>${w.newTerms.map((t) => `<div class="why">${termChangeLine(t)}</div>`).join("")}` : ""}
-     <details${proposed.length ? " open" : ""}><summary>${w.proposedPrs?.length ? "The reviewers propose splitting this into PRs" : slices.length ? "Split into the planner's PRs" : "Split this into PRs"}</summary><div style="padding:0 12px 12px"><p class="muted">One PR per line, in order. ${member ? "This card keeps the first and replans for it; the rest become sub-issues right after it when it finishes." : "The item becomes a stack of these PRs: each its own card and PR into the stack's branch, shipped to the base branch as one when all are merged. This plan is the stack's design, and each PR gets its own plan for you to approve."} A planner's PR keeps its share of the criteria; one of your own gets all of the item's.</p><textarea id="parts" rows="4">${esc(proposed.map((p, i) => `${i + 1}. ${p}`).join("\n"))}</textarea><button class="btn" onclick="act('split')">Split into PRs</button></div></details>${issueBlock(c)}`,
+      `<div class="ask">${w.given ? "This is your plan, as written: the planner checked it and changed nothing. <b>Approve it</b>, or correct the item (or answer below) and send it back; the planner checks it again." : "This is what the coder will be told to do. <b>Approve it</b>, or send it back with what to change; the planner revises it."}</div>${w.itemProblems?.length ? `<div class="why red"><b>The corrected item can't be used yet.</b> This plan is still from the run's earlier copy. Fix the item, then send the plan back again.${w.itemProblems.map((p) => `<p>• ${esc(p)}</p>`).join("")}</div>` : ""}${w.scope ? `<div class="why">This PR is one part of a split: <b>${esc(w.scope)}</b></div>` : ""}${checkBlock(w)}${sizeBlock(w, member)}${tab("plan", `${acceptanceBlock(c)}${itemCheckBlock(c)}${w.questions?.length ? `<h3>Open questions (the plan uses the defaults given)</h3>${w.questions.map((q) => `<p>• ${esc(q)}</p>`).join("")}` : ""}${reviewBlock(w)}`)}${planBlock(w.plan)}${tab(
+        "plan",
+        `${w.reliedOn?.length ? `<p class="muted">Relies on ADRs ${esc(w.reliedOn.join(", "))}.</p>` : ""}${w.usesPrimitives?.length ? `<p class="muted">Uses primitives: ${esc(w.usesPrimitives.join(", "))}.</p>` : ""}${w.carried ? `<div class="why"><b>Drafted with an earlier plan.</b> The ADRs, catalog and glossary changes below came with the plan this one replaced: check they still match it before you approve.</div>` : ""}${w.adrs?.length ? `<h3>Decisions to record: approving the plan approves ${w.adrs.length > 1 ? "these ADRs" : "this ADR"}, committed when the change is delivered</h3>${w.adrs.map((a) => `<div class="why" style="white-space:pre-wrap">${esc(a)}</div>`).join("")}` : ""}${w.newPrimitives?.length ? `<h3>Catalog changes: proposed with the plan, confirmed when you approve the outcome (an added entry's code must be in the change), then committed with the ADRs; a retired entry moves to retired/primitives.yaml</h3>${w.newPrimitives.map((p) => `<div class="why">${changeLine(p)}</div>`).join("")}` : ""}${w.newTerms?.length ? `<h3>Glossary changes: approving the plan approves them, committed with the ADRs; a retired term moves to retired/context.yaml</h3>${w.newTerms.map((t) => `<div class="why">${termChangeLine(t)}</div>`).join("")}` : ""}
+     <details${proposed.length ? " open" : ""}><summary>${w.proposedPrs?.length ? "The reviewers propose splitting this into PRs" : slices.length ? "Split into the planner's PRs" : "Split this into PRs"}</summary><div style="padding:0 12px 12px"><p class="muted">One PR per line, in order. ${member ? "This card keeps the first and replans for it; the rest become sub-issues right after it when it finishes." : "The item becomes a stack of these PRs: each its own card and PR into the stack's branch, shipped to the base branch as one when all are merged. This plan is the stack's design, and each PR gets its own plan for you to approve."} A planner's PR keeps its share of the criteria; one of your own gets all of the item's.</p><textarea id="parts" rows="4">${esc(proposed.map((p, i) => `${i + 1}. ${p}`).join("\n"))}</textarea><button class="btn" onclick="act('split')">Split into PRs</button></div></details>`,
+      )}${issueBlock(c.lane?.issueBody)}`,
       (c.lane?.check
         ? `<label class="field">A note goes to<select id="send-to"><option value="planner">the planner (the plan)</option><option value="tester">the tester (the check)</option><option value="both">both</option></select></label>`
         : "") +
@@ -510,7 +607,7 @@ function detail(c) {
 
   if (w.kind === "check-approval")
     return [
-      `<div class="ask">${esc(w.message)}</div>${itemCheckBlock(c)}${historyBlock(c)}${planBlock(c.lane?.plan)}`,
+      `<div class="ask">${esc(w.message)}</div>${tab("changes", itemCheckBlock(c))}${historyBlock(c)}${planBlock(c.lane?.plan)}`,
       decision(
         "Approve check",
         "To send it back to the tester instead, say what to change",
@@ -520,7 +617,7 @@ function detail(c) {
 
   if (w.kind === "check-failed")
     return [
-      `<div class="ask">${esc(w.message)}</div><h3>What failed</h3><pre class="diff">${esc(w.detail ?? "")}</pre>${regressionBlock(c)}${itemCheckBlock(c)}${historyBlock(c)}${coderBlock(c)}${planBlock(c.lane?.plan)}`,
+      `<div class="ask">${esc(w.message)}</div><h3>What failed</h3><pre class="diff">${esc(w.detail ?? "")}</pre>${tab("changes", regressionBlock(c) + itemCheckBlock(c))}${historyBlock(c)}${coderBlock(c)}${planBlock(c.lane?.plan)}`,
       `<textarea id="why" rows="3" placeholder="Optional: a note for the coder, or for the tester"></textarea><button class="btn primary" onclick="act('fix-code')">Fix the code</button>${w.own ? `<button class="btn" onclick="act('fix-check')">Fix the check</button>` : ""}`,
     ];
 
@@ -534,12 +631,14 @@ function detail(c) {
       `<div class="ask">The change is built, tested and reviewed. <b>Read the diff and approve it</b>, or send it back with what's wrong. Approving pushes the branch and ${c.lane?.acceptance?.level === "off" ? "delivers it without acceptance testing (acceptance is off)" : "runs UAT"}.</div>
  <div class="checks"><span>Lint</span><span>Type check</span><span>Changed tests</span><span>Full test suite</span><span>Review: ${notes.length ? `${notes.length} note${notes.length > 1 ? "s" : ""}` : "no findings"}</span></div>
  ${sensitive.length ? `<div class="why"><b>${sensitive.length} sensitive file${sensitive.length > 1 ? "s" : ""}</b> matched the project's sensitive-path rules. Read ${sensitive.length > 1 ? "these" : "this one"} closely.</div>` : ""}
- ${catalog.length ? `<h3>Catalog changes proposed with the plan: approving keeps the ✓ ones for the catalog</h3>${catalog.map((c) => `<div class="why">${c.dropped ? "✗" : "✓"} ${changeLine(c.entry)}${c.dropped ? ` · dropped, ${esc(c.dropped)}` : ""}</div>`).join("")}` : ""}
+ ${tab(
+   "changes",
+   `${catalog.length ? `<h3>Catalog changes proposed with the plan: approving keeps the ✓ ones for the catalog</h3>${catalog.map((c) => `<div class="why">${c.dropped ? "✗" : "✓"} ${changeLine(c.entry)}${c.dropped ? ` · dropped, ${esc(c.dropped)}` : ""}</div>`).join("")}` : ""}
  ${notes.length ? `<h3>Review notes (medium and low, not blocking: send it back if one matters)</h3><ul>${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
  <h3>Changed files · build round ${c.lane?.cycles ?? "?"}</h3>
  <ul class="files">${files.map((f) => `<li id="stat-${esc(f)}"><span>${esc(f)}</span>${sensitive.includes(f) ? '<span class="tag">sensitive</span>' : isTest(f) ? '<span class="tag test">test</span>' : ""}</li>`).join("")}</ul>
- <div class="open-diff"><a class="btn" href="${esc(c.at)}/board/diff/${esc(c.issue)}/page" target="_blank">Open the diff</a>${EDITOR && !c.at ? `<button class="btn" onclick="openEditor()">Open in editor</button>` : ""}</div>
- ${planBlock(c.lane?.plan)}${historyBlock(c)}${stepsBlock(c)}${coderBlock(c)}`,
+ <div class="open-diff"><a class="btn" href="${esc(c.at)}/board/diff/${esc(c.issue)}/page" target="_blank">Open the diff</a>${EDITOR && !c.at ? `<button class="btn" onclick="openEditor()">Open in editor</button>` : ""}</div>`,
+ )}${planBlock(c.lane?.plan)}${historyBlock(c)}${stepsBlock(c)}${coderBlock(c)}`,
       decision(
         "Approve change",
         "To send it back instead, say what's wrong",
@@ -666,7 +765,7 @@ function whyChanged() {
 function pauseButtons(c) {
   if (allPaused)
     return c.kind === "paused" || c.kind === "running"
-      ? `<span class="muted">Everything is paused; Resume all is in the sidebar.</span>`
+      ? `<span class="muted">Everything is paused; Resume all is at the top.</span>`
       : "";
 
   if (c.kind === "paused")
@@ -730,9 +829,9 @@ ${listField("m-acceptance", "Acceptance", "Required unless done by hand.", "An o
 function newItem(stack) {
   openId = null;
   document.getElementById("drawer-body").innerHTML = `
-    <div class="top"><div><div class="sub">new ${stack ? "stack" : "work item"}</div>
+    <div class="top"><div><div class="eyebrow">new ${stack ? "stack" : "work item"}</div>
 <h2>${stack ? "A feature as several changes" : "One outcome to deliver"}</h2></div>
-<button class="close" onclick="closeCard()">×</button></div>
+<button class="close" onclick="closeCard()" aria-label="Close">${ICON("M6 6l12 12M18 6L6 18")}</button></div>
     <div class="content form" id="new-form" data-stack="${stack ? "1" : ""}">
 <label class="field">Title<input id="new-title" placeholder="One line saying what changes" autocomplete="off"></label>
 ${textField("new-why", "Why", "The problem or need behind it.")}
@@ -745,7 +844,7 @@ ${stack ? `<div class="field">PRs in order<span class="hint">One change each, ru
 <div id="new-error" class="why red" style="display:none"></div>
     </div>`;
   document.getElementById("actions").innerHTML =
-    `<button class="btn primary" onclick="createItem()">Create</button><button class="btn" onclick="closeCard()">Cancel</button>`;
+    `<button class="btn outline" onclick="closeCard()">Cancel</button><button class="btn primary" onclick="createItem()">Create</button>`;
   document.getElementById("overlay").className = "open";
   document.getElementById("new-title").focus();
 }
@@ -823,7 +922,7 @@ async function pauseAll() {
   refresh();
 }
 
-const abandonButton = `<button class="btn" style="margin-left:auto" onclick="cleanUp(true)">Abandon…</button>`;
+const abandonButton = `<button class="btn quiet-red" onclick="cleanUp(true)">Abandon…</button>`;
 
 async function cleanUp(abandon) {
   if (
@@ -854,18 +953,50 @@ function openCard(id) {
 
   if (typing) return; // don't wipe what you're writing; it refreshes when you're done
 
+  if (openId !== id) openTab = null;
+
   openId = id;
   frictionOpen = false;
   shown = key(c);
-  const [body, actions] = detail(c);
+  tabbed = {};
+  const [body, actions, links = ""] = detail(c);
+  frictionBlock(c);
+  const tabs = Object.keys(TABS).filter((t) => tabbed[t]);
+
+  // Plan while the plan or design is agreed, Changes from Code onwards, else Brief; a tab you picked stays picked.
+  const start =
+    ["plan", "plan-approval", "design", "design-approval"].includes(
+      c.waiting?.kind,
+    ) || ["Plan", "Stacks"].includes(c.column)
+      ? "plan"
+      : c.column === "Items"
+        ? "brief"
+        : "changes";
+
+  openTab = [openTab, start].find((t) => tabs.includes(t)) ?? tabs[0];
+
+  const since = ["running", "needs", "stuck"].includes(c.kind)
+    ? ago(c.since)
+    : "";
+
+  const reported = c.friction?.reported.length;
   document.getElementById("drawer-body").innerHTML = `
-    <div class="top"><div><div class="sub">${esc(c.issue)}${c.many && c.column !== "Items" ? ` · on ${esc(c.factory)}` : ""}${c.url ? ` · <a href="${esc(c.url)}" target="_blank">work item</a>` : ""}${c.lane?.workItem ? ` · branch <code>${esc(c.lane.workItem)}</code>` : ""}</div><h2>${esc(c.title)}</h2></div>
-<button class="close" onclick="closeCard()">×</button></div>
-    ${stepsBar(c)}<div class="content"><div id="item-changed"></div>${body}${frictionBlock(c)}</div>`;
+    <div class="top"><div class="head"><div class="meta">${c.column === "Stacks" ? STACK_ICON : ""}<span>${esc(c.issue)}</span>${since ? `<span>· ${esc(since)}</span>` : ""}${c.url ? `<span>·</span><a href="${esc(c.url)}" target="_blank">work item</a>` : ""}${c.many && c.column !== "Items" ? `<span>· on ${esc(c.factory)}</span>` : ""}</div><h2>${esc(c.title)}</h2><div class="chips">${laneChip(c)}${c.lane?.workItem ? `<span class="chip mono">${esc(c.lane.workItem)}</span>` : ""}</div></div>
+<button class="close" onclick="closeCard()" aria-label="Close">${ICON("M6 6l12 12M18 6L6 18")}</button></div>
+    ${stepsBar(c)}<section class="now-box ${c.kind}">${c.kind === "idle" ? "" : `<div class="now-title">${c.kind === "done" ? TICK : (STATUS_ICON[c.kind] ?? "")}${esc(c.status)}</div>`}<div id="item-changed"></div>${body}<div class="now-actions" id="now-actions">${actions}</div></section>${
+      tabs.length
+        ? `<div class="tabs" role="tablist">${tabs.map((t) => `<button role="tab" data-tab="${t}" aria-selected="${t === openTab}" onclick="showTab('${t}')">${TABS[t]}${t === "friction" && reported ? `<span class="count">${reported}</span>` : ""}</button>`).join("")}</div>${tabs.map((t) => `<div class="content" data-panel="${t}"${t === openTab ? "" : " hidden"}>${tabbed[t]}</div>`).join("")}`
+        : ""
+    }`;
   document.getElementById("actions").innerHTML =
-    actions +
+    (c.kind === "needs" ||
+    c.kind === "stuck" ||
+    (c.kind === "done" && !c.merged && c.column !== "Stacks")
+      ? abandonButton
+      : "") +
     pauseButtons(c) +
-    (c.kind === "needs" || c.kind === "stuck" ? abandonButton : "");
+    links +
+    `<button class="btn outline" onclick="closeCard()">Close</button>`;
   document.getElementById("overlay").className = "open";
 
   if (c.waiting?.kind === "outcome-approval") loadDiff(c);
@@ -913,9 +1044,12 @@ async function loadItem(c) {
   if (!el) return;
 
   const r = await fetch(`${c.at}/board/item/${c.issue}`);
-  el.textContent = r.ok
-    ? await r.text()
-    : `Could not read the work item: ${(await r.json()).error}`;
+
+  if (r.ok) {
+    el.className = "";
+    el.innerHTML = md(await r.text());
+  } else
+    el.textContent = `Could not read the work item: ${(await r.json()).error}`;
 }
 
 async function loadLog() {
@@ -990,19 +1124,22 @@ function frictionBlock(c) {
     ? `<p class="muted">Blocked by the sandbox: ${esc(f.measured.blockedHosts.join(", "))}</p>`
     : "";
 
-  return `<details><summary>Friction: ${esc(f.lines.join(" · ") || "nothing measured")}${f.reported.length ? ` · ${f.reported.length} reported` : ""}</summary><div style="padding:0 12px 12px">${hosts}<ul class="friction">${collapsed(
-    f.reported,
-  )
-    .map(([e, i, n]) =>
-      frictionEntry(
-        c.at,
-        f.item,
-        n > 1 ? { ...e, text: `${e.text} (reported ${n} times)` } : e,
-        i,
-        false,
-      ),
+  return tab(
+    "friction",
+    `<div class="chips">${(f.lines.length ? f.lines : ["nothing measured"]).map((l) => `<span class="chip">${esc(l)}</span>`).join("")}${f.reported.length ? `<span class="chip">${f.reported.length} reported</span>` : ""}</div>${hosts}<ul class="friction">${collapsed(
+      f.reported,
     )
-    .join("")}</ul></div></details>`;
+      .map(([e, i, n]) =>
+        frictionEntry(
+          c.at,
+          f.item,
+          n > 1 ? { ...e, text: `${e.text} (reported ${n} times)` } : e,
+          i,
+          false,
+        ),
+      )
+      .join("")}</ul>`,
+  );
 }
 
 // Across items, grouped by kind, so the same missing doc reported five times stands out. This factory's items only.
@@ -1021,9 +1158,9 @@ async function frictionView() {
   const groups = [...byKind].sort((a, b) => b[1].length - a[1].length);
 
   document.getElementById("drawer-body").innerHTML = `
-    <div class="top"><div><div class="sub">friction across ${items.length} item${items.length === 1 ? "" : "s"}</div>
+    <div class="top"><div><div class="eyebrow">friction across ${items.length} item${items.length === 1 ? "" : "s"}</div>
 <h2>What slowed the agents down</h2></div>
-<button class="close" onclick="closeCard()">×</button></div>
+<button class="close" onclick="closeCard()" aria-label="Close">${ICON("M6 6l12 12M18 6L6 18")}</button></div>
     <div class="content">
 <div class="why">Reported by the agents, grouped by kind. A report is a lead, not a fact; each item's card has Flowline's own measurements. Nothing is fixed until you click.</div>
 ${groups.map(([kind, list]) => `<h3>${esc(kind)} · ${list.length}</h3><ul class="friction">${list.map(({ f, e, i }) => frictionEntry("", f.item, e, i, true)).join("")}</ul>`).join("") || '<p class="muted">Nothing reported yet.</p>'}
@@ -1067,16 +1204,16 @@ async function issuePreview(at, item, i) {
   openId = null;
   frictionOpen = false;
   document.getElementById("drawer-body").innerHTML = `
-    <div class="top"><div><div class="sub">an issue for Flowline</div>
+    <div class="top"><div><div class="eyebrow">an issue for Flowline</div>
 <h2>Send this friction to Flowline</h2></div>
-<button class="close" onclick="closeCard()">×</button></div>
+<button class="close" onclick="closeCard()" aria-label="Close">${ICON("M6 6l12 12M18 6L6 18")}</button></div>
     <div class="content">
 <div class="why">This exact text becomes an issue on <code>smudgy-g/flowline</code>, created with your <code>gh</code> login. Paths, code and quoted text were taken out; read it and remove anything else about your project.</div>
 <label class="field">Title<input id="issue-title" value="${esc(data.title)}" autocomplete="off"></label>
 <label class="field">Body<textarea id="issue-body" rows="16">${esc(data.body)}</textarea></label>
     </div>`;
   document.getElementById("actions").innerHTML =
-    `<button class="btn primary" onclick="sendIssue('${esc(at)}', '${esc(item)}', ${i})">Create issue</button><button class="btn" onclick="closeCard()">Cancel</button>`;
+    `<button class="btn outline" onclick="closeCard()">Cancel</button><button class="btn primary" onclick="sendIssue('${esc(at)}', '${esc(item)}', ${i})">Create issue</button>`;
   document.getElementById("overlay").className = "open";
 }
 
@@ -1090,6 +1227,16 @@ async function sendIssue(at, item, i) {
   );
 
   if (done?.url) alert(`Issue created: ${done.url}`);
+}
+
+function showTab(name) {
+  openTab = name;
+  document
+    .querySelectorAll(".tabs [data-tab]")
+    .forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === name));
+  document
+    .querySelectorAll("[data-panel]")
+    .forEach((p) => (p.hidden = p.dataset.panel !== name));
 }
 
 function closeCard() {
@@ -1168,15 +1315,16 @@ async function startItem(at, item) {
   await post(`${at}/board/start/${encodeURIComponent(item)}`, {});
 }
 
+// A card's buttons: its Now box and its footer.
+const ACTION_BUTTONS = "#now-actions button, #actions button";
+
 async function openGithubPr() {
   const c = opened();
   const tab = window.open("", "_blank"); // Open synchronously so popup blockers do not swallow the PR.
 
   if (tab) tab.opener = null;
 
-  document
-    .querySelectorAll("#actions button")
-    .forEach((b) => (b.disabled = true));
+  document.querySelectorAll(ACTION_BUTTONS).forEach((b) => (b.disabled = true));
 
   try {
     const response = await fetch(
@@ -1197,15 +1345,13 @@ async function openGithubPr() {
     showError(error.message);
   } finally {
     document
-      .querySelectorAll("#actions button")
+      .querySelectorAll(ACTION_BUTTONS)
       .forEach((b) => (b.disabled = false));
   }
 }
 
 async function post(url, body) {
-  document
-    .querySelectorAll("#actions button")
-    .forEach((b) => (b.disabled = true));
+  document.querySelectorAll(ACTION_BUTTONS).forEach((b) => (b.disabled = true));
 
   const res = await fetch(url, {
     method: "POST",
@@ -1216,7 +1362,7 @@ async function post(url, body) {
   if (!res.ok) {
     showError((await res.json().catch(() => ({}))).error ?? res.statusText);
     document
-      .querySelectorAll("#actions button")
+      .querySelectorAll(ACTION_BUTTONS)
       .forEach((b) => (b.disabled = false));
     return false;
   }
@@ -1227,13 +1373,10 @@ async function post(url, body) {
 }
 
 function showError(message) {
-  document.querySelector("#actions .error")?.remove();
-  document
-    .getElementById("actions")
-    .insertAdjacentHTML(
-      "beforeend",
-      `<div class="error">${esc(message)}</div>`,
-    );
+  document.querySelector("#overlay .error")?.remove();
+  (
+    document.getElementById("now-actions") ?? document.getElementById("actions")
+  ).insertAdjacentHTML("beforeend", `<div class="error">${esc(message)}</div>`);
 }
 
 refresh();
