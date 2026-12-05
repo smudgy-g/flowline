@@ -40,3 +40,9 @@ body:
       options: [fast lane, standard]
     validations:
       required: true
+  - type: dropdown
+    id: acceptance-mode
+    attributes:
+      label: Acceptance mode
+      description: Leave empty for the lane's default. build runs the project's acceptance adapter; full adds the item's own check (not built yet, so it runs as build); off delivers without acceptance testing.
+      options: [full, build, off]

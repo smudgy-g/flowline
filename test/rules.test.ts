@@ -171,6 +171,33 @@ test("a work item's sections parse into the schema; readiness names exactly what
   ]);
 });
 
+test("acceptance level: the item's Acceptance mode, else the lane's default; a stack member's own, else the stack's", async () => {
+  const { acceptanceLevel, readiness, memberIssue, splitIssue, draftPrBody } = await import("../src/rules.ts");
+  const defaults = { fast: "off", standard: "build" } as const;
+  const body = (mode: string) => `### Why\n\nW\n\n### Outcome\n\nO\n\n### Acceptance\n\n- A\n\n### Lane\n\nfast lane\n\n### Acceptance mode\n\n${mode}`;
+
+  assert.equal(acceptanceLevel(defaults, "fast", body("")), "off");
+  assert.equal(acceptanceLevel(defaults, "standard", body("_No response_")), "build");
+  assert.equal(acceptanceLevel(defaults, "fast", body("Full")), "full");
+  assert.deepEqual(readiness({ title: "T", body: body("full") }), []);
+  assert.deepEqual(readiness({ title: "T", body: body("strict") }), [
+    "### Acceptance mode: must be `full`, `build` or `off`, or empty for the lane's default",
+  ]);
+
+  const parent = { number: "1", title: "T", body: body("build"), url: "", author: "", comments: [] };
+  const args = { parent, branch: "stack/x", design: "d", index: 0, total: 1, lane: "fast" as const };
+  const member = (own = {}) => memberIssue({ ...args, member: { title: "M", byHand: false, acceptance: ["F"], ...own } }).body;
+  assert.equal(acceptanceLevel(defaults, "fast", member()), "build");
+  assert.equal(acceptanceLevel(defaults, "fast", member({ acceptanceMode: "off" })), "off");
+  assert.equal(acceptanceLevel(defaults, "fast", splitIssue(parent, "Part", "fast").body), "build");
+
+  const pr = { issue: parent, plan: { summary: "S", tests: "T" }, uatRun: "", lowNotes: [] };
+  assert.match(draftPrBody({ ...pr, level: "off" }), /## Verification\n- Not acceptance-tested: acceptance is off for this item\./);
+  const report = { ref: "b", commit: "c", pass: true, detail: "Passed" };
+  assert.match(draftPrBody({ ...pr, report, uatRun: "r", level: "full" }), /- Acceptance: pass \(run r, commit c\)\n- Acceptance level full: the item's own check isn't built yet/);
+  assert.doesNotMatch(draftPrBody({ ...pr, report, uatRun: "r", level: "build" }), /level full/);
+});
+
 test("stacks: each member is a work item under its own heading; readiness names a member without criteria", async () => {
   const { readiness, Stack, parseWorkItem, parseStack, isStack } = await import("../src/rules.ts");
 

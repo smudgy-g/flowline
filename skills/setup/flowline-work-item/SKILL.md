@@ -27,10 +27,11 @@ The item has a title and a Markdown body of `###` sections:
 | Out of scope | no | what this item leaves alone; bounds the work |
 | Implementation plan | no | numbered steps (`1. `) naming the files and what changes; the planner drafts its plan from it |
 | Lane | yes | `fast lane` or `standard` |
+| Acceptance mode | no | `full`, `build` or `off`; empty for the lane's default |
 
 - **Lane:** standard adds plan reviewers (edge cases, missing steps, decisions left to the coder, wrong claims about the code) and more code reviewers. Ask the developer which; do not choose for them.
 - **Acceptance:** "the Save button is disabled until the form is valid", not "add a `disabled` prop". An item with no criteria is refused at intake, always.
-- Leave out an `Acceptance mode` section: acceptance levels are not built yet.
+- **Acceptance mode:** `build` runs the project's acceptance adapter (build and run); `full` adds the item's own check (not built yet, so it runs as `build`); `off` delivers without acceptance testing, and the PR says so. Leave it empty for the lane's default (`acceptance.fast` and `acceptance.standard` in `.factory/config.json`). In a stack, a PR's own mode wins over the stack's. Ask the developer; do not choose for them.
 
 Ask the developer about anything the item would otherwise guess: behaviour, edge cases, scope. Write their answers in, not your assumptions.
 
