@@ -173,7 +173,7 @@ export function protectedEdit(
     const hit = paths.find((p) => patterns.some((g) => matchesGlob(p, g)));
 
     if (hit)
-      return `The plan edits ${hit}, which a work item can't change (paths.protected). Drop that step; propose catalog or ADR changes as entries, or note them for the developer.`;
+      return `The plan edits ${hit}, which a work item can't change (paths.protected). Drop that step; propose catalog, ADR or glossary changes as entries (newPrimitives, adrs, newTerms), or note them for the developer.`;
   }
 
   return null;
