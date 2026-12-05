@@ -151,13 +151,6 @@ header .right {
   border-radius: 10px;
   font-size: 12.5px;
 }
-footer {
-  display: flex;
-  justify-content: flex-end;
-  padding: 12px 24px;
-  border-top: 1px solid var(--line);
-  font-size: 12px;
-}
 
 /* The board: five stages, each holding one or two of the server's columns. */
 .board {
