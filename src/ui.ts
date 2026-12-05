@@ -88,14 +88,14 @@ export function note(body: string, title: string) {
   else console.log(`\n${title}\n${body}\n`);
 }
 
-/** A yes/no question, default yes. `--yes` answers yes; no terminal answers no. */
-export async function yesNo(message: string) {
+/** A yes/no question, default yes unless `initialValue` says no. `--yes` answers yes; no terminal answers no. */
+export async function yesNo(message: string, initialValue = true) {
   if (assumed) return true;
 
   if (!interactive()) return false;
 
   end();
-  return (await p.confirm({ message, initialValue: true })) === true;
+  return (await p.confirm({ message, initialValue })) === true;
 }
 
 /** One of `options`. No terminal, or `--yes`, asks nothing: undefined. */

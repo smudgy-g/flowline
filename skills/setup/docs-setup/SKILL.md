@@ -12,6 +12,8 @@ The prompt says which case you are in:
 - **The project has agent instructions** (`AGENTS.md`, `CLAUDE.md` or `.github/copilot-instructions.md`; the prompt names it). Read it first and build on it: the catalog and context.md add what it lacks and do not repeat it. Never change it, and do not write an `AGENTS.md` beside it.
 - **It has none.** Also write a root `AGENTS.md` (section 4).
 
+Flowline appends its own marked section (`<!-- flowline:start -->` … `<!-- flowline:end -->`) to the instructions file itself, so never write one or anything about Flowline's workflow.
+
 ## 1. Read the repository
 
 Read whatever exists: the README and contributing guide, `AGENTS.md`, `CLAUDE.md`, `CONTEXT.md`, `docs/`, the ADRs in `.factory/docs/adrs/`, and the source tree's top-level layout. Then open the modules that many others import: shared clients, wrappers, base classes, utilities, the data layer, configuration, logging, error handling, test helpers. A module imported from many places is a building block; one used once is not.

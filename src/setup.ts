@@ -259,7 +259,7 @@ async function askEditor(file: string) {
 export const porcelainPath = (line: string) =>
   line.replace(/^\s*\S{1,2}\s+/, "");
 
-/** What under .factory/ (and the AGENTS.md setup docs may write) git has not got yet: new or changed, not ignored. */
+/** What under .factory/ (and the instructions file setup docs writes or adds its section to) git has not got yet: new or changed, not ignored. */
 function changed(root: string) {
   try {
     return quiet(
@@ -271,6 +271,8 @@ function changed(root: string) {
         "--",
         ".factory",
         "AGENTS.md",
+        "CLAUDE.md",
+        ".github/copilot-instructions.md",
       ],
       root,
     )

@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import './workflow-profile.ts';
 import { projectRoot, stateRoot } from '../src/config.ts';
 import { overlayFactory } from '../src/ops.ts';
-import { blockedHosts, changesSummary, docsSummary, excerpt, instructionsFile, merge, mergeAcceptance, setupDocs, setupSandbox, stage, tryProposal } from '../src/sandbox-setup.ts';
+import { addSection, blockedHosts, changesSummary, docsSummary, excerpt, FLOWLINE_SECTION, instructionsFile, merge, mergeAcceptance, setupDocs, setupSandbox, stage, tryProposal, withSection } from '../src/sandbox-setup.ts';
 
 const profile = {
   base: 'main', paths: { tests: ['test/**'] },
@@ -132,7 +132,8 @@ test('setup docs: the agent may write only the docs and a general AGENTS.md, a b
   t.after(() => rm(join(projectRoot, 'AGENTS.md'), { force: true }));
   assert.equal(await readFile(join(projectRoot, '.factory/docs/primitives.yaml'), 'utf8'), catalog);
   assert.equal(await readFile(join(projectRoot, '.factory/docs/context.md'), 'utf8'), '- basket: an order\n');
-  assert.equal(await readFile(join(projectRoot, 'AGENTS.md'), 'utf8'), '# Example\n');
+  assert.equal(await readFile(join(projectRoot, 'AGENTS.md'), 'utf8'), `# Example\n\n${FLOWLINE_SECTION}\n`, 'Flowline adds its section to the proposed AGENTS.md');
+  assert.ok(logs.some(l => /AGENTS\.md ends with the Flowline section/.test(l)), 'the summary says so');
   assert.ok(!existsSync(join(projectRoot, 'stray.ts')));
   assert.equal(await readFile(join(projectRoot, '.factory/config.json'), 'utf8'), config, 'config.json untouched');
   assert.ok(logs.some(l => /Commit .*AGENTS\.md/.test(l)), 'AGENTS.md is in the files to commit');
@@ -146,7 +147,7 @@ test("setup docs builds on the project's own instructions and never writes AGENT
   await setupDocs({ checkout, confirm: async () => false });
   assert.deepEqual(seen.scopes[0], ['.factory/docs/primitives.yaml', '.factory/docs/context.md'], 'AGENTS.md is not allowed');
   assert.match(seen.prompts[0], /instructions are in CLAUDE\.md: build on them/);
-  assert.ok(logs.includes("Using the project's CLAUDE.md (not changed)"));
+  assert.ok(logs.includes("Using the project's CLAUDE.md (Flowline asks before adding its section)"));
   assert.ok(!logs.some(l => /writes .*AGENTS\.md/.test(l)), 'AGENTS.md is not proposed');
   assert.ok(!existsSync(join(seen.dirs[0]!, 'AGENTS.md')), 'no AGENTS.md is created beside CLAUDE.md');
 
@@ -157,6 +158,60 @@ test("setup docs builds on the project's own instructions and never writes AGENT
   assert.equal(process.exitCode, 1);
   process.exitCode = 0;
   assert.ok(!existsSync(join(projectRoot, 'AGENTS.md')));
+});
+
+test("setup docs adds Flowline's section to the project's own instructions only on a yes, after the docs are written", async (t) => {
+  const logs: string[] = [];
+  t.mock.method(console, 'log', (line: string) => logs.push(line));
+  await writeFile(join(projectRoot, 'CLAUDE.md'), '# Ours\n');
+  t.after(() => rm(join(projectRoot, 'CLAUDE.md'), { force: true }));
+  t.after(() => rm(join(projectRoot, '.factory/docs'), { recursive: true, force: true }));
+  const questions: string[] = [];
+  const ask = (answer: boolean) => async (q: string) => (questions.push(q), answer);
+
+  await setupDocs({ checkout: docsCheckout(t, [catalog], { 'CLAUDE.md': '# Ours\n' }).checkout, confirm: async () => true, ask: ask(false) });
+  assert.deepEqual(questions, ['Add this Flowline section to the end of CLAUDE.md?']);
+  assert.equal(await readFile(join(projectRoot, 'CLAUDE.md'), 'utf8'), '# Ours\n', 'no: not changed');
+
+  await setupDocs({ checkout: docsCheckout(t, [catalog], { 'CLAUDE.md': '# Ours\n' }).checkout, confirm: async () => true, ask: ask(true) });
+  assert.equal(await readFile(join(projectRoot, 'CLAUDE.md'), 'utf8'), `# Ours\n\n${FLOWLINE_SECTION}\n`);
+  assert.ok(logs.some(l => /Commit .*CLAUDE\.md/.test(l)), 'CLAUDE.md is in the files to commit');
+
+  await setupDocs({ checkout: docsCheckout(t, [catalog], { 'CLAUDE.md': '# Ours\n' }).checkout, confirm: async () => true, ask: ask(true) });
+  assert.equal(questions.length, 2, 'already there: not asked again');
+  assert.ok(logs.some(l => /CLAUDE\.md already has the Flowline section/.test(l)));
+});
+
+test("Flowline's section is appended, replaced only between its markers, and refused when a marker is missing", () => {
+  assert.equal(withSection('# Ours\n'), `# Ours\n\n${FLOWLINE_SECTION}\n`);
+  assert.equal(withSection('# Ours'), `# Ours\n\n${FLOWLINE_SECTION}\n`);
+  assert.equal(withSection(''), `${FLOWLINE_SECTION}\n`);
+
+  const old = '# Ours\n\n<!-- flowline:start -->\nold text\n<!-- flowline:end -->\n\n## After\nkept\n';
+  assert.equal(withSection(old), `# Ours\n\n${FLOWLINE_SECTION}\n\n## After\nkept\n`);
+
+  const current = `# Ours\n\n${FLOWLINE_SECTION}\n`;
+  assert.equal(withSection(current), current, 'identical: no change');
+
+  assert.match((withSection('# Ours\n<!-- flowline:start -->\n') as { error: string }).error, /damaged/);
+  assert.match((withSection('<!-- flowline:end -->\n<!-- flowline:start -->\n') as { error: string }).error, /damaged/);
+});
+
+test("Flowline's section is written through a symlinked instructions file to its target, once, and a damaged one is left alone", async (t) => {
+  t.mock.method(console, 'log', () => {});
+  await writeFile(join(projectRoot, 'AGENTS.md'), '# Shared\n');
+  await symlink('AGENTS.md', join(projectRoot, 'CLAUDE.md'));
+  t.after(() => rm(join(projectRoot, 'CLAUDE.md'), { force: true }));
+  t.after(() => rm(join(projectRoot, 'AGENTS.md'), { force: true }));
+
+  assert.deepEqual(await addSection('CLAUDE.md', async () => true), ['CLAUDE.md']);
+  assert.ok((await lstat(join(projectRoot, 'CLAUDE.md'))).isSymbolicLink(), 'still a link');
+  assert.equal(await readFile(join(projectRoot, 'AGENTS.md'), 'utf8'), `# Shared\n\n${FLOWLINE_SECTION}\n`);
+  assert.equal(await addSection('AGENTS.md', async () => assert.fail('not asked')), undefined, 'already there');
+
+  await writeFile(join(projectRoot, 'AGENTS.md'), '# Shared\n<!-- flowline:start -->\n');
+  assert.equal(await addSection('AGENTS.md', async () => assert.fail('not asked')), undefined);
+  assert.equal(await readFile(join(projectRoot, 'AGENTS.md'), 'utf8'), '# Shared\n<!-- flowline:start -->\n', 'damaged: untouched');
 });
 
 test("a gitignored AGENTS.md in the project checkout is the project's instructions in the setup checkout", async (t) => {
