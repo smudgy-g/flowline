@@ -31,7 +31,7 @@ const { version } = JSON.parse(
 );
 
 const INSTRUCTIONS =
-  "Flowline is the software factory for this repository: the developer defines the work, Flowline proves it (sandbox, checks, review, acceptance, human approval). Before drafting a work item, read the project's decisions (ADRs) and primitives catalog with read_docs, and follow them: reuse a listed primitive rather than writing a new one. Fill the template from read_template, and run check_item on the draft. Create an item with create_item only when the developer asked for it, once check_item says it is ready; the tracker files it, never write .factory/items yourself. read_item shows an item and its run (the plan, what it waits on). Correct an item with update_item, or propose a revised plan for a run waiting at plan approval with revise_plan, only as the developer asked; approvals and send-backs stay the developer's, on the board.";
+  "Flowline is the software factory for this repository: requests to build, fix or plan something here become Flowline work items. The developer defines the work, Flowline proves it (sandbox, checks, review, acceptance, human approval). Before drafting a work item, read the project's decisions (ADRs) and primitives catalog with read_docs, and follow them: reuse a listed primitive rather than writing a new one. Fill the template from read_template, and run check_item on the draft. Create an item with create_item only when the developer asked for it, once check_item says it is ready; the tracker files it, never write .factory/items yourself. read_item shows an item and its run (the plan, what it waits on). Correct an item with update_item, or propose a revised plan for a run waiting at plan approval with revise_plan, only as the developer asked; approvals and send-backs stay the developer's, on the board.";
 
 /** The base branch's knowledge, pinned like the runs read it. */
 const knowledge = () =>
@@ -192,7 +192,7 @@ const tool = <S extends z.ZodType>(t: Tool<S>) => t as unknown as Tool;
 /** The tools, by name. A thrown error is reported to the agent as a failed call. */
 export const tools: Record<string, Tool> = {
   read_docs: tool({
-    description: `The project's knowledge on the base branch: its terms (${CONTEXT_PATH}), its primitives catalog (${PRIMITIVES_PATH}: building blocks to reuse) and its decisions (ADRs in ${ADR_DIR}: number, title, status). Pass adr (a number or file name) to read one ADR in full.`,
+    description: `Use before drafting or planning any work here, and when the developer asks how the project does something: the project's knowledge on the base branch: its terms (${CONTEXT_PATH}), its primitives catalog (${PRIMITIVES_PATH}: building blocks to reuse) and its decisions (ADRs in ${ADR_DIR}: number, title, status). Pass adr (a number or file name) to read one ADR in full.`,
     input: z.object({
       adr: z
         .union([z.number().int(), z.string()])
@@ -242,7 +242,7 @@ export const tools: Record<string, Tool> = {
 
   read_template: tool({
     description:
-      "The template to fill: item (a work item's body), stack (a feature split into PRs in order) or adr (a decision record, written only from a decision the developer made).",
+      "Use when drafting a work item, a stack or a decision record: the template to fill: item (a work item's body), stack (a feature split into PRs in order) or adr (a decision record, written only from a decision the developer made).",
     input: z.object({ kind: z.enum(["item", "stack", "adr"]) }),
     async run({ kind }) {
       if (kind === "adr") return (await knowledge()).adrTemplate;
@@ -253,7 +253,7 @@ export const tools: Record<string, Tool> = {
 
   check_item: tool({
     description:
-      "Is a draft work item (or stack) ready to start? Returns ready, or each missing or invalid section, as `flowline check` does. Read-only.",
+      "Use on every draft work item before it is filed, and when the developer asks whether one is ready: is a draft work item (or stack) ready to start? Returns ready, or each missing or invalid section, as `flowline check` does. Read-only.",
     input: z.object({
       title: z.string(),
       body: z.string().describe("The item's Markdown body"),
@@ -267,7 +267,7 @@ export const tools: Record<string, Tool> = {
 
   create_item: tool({
     description:
-      "Files a work item (or a stack: a body with ### PRs in order) through the project's tracker, as the board's New item does, and returns its id. Only for an item the developer asked for, after check_item says it is ready; one that is not ready is refused and nothing is created.",
+      "Use when the developer wants an idea, bug or feature turned into work for Flowline and asks you to create it: files a work item (or a stack: a body with ### PRs in order) through the project's tracker, as the board's New item does, and returns its id. Only for an item the developer asked for, after check_item says it is ready; one that is not ready is refused and nothing is created.",
     input: z.object({
       title: z.string(),
       body: z
@@ -295,7 +295,7 @@ export const tools: Record<string, Tool> = {
 
   read_item: tool({
     description:
-      "A work item (title, body, comments) and its run, if one started: the stage, what it waits on the developer for, the current plan (what changes, how it's tested, ADRs and primitives used and proposed), open review findings, and a stack's design and PRs. Read-only: it never starts, approves or changes a run.",
+      "Use when the developer asks about a work item or a running one, or what Flowline is waiting on: a work item (title, body, comments) and its run, if one started: the stage, what it waits on the developer for, the current plan (what changes, how it's tested, ADRs and primitives used and proposed), open review findings, and a stack's design and PRs. Read-only: it never starts, approves or changes a run.",
     input: z.object({ id: z.string() }),
     async run({ id }) {
       const item = await using.tracker.read(id);
@@ -316,7 +316,7 @@ export const tools: Record<string, Tool> = {
   }),
 
   update_item: tool({
-    description: `Corrects a work item through the tracker: a new title and/or new text for its sections (${SECTION_NAMES.join(", ")}). Only what the developer asked to change. Each section must already be in the item; a correction that would leave the item not ready is refused and nothing is written. It never approves, sends back or answers a run: those are the developer's, on the board.`,
+    description: `Use when the developer asks to correct a work item's title or sections, filed or running: corrects a work item through the tracker: a new title and/or new text for its sections (${SECTION_NAMES.join(", ")}). Only what the developer asked to change. Each section must already be in the item; a correction that would leave the item not ready is refused and nothing is written. It never approves, sends back or answers a run: those are the developer's, on the board.`,
     input: z.object({
       id: z.string(),
       title: z.string().optional(),
@@ -373,7 +373,7 @@ export const tools: Record<string, Tool> = {
 
   revise_plan: tool({
     description:
-      "Proposes a revised plan for an item whose run waits at plan approval (or for a plan), as the developer asked. It goes to the board, where the card shows it for the developer to approve; it never approves, sends back or answers. The plan is what the planner writes: summary (one short line on scope, then numbered steps `1. `, `2. `, … naming the files and what changes, ending with a `Not changed:` line) and tests (the tests to add or change, by spec file). A step that edits a protected path is refused, as the planner's is.",
+      "Use when the developer wants a different plan for a run waiting at plan approval: proposes a revised plan for an item whose run waits at plan approval (or for a plan), as the developer asked. It goes to the board, where the card shows it for the developer to approve; it never approves, sends back or answers. The plan is what the planner writes: summary (one short line on scope, then numbered steps `1. `, `2. `, … naming the files and what changes, ending with a `Not changed:` line) and tests (the tests to add or change, by spec file). A step that edits a protected path is refused, as the planner's is.",
     input: z.object({
       id: z.string(),
       plan: z.object({
