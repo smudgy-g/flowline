@@ -137,3 +137,42 @@ Agreed: `pullRequests` and `acceptance.runAllWhen`. Built: `acceptance.runAllWhe
 - ~~Should a split part that does not depend on an earlier one start in parallel?~~ Resolved: parts stay in order, each waiting for the previous merge; parts in parallel are not planned for now.
 - ~~How is the size estimate made?~~ Resolved: the planner's estimate in its plan, with the build-time count as the backstop.
 - ~~Regression checks run at the `build` level too, or only at `full`?~~ Resolved: at every level except `off`.
+
+## Known limits
+
+Slice 2 (the planner checks a given plan):
+
+- Approve still works while blocking questions are open: they are shown in red, and approving anyway is the human's call.
+- Every drafted plan costs one extra planner call for the check.
+- After approval, a replan (for example after a UAT failure) drafts as before, even when the item gave the plan.
+- A plan sent with the MCP's `revise_plan` goes to approval without the check.
+- A follow-up plan review that raises something new is only forbidden by its prompt, not filtered.
+
+Slice 3 (size):
+
+- Split off the rest at the size stop is not planned.
+- ADR, catalog and glossary changes drafted with a plan that is then split into a stack are not carried into the stack.
+- If the stack fails to start right after a split, the item is left without a run and must be started again from the board.
+
+Slice 5 (the tester's check):
+
+- A check whose trial could not run can still be approved.
+- Fix the code goes through a replan, not straight to the coder.
+- Runs started before slice 5 at `full` have no check and run as `build`.
+- README and docs/config.md still describe `paths.tests` as where the tester writes; the lane's tester only writes `.flowline-check/**`.
+- The real tester call and an adapter running `$CHECKS` have been tested only with fakes.
+
+Slice 6 (the regression suite):
+
+- The PR body does not list which regression checks ran; the card shows them only on the check-failed stop and in the history.
+- A run sees the merged checks from its pinned baseline; a check merged after the run started does not run in it.
+- A wrong merged check must be fixed or deleted by hand on the base branch; work items cannot edit checks.
+- On a retry, the check commit is skipped if an ADR commit or PR already exists: it relies on the earlier attempt.
+
+Slice 7 (the final check of a stack):
+
+- Checks of members merged into the stack branch are not run again in the final check: only the base's merged checks at the fork point and the stack's own check.
+- A crash after the check commit is pushed but before the run saves it makes a retry's push fail (the same corner as the ADR commit).
+- A fix PR's sub-issue body is not size-guarded: a long failure detail lands in its Why as is.
+- Older "n/total" sub-issue titles are not renumbered when a fix PR is appended.
+- The new board views (the check on the card, the final check, Add a fix PR) have not been run in a browser.
