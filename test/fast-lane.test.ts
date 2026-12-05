@@ -80,6 +80,12 @@ function fakeWorld() {
     trial: "fail" as "pass" | "fail" | "error" | "unreported",
     /** The check hash each UAT run was given. */
     uatChecks: [] as Array<string | undefined>,
+    /** The base branch's merged checks, the regression checks each UAT run was given, and those that fail. */
+    merged: {} as Record<string, Record<string, string>>,
+    uatRegression: [] as string[][],
+    failing: [] as string[],
+    /** The item's checks Flowline committed to the regression suite. */
+    checkCommits: [] as Array<{ item: string; hash: string; covers: string[] }>,
   };
 
   const clean =
@@ -161,9 +167,11 @@ function fakeWorld() {
         ...(world.trial !== "unreported" && { checks: { [item]: world.trial } }),
       };
     },
-    runUat: async (branch, baseline, check) => {
+    runUat: async (branch, baseline, check, regression = {}) => {
       world.baselines.push(baseline);
       world.uatChecks.push(check);
+      world.uatRegression.push(Object.keys(regression));
+      const failing = world.failing.filter((name) => name in regression);
       const kind = world.uatResults.shift()!;
       calls.push(`uat ${kind}`);
 
@@ -172,12 +180,22 @@ function fakeWorld() {
       const report: UatReport = {
         ref: branch,
         commit: world.pushed,
-        pass: kind === "passed",
-        detail: kind === "client" ? "customer inquiry timed out" : "Passed",
-        ...(check && { checks: { [branch]: kind === "passed" ? "pass" : "fail" } }),
+        pass: kind === "passed" && !failing.length,
+        detail: kind === "client" ? "customer inquiry timed out" : failing.length ? `${failing.join(", ")} failed` : "Passed",
+        checks: {
+          ...Object.fromEntries(Object.keys(regression).map((name) => [name, failing.includes(name) ? "fail" : "pass"])),
+          ...(check && { [branch]: kind === "passed" ? "pass" : "fail" }),
+        },
       };
 
       return { run: "run-x", report };
+    },
+    mergedChecks: async () => structuredClone(world.merged),
+    commitCheck: async (_wt, item, hash, covers) => {
+      calls.push("check commit");
+      world.checkCommits.push({ item, hash, covers });
+      world.pushed = `check${calls.length}`;
+      return world.pushed;
     },
     openDraftPr: async () => {
       calls.push("pr");
@@ -315,6 +333,7 @@ test("fast lane: plan, retry on test failure, approve, UAT replan, draft PR", as
 test("acceptance off: no UAT; the change is delivered after its approval and the PR says it is not acceptance-tested", async () => {
   const { ops, calls, world } = fakeWorld();
   world.issueBody = `${READY}\n\n### Acceptance mode\n\noff`;
+  world.merged = { "10-slack": { run: "#!/bin/sh", covers: "server/a.ts\n" } }; // off runs no regression checks either
   let prBody = "";
 
   ops.openDraftPr = async (_wt, _title, body) => {
@@ -335,6 +354,7 @@ test("acceptance off: no UAT; the change is delivered after its approval and the
 
   assert.equal(v.status, "success");
   assert.ok(!calls.some((c) => c.startsWith("uat")));
+  assert.deepEqual(world.uatRegression, []);
   assert.ok(calls.includes("push"));
   assert.ok(world.history.includes("UAT skipped"));
   assert.match(prBody, /## Verification\n- Not acceptance-tested: acceptance is off for this item\./);
@@ -347,6 +367,7 @@ test("acceptance full: the tester writes the check from the item alone while the
   const { ops, calls, world } = fakeWorld();
   world.issueBody = FULL;
   world.uatResults = ["passed"];
+  world.testerReply = world.testerReply.replace("}\n```", ',"covers":["web/styles/**"]}\n```');
   let prBody = "";
 
   ops.openDraftPr = async (_wt, _title, body) => {
@@ -389,6 +410,93 @@ test("acceptance full: the tester writes the check from the item alone while the
   assert.equal(v.status, "success");
   assert.deepEqual(world.uatChecks, [checkHash(world.check)]);
   assert.match(prBody, /Acceptance level full/);
+
+  // Delivered, the approved check joins the regression suite in a commit of its own, with the tester's extra covers.
+  assert.deepEqual(world.checkCommits, [
+    { item: "32-inquiries-hang-slack-down", hash: checkHash(world.check), covers: ["web/styles/**"] },
+  ]);
+  assert.ok(world.history.indexOf("Added the item's check to the regression suite") < world.history.indexOf("Draft PR opened"));
+  assert.ok(world.history.includes("Draft PR opened"));
+  assert.deepEqual(c.lane!.check!.covers, ["web/styles/**"]);
+});
+
+const merged = {
+  "10-slack": { run: "#!/bin/sh", covers: "server/a.ts\n" },
+  "11-styles": { run: "#!/bin/sh", covers: "web/**\n" },
+};
+
+test("regression: merged checks run when their covers match a changed file, all of them on acceptance.runAllWhen; build commits no check", async (t) => {
+  const { ops, calls, world } = fakeWorld();
+  world.merged = merged;
+  world.uatResults = ["passed"];
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+  const id = runIdFor("36");
+
+  await start(fx(), "36");
+  await resume(fx(), id, { plan });
+  await resume(fx(), id, { approve: true });
+  const v = await resume(fx(), id, { approve: true });
+  assert.equal(v.status, "success");
+  assert.deepEqual(world.uatChecks, [undefined], "build: no own check");
+  assert.deepEqual(world.uatRegression, [["10-slack"]]);
+  assert.deepEqual((await laneState(fx(), id))!.regression, { "10-slack": "covers server/a.ts" });
+  assert.deepEqual((await card(fx(), id))!.lane!.regression, { "10-slack": "covers server/a.ts" });
+  assert.ok(!calls.includes("check commit"));
+
+  const before = config.acceptance.runAllWhen;
+  config.acceptance.runAllWhen = ["**/pnpm-lock.yaml"];
+  t.after(() => (config.acceptance.runAllWhen = before));
+  const all = fakeWorld();
+  all.world.merged = merged;
+  all.world.files = ["pnpm-lock.yaml"];
+  all.world.uatResults = ["passed"];
+  const db2 = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx2 = () => createFactory(all.ops, db2);
+  await start(fx2(), "37");
+  await resume(fx2(), runIdFor("37"), { plan });
+  await resume(fx2(), runIdFor("37"), { approve: true });
+  await resume(fx2(), runIdFor("37"), { approve: true });
+  assert.deepEqual(all.world.uatRegression, [["10-slack", "11-styles"]]);
+  assert.equal((await laneState(fx2(), runIdFor("37")))!.regression!["11-styles"], "pnpm-lock.yaml matches acceptance.runAllWhen");
+});
+
+test("a failing regression check goes back to the coder; failing twice it stops with Fix the code only", async () => {
+  const { ops, world } = fakeWorld();
+  world.merged = merged;
+  world.failing = ["10-slack"];
+  world.gateFailures = 0;
+  world.uatResults = ["passed", "passed", "passed"];
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+  const id = runIdFor("38");
+
+  const build = async () => {
+    let v = await view(fx(), id);
+
+    if (v!.waiting?.kind === "plan") v = await resume(fx(), id, { plan });
+
+    await resume(fx(), id, { approve: true });
+    return resume(fx(), id, { approve: true });
+  };
+
+  await start(fx(), "38");
+  let v = await build();
+  assert.equal(v.waiting?.kind, "plan", "back through the lane, like any UAT failure");
+  assert.equal((await laneState(fx(), id))!.feedback, "10-slack failed");
+  v = await build();
+  assert.equal(v.waiting?.kind, "check-failed");
+  assert.equal(v.waiting!.own, false);
+  assert.match(v.waiting!.message, /regression check 10-slack failed twice[\s\S]*on the base branch by hand/);
+
+  v = await resume(fx(), id, { fix: "check" });
+  assert.equal(v.waiting?.kind, "check-failed", "a merged check is not revised here");
+
+  v = await resume(fx(), id, { fix: "code", note: "Keep the Slack client's retry" });
+  assert.equal(v.waiting?.kind, "plan");
+  world.failing = [];
+  v = await build();
+  assert.equal(v.status, "success");
 });
 
 test("the check's trial: one that passes on the base branch is flagged, one the adapter can't run is reported", async () => {

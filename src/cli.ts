@@ -8,6 +8,7 @@
 //   flowline setup acceptance             the same for offline acceptance: a staging script and a starter adapter
 //   flowline setup docs                   an agent proposes .factory/docs/primitives.yaml and context.yaml; written if you agree
 //   flowline assets                       restage acceptance assets with the committed stage.sh (after a lockfile change)
+//   flowline acceptance --all             run every merged check (.factory/acceptance/checks/) on the base branch's tip
 //   flowline server start [--attach]      serve this repo's board in the background, on its own port;
 //                                         --attach (-a) keeps it in this terminal (Ctrl-C stops it)
 //   flowline server stop                  stop this repo's server
@@ -100,7 +101,7 @@ async function usage() {
     source
       .split("\n")
       .filter((l) => l.startsWith("//"))
-      .slice(0, 32)
+      .slice(0, 33)
       .join("\n")
       .replaceAll("// ", "")
       .replace(/^\/\//gm, ""),
@@ -122,6 +123,7 @@ async function main() {
       port: { type: "string" },
       yes: { type: "boolean" },
       attach: { type: "boolean", short: "a" },
+      all: { type: "boolean" },
     },
   });
 
@@ -179,6 +181,21 @@ async function main() {
     if (issueArg === "_serve") return server.boardServe();
 
     throw new Error("Usage: flowline server start [--attach] | flowline server stop");
+  }
+
+  if (command === "acceptance") {
+    if (!values.all || issueArg) throw new Error("Usage: flowline acceptance --all");
+
+    const { checks, report } = await (await import("./ops.ts")).acceptanceAll();
+    console.log(`Ran ${checks.length} merged check${checks.length === 1 ? "" : "s"} on ${report.ref} (${report.commit}): ${report.pass ? "passed" : "failed"}`);
+
+    for (const name of checks) console.log(`  ${name}: ${report.checks?.[name] ?? "not reported"}`);
+
+    console.log(report.detail);
+
+    if (!report.pass) process.exitCode = 1;
+
+    return;
   }
 
   if (command === "mcp") return (await import("./mcp.ts")).serve();

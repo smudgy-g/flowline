@@ -160,6 +160,7 @@ export type Card = {
     | "lowNotes"
     | "uatRun"
     | "uatReport"
+    | "regression"
     | "coderReply"
   > & {
     issueBody?: string;
@@ -294,6 +295,7 @@ export async function card(
           lowNotes: lane.lowNotes,
           uatRun: lane.uatRun,
           uatReport: lane.uatReport,
+          regression: lane.regression,
           issueBody: lane.issue?.body,
           acceptance: lane.issue ? acceptanceOf(lane.lane ?? "fast", lane.issue.body) : undefined,
           history: lane.worktree ? await historyTail(lane.worktree) : undefined,

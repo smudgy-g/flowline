@@ -79,7 +79,18 @@ import {
   parseTester,
   testerPrompt,
   trialOf,
+  CHECKS_PATH,
+  coversOf,
+  selectRegression,
 } from "./rules.ts";
+
+/** Which merged checks ran, and why: for the history and the card. */
+const regressionNote = (regression: Record<string, string>) =>
+  Object.keys(regression).length
+    ? `Regression checks: ${Object.entries(regression)
+        .map(([name, why]) => `${name} (${why})`)
+        .join(", ")}`
+    : "";
 
 /** The standard lane's extra code reviewers (factory.config.json). */
 const CODE_REVIEWERS = config.skills.codeReviewers;
@@ -122,12 +133,23 @@ export type Ops = {
   >;
   commitAndPush(worktree: string, message: string): Promise<string>;
   pushedHead(worktree: string): Promise<string>;
-  /** Acceptance of the pushed branch; with `check` (its approved hash), the item's stored check runs in $CHECKS too. */
+  /**
+   * Acceptance of the pushed branch; with `check` (its approved hash), the item's stored check runs in $CHECKS too,
+   * beside the `regression` checks (name → files).
+   */
   runUat(
     branch: string,
     baseline: string,
     check?: string,
+    regression?: Record<string, Record<string, string>>,
   ): Promise<{ run: string; report: UatReport }>;
+  /** The regression suite at `commit`: each merged check's files (with its `covers`), by item. */
+  mergedChecks(commit: string): Promise<Record<string, Record<string, string>>>;
+  /**
+   * Adds the item's approved check (`hash`) to the pushed branch in a commit of its own under CHECKS_PATH, with a
+   * `covers` file: the paths the change touched and `covers`. Pushes, and returns the new head.
+   */
+  commitCheck(worktree: string, workItem: string, hash: string, covers: string[]): Promise<string>;
   /**
    * The tester writes the item's check in its own fresh checkout of `base` (with `revise`, starting from the stored
    * one); the check is stored outside every worktree, replacing the earlier one. Its reply, and the check's files.
@@ -301,6 +323,10 @@ export const LaneState = z.object({
   check: ItemCheck.optional(),
   /** The checks the last UAT run failed: one failing again stops the run for the human. */
   failedChecks: z.array(z.string()).optional(),
+  /** The merged checks the last UAT run selected, each with why (its covers, or acceptance.runAllWhen). */
+  regression: z.record(z.string(), z.string()).optional(),
+  /** The commit adding the item's check to the regression suite, on delivery. */
+  checkCommit: z.string().optional(),
   /** The human chose to carry on past the size limit: no more size stops this run. */
   sizeAccepted: z.boolean().optional(),
   cycles: z.number(),
@@ -622,7 +648,7 @@ export function createFastLane(ops: Ops) {
   const trial = async (
     state: LaneState,
     files: Record<string, string>,
-    said: Pick<ItemCheck, "assertions" | "assumptions">,
+    said: Pick<ItemCheck, "assertions" | "assumptions" | "covers">,
     title: string,
   ): Promise<ItemCheck> => {
     const verdict = await ops
@@ -633,6 +659,7 @@ export function createFastLane(ops: Ops) {
       hash: checkHash(files),
       assertions: said.assertions,
       assumptions: said.assumptions,
+      ...(said.covers?.length && { covers: said.covers }),
       ...trialOf(verdict, state.workItem),
     };
 
@@ -1889,6 +1916,9 @@ export function createFastLane(ops: Ops) {
       }
 
       // Or to fix the check: the tester revises it (or the developer edits it), and the revision is approved again.
+      // A merged regression check is not revised here (the board offers Fix the code only): the wait stays as it was.
+      if (twice && resumeData?.fix === "check" && !suspendData.own) return suspend(suspendData);
+
       const revise = (twice && resumeData?.fix === "check") || (atCheck && !!resumeData?.reject);
 
       if (revise || (atCheck && resumeData?.checkFiles)) {
@@ -1927,10 +1957,21 @@ export function createFastLane(ops: Ops) {
       if ((await ops.pushedHead(state.worktree)) !== state.pushedSha)
         throw new Error("Task branch moved since it was pushed");
 
+      // The merged checks the change could break, from the pinned base branch: at every level but `off`.
+      const merged = await ops.mergedChecks(state.baseline);
+      delete merged[state.workItem];
+
+      const regression = selectRegression(
+        Object.fromEntries(Object.entries(merged).map(([name, files]) => [name, coversOf(files.covers)])),
+        (await ops.inspect(state.worktree)).files,
+        config.acceptance.runAllWhen,
+      );
+
       const { run, report } = await ops.runUat(
         state.workItem,
         state.baseline,
         level === "full" && state.check?.approved ? state.check.hash : undefined,
+        Object.fromEntries(Object.keys(regression).map((name) => [name, merged[name]])),
       );
 
       if (report.commit !== state.pushedSha)
@@ -1941,7 +1982,7 @@ export function createFastLane(ops: Ops) {
       await ops.record(
         state.worktree,
         `UAT ${report.pass ? "passed" : "failed"} (run ${run})`,
-        report.pass ? "" : report.detail,
+        [regressionNote(regression), !report.pass && report.detail].filter(Boolean).join("\n\n"),
       );
 
       const failed = report.pass
@@ -1954,18 +1995,26 @@ export function createFastLane(ops: Ops) {
         ...state,
         uatRun: run,
         uatReport: report,
+        regression,
         failedChecks: failed,
         feedback: report.pass ? "" : report.detail,
       });
 
-      // Two failures in a row of the same check: the code or the check is wrong, and the human says which.
-      if (again.length)
+      // Two failures in a row of the same check: the code or the check is wrong, and the human says which. A merged
+      // regression check was approved with its own item: here only the code is fixed; the check, by hand on the base branch.
+      if (again.length) {
+        const own = again.includes(state.workItem);
+
         return suspend({
           kind: "check-failed",
-          message: `The check ${again.join(", ")} failed twice in a row. Fix the code: back to the coder with your note. Fix the check: back to the tester, and you approve the revised check before UAT runs again.`,
+          message: own
+            ? `The check ${again.join(", ")} failed twice in a row. Fix the code: back to the coder with your note. Fix the check: back to the tester, and you approve the revised check before UAT runs again.`
+            : `The regression check ${again.join(", ")} failed twice in a row. Fix the code: back to the coder with your note. If the merged check itself is wrong, fix or delete it under ${CHECKS_PATH}/ on the base branch by hand: a work item can't change it.`,
           checks: again,
+          own,
           detail: report.detail,
         });
+      }
 
       return { uatPassed: report.pass };
     },
@@ -1991,9 +2040,20 @@ export function createFastLane(ops: Ops) {
     async ({ state, setState }) => {
       if (
         (await ops.pushedHead(state.worktree)) !==
-        (state.adrCommit || state.pushedSha)
+        (state.adrCommit || state.checkCommit || state.pushedSha)
       )
         throw new Error("Task branch moved since UAT");
+
+      // The item's approved check joins the regression suite in a commit of its own, before the ADRs: the change the
+      // human approved and UAT tested stays the coder's alone.
+      if (levelOf(state) === "full" && state.check?.approved && !state.checkCommit && !state.adrCommit && !state.prUrl) {
+        state = {
+          ...state,
+          checkCommit: await ops.commitCheck(state.worktree, state.workItem, state.check.hash, state.check.covers ?? []),
+        };
+        await setState(state);
+        await ops.record(state.worktree, "Added the item's check to the regression suite", state.checkCommit);
+      }
 
       // Approved ADRs go on last, in a commit of their own: what was tested and approved stays the coder's change.
       // ponytail: a crash between the push and this save leaves the branch "moved"; adopt a head whose only change is

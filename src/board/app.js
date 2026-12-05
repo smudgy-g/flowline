@@ -460,8 +460,8 @@ function detail(c) {
 
   if (w.kind === "check-failed")
     return [
-      `<div class="ask">${esc(w.message)}</div><h3>What failed</h3><pre class="diff">${esc(w.detail ?? "")}</pre>${itemCheckBlock(c)}${historyBlock(c)}${coderBlock(c)}${planBlock(c.lane?.plan)}`,
-      `<textarea id="why" rows="3" placeholder="Optional: a note for the coder, or for the tester"></textarea><button class="btn primary" onclick="act('fix-code')">Fix the code</button><button class="btn" onclick="act('fix-check')">Fix the check</button>`,
+      `<div class="ask">${esc(w.message)}</div><h3>What failed</h3><pre class="diff">${esc(w.detail ?? "")}</pre>${regressionBlock(c)}${itemCheckBlock(c)}${historyBlock(c)}${coderBlock(c)}${planBlock(c.lane?.plan)}`,
+      `<textarea id="why" rows="3" placeholder="Optional: a note for the coder, or for the tester"></textarea><button class="btn primary" onclick="act('fix-code')">Fix the code</button>${w.own ? `<button class="btn" onclick="act('fix-check')">Fix the check</button>` : ""}`,
     ];
 
   if (w.kind === "outcome-approval") {
@@ -565,8 +565,16 @@ function itemCheckBlock(c) {
 
   const [tone, said] = TRIAL[k.trial];
   const files = Object.entries(k.files ?? {});
-  return `<h3>The item's check${k.approved ? " (approved)" : ""}: the coder never sees it, only its assumptions</h3><div class="why${tone}">${said}${k.trial === "fails" ? "" : `<pre style="white-space:pre-wrap">${esc(k.detail)}</pre>`}</div>${k.assertions.length ? `<p>It asserts:</p><ul>${k.assertions.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}${k.assumptions.length ? `<p>It relies on (the coder gets these as requirements):</p><ul>${k.assumptions.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}${files.length ? `<details><summary>The script (${files.length} file${files.length > 1 ? "s" : ""}): read or edit it</summary><div style="padding:0 12px 12px">${files.map(([f, t]) => `<label class="field"><code>${esc(f)}</code><textarea data-check-file="${esc(f)}" rows="${Math.min(24, t.split("\n").length + 1)}">${esc(t)}</textarea></label>`).join("")}${k.approved ? "" : `<button class="btn" onclick="act('edit-check')">Save my edit and try it again</button>`}</div></details>` : ""}`;
+  return `<h3>The item's check${k.approved ? " (approved)" : ""}: the coder never sees it, only its assumptions</h3><div class="why${tone}">${said}${k.trial === "fails" ? "" : `<pre style="white-space:pre-wrap">${esc(k.detail)}</pre>`}</div>${k.assertions.length ? `<p>It asserts:</p><ul>${k.assertions.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}${k.assumptions.length ? `<p>It relies on (the coder gets these as requirements):</p><ul>${k.assumptions.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}${k.covers?.length ? `<p>Once merged, it also runs when these change: ${k.covers.map((g) => `<code>${esc(g)}</code>`).join(", ")}</p>` : ""}${files.length ? `<details><summary>The script (${files.length} file${files.length > 1 ? "s" : ""}): read or edit it</summary><div style="padding:0 12px 12px">${files.map(([f, t]) => `<label class="field"><code>${esc(f)}</code><textarea data-check-file="${esc(f)}" rows="${Math.min(24, t.split("\n").length + 1)}">${esc(t)}</textarea></label>`).join("")}${k.approved ? "" : `<button class="btn" onclick="act('edit-check')">Save my edit and try it again</button>`}</div></details>` : ""}`;
 }
+
+// The merged checks the last UAT ran beside the item's own, and why each was selected.
+const regressionBlock = (c) => {
+  const r = Object.entries(c.lane?.regression ?? {});
+  return r.length
+    ? `<h3>Regression checks run</h3><ul>${r.map(([name, why]) => `<li><code>${esc(name)}</code>: ${esc(why)}</li>`).join("")}</ul>`
+    : "";
+};
 
 // The acceptance level the run uses: the item's Acceptance mode, else its lane's default.
 const acceptanceBlock = (c) =>

@@ -38,11 +38,12 @@ test('UAT pins inputs to the base branch and the source to the pushed commit, an
 set -eu
 cd "${dir}"; shift
 case "$1" in
-list) if test -e created; then echo '[{"name":"fx-uat-41-test","status":"running"}]'; else echo '[]'; fi;;
+list) if test -e created; then echo '[{"name":"'"$(<created)"'","status":"running"}]'; else echo '[]'; fi;;
 policy) echo '{"rules":[{"id":"default-deny-all","decision":"deny","scope":"global","resource_type":"network"}]}' ;;
-create) [[ " $* " == *' --deny-network ** '* ]]; if test -e create-fails; then exit 7; fi; touch created;;
+create) [[ " $* " == *' --deny-network ** '* ]]; if test -e create-fails; then exit 7; fi; echo "$3" > created;;
 rm) rm created;;
 exec) for arg; do case "$arg" in INPUTS=*|PROJECT_ARCHIVE=*|COMMIT=*|REF=*|CHECKS=*) export "$arg";; esac; done
+if test -e want-all; then [[ $(ls "$CHECKS") == 10-old && -x "$CHECKS/10-old/run" && $REF == origin/main ]]; printf '{"commit":"%s","pass":true,"detail":"all ran","checks":{"10-old":"pass"}}' "$COMMIT"; exit; fi
 [[ $(<"$INPUTS/probe") == pinned && $(tar -xOf "$PROJECT_ARCHIVE" hello) == approved && -d "$CHECKS" ]]
 if test -e want-check; then [[ -x "$CHECKS/41-test/run" && $("$CHECKS/41-test/run") == checked ]]; else [[ -z $(ls "$CHECKS") ]]; fi
 if test -e wrong; then COMMIT=stale; fi; printf '{"commit":"%s","pass":false,"detail":"build failed"}' "$COMMIT";;
@@ -83,4 +84,17 @@ esac\n`, { mode: 0o755 });
   await writeFile(join(dir, 'create-fails'), '');
   await assert.rejects(realOps.runUat('41-test', pinned), /sbx create/);
   assert.deepEqual(await readdir(cache), before, 'sandbox creation failures leave no temporary archives');
+
+  // `flowline acceptance --all`: every merged check on the base branch's tip, keeping nothing.
+  await rm(join(dir, 'create-fails'));
+  await mkdir(join(dir, '.factory/acceptance/checks/10-old'), { recursive: true });
+  await writeFile(join(dir, '.factory/acceptance/checks/10-old/run'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  await writeFile(join(dir, '.factory/acceptance/checks/10-old/covers'), 'web/**\n');
+  git(dir, 'add', '.factory/acceptance'); git(dir, 'commit', '-qm', 'a merged check');
+  await writeFile(join(dir, 'want-all'), '');
+  const { acceptanceAll } = await import('../src/ops.ts');
+  const all = await acceptanceAll();
+  assert.deepEqual(all.checks, ['10-old']);
+  assert.deepEqual([all.report.pass, all.report.commit, all.report.checks], [true, git(dir, 'rev-parse', 'HEAD'), { '10-old': 'pass' }]);
+  assert.deepEqual(await readdir(cache), before, 'it keeps no run');
 });
