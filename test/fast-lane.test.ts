@@ -643,19 +643,51 @@ test("the planner drafts the plan from the issue; the card asks to approve it, w
   assert.equal(world.history[0], "The planner drafted a plan");
 });
 
-test("a drafted plan that edits a protected path waits for a plan, saying why", async () => {
+const PROTECTED =
+  '```json\n{"summary":"1. src/a.ts: fail fast.\\n2. .factory/docs/primitives.yaml: change the use line.","tests":"t"}\n```';
+
+test("a drafted plan that edits a protected path goes back to the planner once; refused again, it waits for a plan saying why", async () => {
   const { ops, world } = fakeWorld();
-  world.plannerReply =
-    '```json\n{"summary":"1. src/a.ts: fail fast.\\n2. .factory/docs/primitives.yaml: change the use line.","tests":"t"}\n```';
+  world.plannerReply = PROTECTED;
   const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
 
   const v = await start(createFactory(ops, db), "14");
 
+  const planner = world.prompts.filter((p) => p.startsWith("planner: "));
+  assert.equal(planner.length, 2);
+  assert.match(planner[1], /## Your previous draft\n1\. src\/a\.ts[\s\S]*## What the human said[^\n]*\nThe plan edits \.factory\/docs\/primitives\.yaml/);
+  assert.deepEqual(world.history, ["The planner's draft was refused"]);
+  assert.equal(world.friction!.measured.planRevisions, 1);
   assert.equal(v.waiting?.kind, "plan");
   assert.match(
     v.waiting!.message,
-    /^The plan edits \.factory\/docs\/primitives\.yaml, which a work item can't change \(paths\.protected\)/,
+    /\nThe plan edits \.factory\/docs\/primitives\.yaml, which a work item can't change \(paths\.protected\)/,
   );
+});
+
+test("a refused draft the planner fixes on its retry waits for approval; a written plan gets the same check", async () => {
+  const { ops, world } = fakeWorld();
+  world.plannerReplies = [PROTECTED];
+  world.plannerReply = '```json\n{"summary":"Scope 1\\n1. src/a.ts: fail fast.","tests":"t"}\n```';
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+  const id = runIdFor("15");
+
+  let v = await start(fx(), "15");
+  assert.equal(v.waiting?.kind, "plan-approval");
+  assert.match((v.waiting!.plan as { summary: string }).summary, /Scope 1/);
+  assert.deepEqual(world.history, ["The planner's draft was refused", "The planner drafted a plan"]);
+
+  const bad = { summary: "1. Edit .factory/docs/context.md", tests: "t" };
+  v = await resume(fx(), id, { plan: bad });
+  assert.equal(v.waiting?.kind, "plan-approval");
+  assert.match((v.waiting!.plan as { summary: string }).summary, /Scope 1/, "the refused plan is not taken");
+  assert.match(v.waiting!.message, /refused[\s\S]*\.factory\/docs\/context\.md/);
+
+  const good = { summary: "1. src/a.ts: fail fast.", tests: "t" };
+  v = await resume(fx(), id, { plan: good });
+  assert.deepEqual(v.waiting?.plan, good);
+  assert.deepEqual(world.history.slice(2), ["The plan was refused"]);
 });
 
 const json = (findings: object[]) =>

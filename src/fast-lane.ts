@@ -606,6 +606,20 @@ export function createFastLane(ops: Ops) {
       }
 
       if (resumeData?.plan) {
+        // A written plan gets the planner's check; a refused one waits to be fixed.
+        const refusal = protectedEdit(
+          resumeData.plan.summary,
+          config.paths.protected,
+        );
+
+        if (refusal) {
+          await ops.record(state.worktree, "The plan was refused", refusal);
+          return suspend({
+            ...suspendData!,
+            message: `The plan was refused: write it again.\n${refusal}`,
+          });
+        }
+
         return suspend({
           kind: "plan-approval",
           message: "Human: read the plan, then approve (or reject with why).",
@@ -751,32 +765,62 @@ export function createFastLane(ops: Ops) {
       const fromHuman = (d: ReturnType<typeof parsePlan>) =>
         d && (knowledge.answers.length ? d : { ...d, adrs: [] });
 
-      let drafted = fromHuman(
-        parsePlan(
-          await ask(
-            state,
-            "planner",
-            planPrompt(
-              state.issue!,
-              why || previous ? { draft: previous, notes: why } : undefined,
-              state.scope,
-              knowledge,
-            ),
-          ),
-        ),
-      );
-
       // A plan that edits a protected path is as unusable as none: a work item can't change them.
-      const refused = (d: typeof drafted) =>
+      const refused = (d: ReturnType<typeof fromHuman>) =>
         d && protectedEdit(d.plan.summary, config.paths.protected);
 
-      const refusal = refused(drafted);
+      /** The planner's draft; one it drafts with a protected-path edit goes back to it once, with the reason. */
+      const draft = async (revise?: Parameters<typeof planPrompt>[1]) => {
+        const reply = async (r: typeof revise) =>
+          fromHuman(
+            parsePlan(
+              await ask(
+                state,
+                "planner",
+                planPrompt(state.issue!, r, state.scope, knowledge),
+              ),
+            ),
+          );
 
-      if (!drafted || refusal)
-        // The planner gave nothing usable: the human or the driver writes it, as before.
+        const first = await reply(revise);
+        const refusal = refused(first);
+
+        if (!first || !refusal) return { drafted: first, refusal };
+
+        await ops.record(
+          state.worktree,
+          "The planner's draft was refused",
+          `${refusal}\n\n${first.plan.summary}`,
+        );
+        await measure(state, { planRevisions: 1 });
+
+        const again = await reply({
+          ...revise,
+          draft: first.plan,
+          notes: [revise?.notes, refusal].filter(Boolean).join("\n"),
+        });
+
+        return { drafted: again, refusal: refused(again) };
+      };
+
+      const first = await draft(
+        why || previous ? { draft: previous, notes: why } : undefined,
+      );
+
+      let drafted = first.drafted;
+
+      if (!drafted || first.refusal)
+        // The planner gave nothing usable: the human or the driver writes it, as before. The board shows the lines
+        // after the first.
         return suspend({
           kind: "plan",
-          message: `${refusal || "The planner gave no usable plan."} Write it here, or ask the driver.${why ? `\n${why}` : ""}`,
+          message: [
+            "The planner gave no usable plan. Write it here, or ask the driver.",
+            first.refusal,
+            why,
+          ]
+            .filter(Boolean)
+            .join("\n"),
           issue: state.issue,
         });
 
@@ -819,26 +863,14 @@ export function createFastLane(ops: Ops) {
 
           if (!open.length || revision >= MAX_PLAN_REVISIONS) break;
 
-          const revised = fromHuman(
-            parsePlan(
-              await ask(
-                state,
-                "planner",
-                planPrompt(
-                  state.issue!,
-                  {
-                    draft: current.plan,
-                    notes: why,
-                    findings: describeFindings(open),
-                  },
-                  state.scope,
-                  knowledge,
-                ),
-              ),
-            ),
-          );
+          // A revision still refused after its retry is dropped: the earlier, passing draft waits for you.
+          const { drafted: revised, refusal: still } = await draft({
+            draft: current.plan,
+            notes: why,
+            findings: describeFindings(open),
+          });
 
-          if (!revised || refused(revised)) break;
+          if (!revised || still) break;
 
           drafted = revised;
           await measure(state, { planRevisions: 1 });
