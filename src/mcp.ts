@@ -164,6 +164,9 @@ async function describeRun(
     v.error && `Error: ${v.error}`,
     v.prUrl && `Delivered: ${v.prUrl}`,
     w?.scope && `This PR is one part of a split: ${w.scope}`,
+    w?.estimate && `The planner estimates about ${w.estimate} changed lines (limit ${w.limit}).`,
+    w?.slices?.length &&
+      `### Over the limit: ${w.splitMode === "auto" ? "approving splits it into these PRs" : "the planner proposes these PRs (Split on the board, or approve to build it whole)"}\n${list(w.slices, (s: any) => `${s.title}: ${s.acceptance.join("; ")}`)}`,
     w?.questions?.length &&
       `### Open questions (the plan uses the defaults given)\n${list(w.questions, String)}`,
     plan && `### What changes\n${plan.summary}\n\n### How it's tested\n${plan.tests}`,

@@ -60,7 +60,7 @@ export type StackOps = {
     work: (call: (prompt: string) => Promise<string>) => Promise<T>,
   ): Promise<T>;
   /** The PRs a member was split into at its plan approval (fast-lane `recordSplit`), beyond its own; [] if none. */
-  splitOf(branch: string, member: string): Promise<string[]>;
+  splitOf(branch: string, member: string): Promise<Array<StackMember | string>>;
   issueOpen(number: string): Promise<boolean>;
   closeIssue(number: string, comment: string): Promise<void>;
   openStackPr(branch: string, title: string, body: string): Promise<string>;
@@ -85,6 +85,8 @@ export const StackState = z.object({
   lane: z.enum(["fast", "standard"]).optional(),
   /** Members whose split has been put into `members`, so a restart never inserts it twice. */
   splitDone: z.array(z.string()).optional(),
+  /** An item split into this stack at its plan approval: the plan approved with the split, which is the design. */
+  splitPlan: z.string().optional(),
 });
 export type StackState = z.infer<typeof StackState>;
 export const initialStackState = (): StackState => ({
@@ -150,6 +152,18 @@ export function createStack(ops: StackOps, members: Members) {
     Step,
     async ({ state, setState, resumeData, suspendData, suspend }) => {
       if (state.design) return {};
+
+      // A split item: its plan and split were approved together, so they are the design; each member plans on.
+      if (state.splitPlan) {
+        await ops.saveDesign(state.branch, state.splitPlan);
+        await ops.record(
+          state.branch,
+          "The plan approved with the split is the design",
+          state.splitPlan,
+        );
+        await setState({ ...state, design: state.splitPlan });
+        return {};
+      }
 
       if (resumeData?.approve && suspendData?.kind === "design-approval") {
         const approved = suspendData.design as string;
@@ -297,7 +311,8 @@ export function createStack(ops: StackOps, members: Members) {
 
     if (!parts.length) return state;
 
-    const inserted = parts.map(memberOf);
+    // An older split recorded titles only.
+    const inserted = parts.map((p) => (typeof p === "string" ? memberOf(p) : p));
     state = {
       ...state,
       members: [
@@ -311,7 +326,7 @@ export function createStack(ops: StackOps, members: Members) {
     await ops.record(
       state.branch,
       `PR ${index + 1} was split: ${inserted.length} more PR${inserted.length > 1 ? "s" : ""} after it`,
-      parts.map((p) => `- ${p}`).join("\n"),
+      inserted.map((m) => `- ${m.title}`).join("\n"),
     );
     state = await createMissing(state, setState, true);
     const total = state.members.length;

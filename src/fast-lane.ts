@@ -43,7 +43,11 @@ import {
   readiness,
   parseProposedPrs,
   planReviewPrompt,
-  splitIssue,
+  splitMembers,
+  validSlices,
+  membersText,
+  SECTIONS,
+  type StackMember,
   tagged,
   MAX_PLAN_REVISIONS,
   PLAN_REVIEWERS,
@@ -115,10 +119,12 @@ export type Ops = {
   commentOnIssue(number: string, text: string): Promise<void>;
   /** Fails unless every named skill loads in the worktree (a standard run checks its reviewers before it starts). */
   checkSkills(worktree: string, skills: string[]): Promise<void>;
-  /** Creates a new work item in the tracker; returns its id. */
-  createIssue(title: string, body: string): Promise<string>;
+  /** Replaces one form section (`### <name>`) of an issue's body: a split item's `PRs in order` makes it a stack. */
+  updateIssueSection(number: string, name: string, text: string): Promise<void>;
+  /** Removes the run's worktree, sandbox and local branch, discarding what is in them (a split before any build). */
+  removeWorktree(worktree: string, workItem: string): Promise<void>;
   /** A stack member split into more PRs: the stack inserts `parts` after it when it finishes. */
-  recordSplit(base: string, member: string, parts: string[]): Promise<void>;
+  recordSplit(base: string, member: string, parts: StackMember[]): Promise<void>;
   /**
    * The project's ADRs, ADR template, primitives catalog and glossary (each with its retired file) at a base-branch
    * commit, pinned like the
@@ -224,12 +230,8 @@ export const LaneState = z.object({
   base: z.string(),
   /** From the issue form: `standard` adds plan review and a wider code review. Older runs have none: fast. */
   lane: z.enum(["fast", "standard"]).optional(),
-  /** After a split, the one part of the issue this run builds; the other parts are their own PRs. */
+  /** A stack member split at its plan approval: the one part this run builds; the stack adds the rest after it. */
   scope: z.string().optional(),
-  /** The other parts of a split, and the issues already created for them (a single issue only). */
-  split: z
-    .object({ parts: z.array(z.string()), created: z.array(z.string()) })
-    .optional(),
   issue: IssueSchema.optional(),
   baseline: z.string(),
   worktree: z.string(),
@@ -322,7 +324,7 @@ const Resume = z.object({
     .describe("Tick to approve the plan or outcome this step is waiting on"),
   reject: z.string().optional(),
   findings: z.array(FindingSchema).optional(),
-  /** At plan approval: split the work into these PRs, in order; this run keeps the first. */
+  /** At plan approval: split the work into these PRs, in order: a stack, or a stack member keeps the first. */
   split: z.array(z.string()).optional(),
 });
 
@@ -413,6 +415,9 @@ const planText = (plan: Plan) => `${plan.summary}\n\nTests:\n${plan.tests}`;
 const draftText = (d: NonNullable<ReturnType<typeof parsePlan>>) =>
   [
     planText(d.plan),
+    d.estimate && `Estimated size: ${d.estimate} changed lines`,
+    d.slices.length &&
+      `Proposed slices:\n${d.slices.map((s, i) => `${i + 1}. ${s.title}`).join("\n")}`,
     d.questions.length &&
       `Open questions:\n${d.questions.map((q) => `- ${q}`).join("\n")}`,
     d.reliedOn.length && `Relied on ADRs: ${d.reliedOn.join(", ")}`,
@@ -620,7 +625,61 @@ export function createFastLane(ops: Ops) {
     Delivery,
     Build,
     async ({ state, setState, resumeData, suspendData, suspend }) => {
-      if (resumeData?.approve && suspendData?.kind === "plan-approval") {
+      // A split: the human's list, or approving the planner's slices with `pullRequests.split` auto.
+      const atApproval = suspendData?.kind === "plan-approval";
+      const slices = atApproval ? validSlices(suspendData.slices) : [];
+
+      const members = !atApproval
+        ? []
+        : resumeData?.split?.length
+        ? splitMembers(
+            resumeData.split.map((p) => p.trim()).filter(Boolean),
+            slices,
+            state.issue!,
+          )
+        : resumeData?.approve && suspendData?.splitMode === "auto"
+          ? slices
+          : [];
+
+      if (members.length > 1 && state.base === config.base) {
+        // The item becomes a stack: its approved plan is the design, and runs.ts swaps this run for the stack's.
+        await ops.updateIssueSection(
+          state.issue!.number,
+          SECTIONS.items,
+          membersText(members),
+        );
+        await ops.record(
+          state.worktree,
+          `You split this into a stack of ${members.length} PRs`,
+          membersText(members),
+        );
+        await ops.removeWorktree(state.worktree, state.workItem);
+
+        return suspend({
+          kind: "stacked",
+          message: `Split into a stack of ${members.length} PRs.`,
+          issue: state.issue!.number,
+          design: planText(suspendData!.plan as Plan),
+        });
+      }
+
+      // A stack member keeps the first part and replans for it; the stack inserts the rest after it (stack.ts).
+      if (members.length > 1) {
+        state = { ...state, scope: members[0].title };
+        await setState(state);
+        await ops.recordSplit(state.base, state.issue!.number, members.slice(1));
+        await ops.record(
+          state.worktree,
+          `You split this into ${members.length} PRs`,
+          members.map((m, i) => `${i + 1}. ${m.title}`).join("\n"),
+        );
+      }
+
+      if (
+        resumeData?.approve &&
+        suspendData?.kind === "plan-approval" &&
+        members.length < 2
+      ) {
         if (resumeData.baseline)
           state = await moveBaseline(state, resumeData.baseline);
 
@@ -791,57 +850,6 @@ export function createFastLane(ops: Ops) {
         }
       }
 
-      // A split: this run keeps the first part and the plan is redrafted for it alone. The other parts become
-      // sub-issues when a stack member finishes (stack.ts), or new issues now.
-      const parts = (resumeData?.split ?? [])
-        .map((p) => p.trim())
-        .filter(Boolean);
-
-      if (parts.length > 1 && suspendData?.kind === "plan-approval") {
-        state = {
-          ...state,
-          scope: parts[0],
-          split: { parts: parts.slice(1), created: [] },
-        };
-        await setState(state);
-
-        if (state.base !== config.base)
-          await ops.recordSplit(
-            state.base,
-            state.issue!.number,
-            parts.slice(1),
-          );
-
-        await ops.record(
-          state.worktree,
-          `You split this into ${parts.length} PRs`,
-          parts.map((p, i) => `${i + 1}. ${p}`).join("\n"),
-        );
-      }
-
-      // Restart-safe: issues for the other parts are created one at a time and saved, so none is made twice.
-      if (state.base === config.base && state.split) {
-        const { parts: rest, created } = state.split;
-
-        for (const part of rest.slice(created.length)) {
-          const { title, body } = splitIssue(
-            state.issue!,
-            part,
-            state.lane ?? "fast",
-          );
-
-          created.push(await ops.createIssue(title, body));
-          state = { ...state, split: { parts: rest, created: [...created] } };
-          await setState(state);
-
-          if (created.length === rest.length)
-            await ops.commentOnIssue(
-              state.issue!.number,
-              `Split into ${rest.length + 1} PRs. This one: ${state.scope}. The rest: ${created.map((n) => `#${n}`).join(", ")}.`,
-            );
-        }
-      }
-
       // The planner drafts (or revises) the plan; the human approves it. A rejection, a UAT failure and earlier
       // decisions are what it revises against. state.feedback stays for the coder.
       const why = [
@@ -870,6 +878,7 @@ export function createFastLane(ops: Ops) {
           .filter(Boolean)
           .join("\n\n"),
         protectedPaths: config.paths.protected,
+        maxChangedLines: config.pullRequests.maxChangedLines,
       };
 
       // An agent never records a decision the human did not make: no answer, no ADR.
@@ -995,6 +1004,16 @@ export function createFastLane(ops: Ops) {
 
       await measure(state, { questions: drafted.questions.length });
 
+      // Over the limit, the planner's slices are offered as a stack (`ask`) or approving applies them (`auto`).
+      const limit = config.pullRequests.maxChangedLines;
+      const split = config.pullRequests.split;
+
+      const over =
+        split !== "off" &&
+        !state.scope &&
+        (drafted.estimate ?? 0) > limit &&
+        drafted.slices.length > 1;
+
       return suspend({
         kind: "plan-approval",
         message:
@@ -1015,6 +1034,8 @@ export function createFastLane(ops: Ops) {
           unreviewed: reviews.unparsed,
         }),
         ...(state.scope && { scope: state.scope }),
+        ...(drafted.estimate && { estimate: drafted.estimate, limit }),
+        ...(over && { slices: drafted.slices, splitMode: split }),
       });
     },
   );

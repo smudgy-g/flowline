@@ -172,7 +172,7 @@ test("a work item's sections parse into the schema; readiness names exactly what
 });
 
 test("acceptance level: the item's Acceptance mode, else the lane's default; a stack member's own, else the stack's", async () => {
-  const { acceptanceLevel, readiness, memberIssue, splitIssue, draftPrBody } = await import("../src/rules.ts");
+  const { acceptanceLevel, readiness, memberIssue, draftPrBody } = await import("../src/rules.ts");
   const defaults = { fast: "off", standard: "build" } as const;
   const body = (mode: string) => `### Why\n\nW\n\n### Outcome\n\nO\n\n### Acceptance\n\n- A\n\n### Lane\n\nfast lane\n\n### Acceptance mode\n\n${mode}`;
 
@@ -189,7 +189,6 @@ test("acceptance level: the item's Acceptance mode, else the lane's default; a s
   const member = (own = {}) => memberIssue({ ...args, member: { title: "M", byHand: false, acceptance: ["F"], ...own } }).body;
   assert.equal(acceptanceLevel(defaults, "fast", member()), "build");
   assert.equal(acceptanceLevel(defaults, "fast", member({ acceptanceMode: "off" })), "off");
-  assert.equal(acceptanceLevel(defaults, "fast", splitIssue(parent, "Part", "fast").body), "build");
 
   const pr = { issue: parent, plan: { summary: "S", tests: "T" }, uatRun: "", lowNotes: [] };
   assert.match(draftPrBody({ ...pr, level: "off" }), /## Verification\n- Not acceptance-tested: acceptance is off for this item\./);
@@ -225,8 +224,8 @@ test("stacks: each member is a work item under its own heading; readiness names 
   ]);
 });
 
-test("a member's sub-issue carries its own criteria and sections and the stack's Why and Lane; split parts share the parent's", async () => {
-  const { readiness, splitIssue, itemTemplate, parseWorkItem } = await import("../src/rules.ts");
+test("a member's sub-issue carries its own criteria and sections and the stack's Why and Lane; a split's PRs get theirs", async () => {
+  const { readiness, splitMembers, itemTemplate, parseWorkItem } = await import("../src/rules.ts");
 
   const parent = { number: "1", title: "T", body: "### Why\n\nW\n\n### Outcome\n\nO\n\n### Acceptance\n\n- A PDF lists its offers.\n\n### Out of scope\n\nEmail.\n\n### Lane\n\nstandard", url: "", author: "", comments: [] };
   const args = { parent, branch: "stack/x", design: "d", index: 1, total: 2, lane: "standard" as const };
@@ -243,9 +242,12 @@ test("a member's sub-issue carries its own criteria and sections and the stack's
   assert.doesNotMatch(bare.body, /Acceptance|A PDF lists/);
   assert.match(readiness(bare).join("\n"), /### Acceptance: no criteria/);
 
-  assert.deepEqual(readiness(splitIssue(parent, "Retry later: queue", "standard")), []);
-  // A parent with no criteria (started before they were required) gives its parts none: they stop at intake.
-  assert.doesNotMatch(splitIssue({ ...parent, body: "### Outcome\n\nO" }, "P", "fast").body, /Acceptance/);
+  // A split's PRs: a planner's slice keeps its share of the criteria; a line of the human's own gets all of the item's.
+  const slice = { title: "Read offers", byHand: false, acceptance: ["Own fact"] };
+  assert.deepEqual(splitMembers(["Read offers", "Review: accept each"], [slice], parent), [
+    slice,
+    { title: "Review: accept each", byHand: false, outcome: "Review: accept each", acceptance: ["A PDF lists its offers."] },
+  ]);
 
   // The New item template is the sections intake checks, still to be filled in.
   assert.deepEqual(readiness({ title: "T", body: itemTemplate(false) }).map((m) => m.split(":")[0]), ["### Why", "### Outcome", "### Acceptance"]);

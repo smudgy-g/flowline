@@ -1,10 +1,10 @@
 # Spec: ready work items, small PRs and acceptance checks for each item
 
-Status: direction agreed 2026-12-01; build-order slices 1 (stacks use full work items as members), 3a (the build-time count), 4 and 8 built. Build order at the end.
+Status: direction agreed 2026-12-01; build-order slices 1 (stacks use full work items as members), 3 (the size gate, except Split off the rest at the build-time stop), 4 and 8 built. Build order at the end.
 
 **Agreed:** work items arrive as specs and the factory does not invent requirements; about 400 changed lines per PR; automatic splitting, with a setting to change it; a separate tester writes each item's check; acceptance can be switched off, and set differently per lane; checks for each item go into the PR and keep running afterwards, but only when related code changes; two failures of the same check stop the run and ask the human; a failed final check of a stack stops and offers "add a fix PR"; acceptance levels are named "full" (the build and the item's own check), "build only" and "off"; a `flowline check <item>` command, usable by people and agents; a work-item skill, installed into a project with `flowline skills install`; when an item has an implementation plan, the planner never changes it itself: it stops and asks the human about any problem it finds; a given plan is checked by the planner in the fast lane, and by the planner plus the plan reviewers in the standard lane; the automatic review loop keeps its 2 revisions (`MAX_PLAN_REVISIONS`), but the second review only checks whether the first round's problems were fixed and raises nothing new; blocking problems and uncovered edge cases stop the run and ask the human, minor notes are shown without stopping it; an item without acceptance criteria is refused at the start, always: no setting to switch the refusal off until a project needs one (decided 2026-12-03); `flowline check` takes an item id or a file path; the size settings are `"pullRequests": { "maxChangedLines": 400, "split": "auto" }`, with `split` being `auto`, `ask` or `off`; during the build the real changed lines are counted after each coder round, and past 1.2 times the limit (480 lines at 400) the run stops and asks the human: split off the remaining work, or carry on; a split item becomes a stack, shipped to the base branch as one when complete; a single item has one approval before the build, a stack has its overall plan and split approved first and then each member's plan and check; a check's related code is both the files its PR changed (recorded automatically) and any paths the tester adds, shown with the check; files that rerun every check are listed in the config (`acceptance.runAllWhen`).
 
-**Still open:** how a stack member's plan and check are approved; how the size is estimated before coding; whether regression checks run at the `build` level.
+**Still open:** how a stack member's plan and check are approved; whether regression checks run at the `build` level.
 
 ## Why
 
@@ -60,12 +60,12 @@ Without a plan it drafts one as today, then runs the same checks. The standard l
 ## 3. Size: about 400 changed lines per PR
 
 - `pullRequests.maxChangedLines` (default 400) counts added + removed lines of the change against its base (binary files count 0), excluding ignored globs (defaults: `**/*.lock`, `**/pnpm-lock.yaml`, `**/package-lock.json`, `**/yarn.lock`, `**/go.sum`, `**/__snapshots__/**`, `**/*.snap`; `pullRequests.ignore` replaces them) and, always, files `.gitattributes` marks `linguist-generated`.
-- **Before coding:** the plan check estimates the size. Over the limit → split (below).
-- **Built (3a). During the build:** after each coder round, the real diff is measured and recorded in the history. Past 1.2 × the limit (480 lines at 400), the run stops and asks: split off the remaining work, or carry on (no more size stops that run). Until 3b, the wait offers Carry on and Abandon.
+- **Built (3b). Before coding:** the planner estimates the PR's changed lines in its plan (its judgment; the build-time count is the backstop), shown on the plan approval. Over the limit → split (below).
+- **Built (3a). During the build:** after each coder round, the real diff is measured and recorded in the history. Past 1.2 × the limit (480 lines at 400), the run stops and asks: split off the remaining work, or carry on (no more size stops that run). The wait offers Carry on and Abandon; Split off the rest (the work so far becomes the first member, the remaining steps later ones) is not built yet.
 
-**Splitting** (`pullRequests.split`: `auto` default, `ask`, `off`). The planner proposes vertical slices, each with its own share of the acceptance criteria. With `auto` the split is applied; with `ask` it is offered for the human to accept; with `off` the item is built whole.
+**Built (3b). Splitting** (`pullRequests.split`: `auto` default, `ask`, `off`). The planner proposes vertical slices, each with its own share of the acceptance criteria. With `auto` approving the plan applies the split; with `ask` it is offered for the human to accept (approving builds it whole); with `off` the item is built whole. The human can still split by hand at the plan approval, as the standard lane's plan reviewers may propose; a line of the human's own gets all of the item's criteria.
 
-**A split item becomes a stack.** Its parts are the stack's members: each a small PR into the stack branch, and the stack ships to the base branch as one when it is complete. A half-built feature therefore never reaches the base branch, which may need to be deployed at any time. This reuses the stack lane (`src/stack.ts`) rather than today's split of an item into separate items aimed at the base branch.
+**A split item becomes a stack.** Its parts are the stack's members: each a small PR into the stack branch, and the stack ships to the base branch as one when it is complete. A half-built feature therefore never reaches the base branch, which may need to be deployed at any time. This reuses the stack lane (`src/stack.ts`) and replaces the old split of an item into separate items aimed at the base branch. The item's body gains `PRs in order`, its run becomes the stack's, and the plan approved with the split is the stack's design; each member then has its own plan approval, as stack members do. A stack member over the limit keeps its first slice and the stack inserts the rest after it.
 
 ## 4. Approvals before the build
 
@@ -119,7 +119,7 @@ Agreed: `pullRequests` and `acceptance.runAllWhen`. Built: each lane's acceptanc
 
 1. **Built. Item format and readiness:** the sections, forms, New item template, parsing, intake refusal without criteria, `flowline check` (criteria present only, at first).
 2. **Planner as checker:** given-plan path, codebase and readiness checks, questions instead of rewrites.
-3. **Size gate:** estimate, `pullRequests` config, auto-split into a stack with criteria for each member, the build-time count. **3a built:** the config and the build-time count with its Carry on / Abandon wait. 3b: the estimate and split into a stack.
+3. **Size gate:** estimate, `pullRequests` config, auto-split into a stack with criteria for each member, the build-time count. **3a built:** the config and the build-time count with its Carry on / Abandon wait. **3b built:** the planner's estimate and the split into a stack. Not built: Split off the rest at the build-time stop.
 4. **Built. Acceptance levels:** `full`/`build`/`off` per lane and per item; `off` delivers without UAT and says so.
 5. **The tester's check:** writing, base-branch trial, the approval card, pinning, `$CHECKS`, two-strikes rule, starter adapter update.
 6. **Regression suite:** commit on delivery, `covers`, selection, `runAllWhen`, `flowline acceptance --all`.
@@ -129,5 +129,5 @@ Agreed: `pullRequests` and `acceptance.runAllWhen`. Built: each lane's acceptanc
 ## Open questions
 
 - Ordered split parts each wait for the previous merge. Should a part that does not depend on an earlier one be allowed to start in parallel (the planner marks independence)?
-- How is the size estimate made: the planner's judgment from the plan, or a heuristic (files touched × typical size)? Start with the planner's estimate and the build-time guard as the backstop.
+- ~~How is the size estimate made?~~ Resolved: the planner's estimate in its plan, with the build-time count as the backstop.
 - Regression checks run on every later item at the `build` level too, or only at `full`? Suggest: any level except `off`.

@@ -9,7 +9,9 @@ import { test } from "node:test";
 import type { Ops } from "../src/fast-lane.ts";
 import { addFriction, parseUnfinished, type Friction, type UatReport } from "../src/rules.ts";
 import { card } from "../src/board.ts";
-import { createFactory, laneState, resume, runIdFor, start, view } from "../src/runs.ts";
+import { createFactory, laneState, resume, runIdFor, stackState, start, view } from "../src/runs.ts";
+import type { StackOps } from "../src/stack.ts";
+import { config } from "../src/config.ts";
 
 /** Where the board shows a run. */
 const pick = (c: { column: string; kind: string; status: string } | null) =>
@@ -40,7 +42,8 @@ function fakeWorld() {
     /** Answers review calls by prompt when set (parallel reviewers), else reviewReplies in order. */
     reviewer: undefined as undefined | ((prompt: string) => string | undefined),
     issueBody: READY,
-    issues: [] as string[],
+    /** Sections written into the item (a split's PRs in order). */
+    sections: [] as string[],
     splits: [] as string[],
     claims: [] as number[],
     /** How many more coder calls edit the worktree (change its fingerprint). */
@@ -161,9 +164,12 @@ function fakeWorld() {
     checkSkills: async (_wt, skills) => {
       calls.push(`skills ${skills.length}`);
     },
-    createIssue: async (title) => {
-      world.issues.push(title);
-      return String(2000 + world.issues.length);
+    updateIssueSection: async (n, name, text) => {
+      calls.push(`#${n} ${name}`);
+      world.sections.push(text);
+    },
+    removeWorktree: async (worktree) => {
+      calls.push(`remove ${worktree}`);
     },
     knowledge: async () => ({ adrs: world.adrs, adrTemplate: "# NNNN: Short title", primitives: world.primitives, retired: world.retired, context: world.context, retiredTerms: world.retiredTerms }),
     commitAdrs: async (_wt, drafts, primitives, terms, item) => {
@@ -176,7 +182,7 @@ function fakeWorld() {
       return { head: world.pushed, skipped: world.skipped ?? [] };
     },
     recordSplit: async (base, member, parts) => {
-      world.splits.push(`${base} #${member}: ${parts.join(" | ")}`);
+      world.splits.push(`${base} #${member}: ${parts.map((p) => `${p.title} [${p.acceptance?.join("; ")}]`).join(" | ")}`);
     },
   };
 
@@ -924,30 +930,127 @@ test("a fast-lane issue gets no plan review and one code reviewer", async () => 
   assert.ok(!calls.some((c) => c.startsWith("skills")));
 });
 
-test("split at plan approval: this run keeps the first part; the rest become issues once, or a stack's split", async () => {
+/** A planner reply over the PR limit, with two slices each holding its share of the criteria. */
+const bigPlan =
+  "```json\n" +
+  JSON.stringify({
+    summary: "Fail fast and alert\n1. route\n2. alert",
+    tests: "inquiry test",
+    estimate: 900,
+    slices: [
+      { title: "Fail fast", acceptance: ["An inquiry gets a reply while Slack is down."] },
+      { title: "Alert", acceptance: ["Ops hear that Slack is down."] },
+    ],
+  }) +
+  "\n```";
+
+/** Just enough of a stack for a split item: the item's body gains the PRs the lane wrote into it. */
+function stackFakes(world: ReturnType<typeof fakeWorld>["world"]) {
+  const subs: string[] = [];
+  const designs: string[] = [];
+  let next = 3000;
+
+  const stackOps = {
+    paused: async () => false,
+    readIssue: async (number: string) => ({ number, title: "Inquiries hang when Slack is down", body: `${world.issueBody}\n\n### PRs in order\n\n${world.sections.at(-1)}`, url: "u", author: "adam", comments: [] }),
+    claim: async () => {},
+    commentOnIssue: async () => {},
+    createStackBranch: async () => {},
+    createSubIssue: async (_parent: string, title: string, body: string) => {
+      subs.push(`${title}\n${body}`);
+      return String(next++);
+    },
+    retitleIssue: async () => {},
+    updateIssueSection: async () => {},
+    withReviewCheckout: async () => { throw new Error("no review"); },
+    splitOf: async () => [],
+    issueOpen: async () => true,
+    closeIssue: async () => {},
+    openStackPr: async () => "",
+    record: async () => {},
+    saveDesign: async (_branch: string, design: string) => { designs.push(design); },
+  } as StackOps;
+
+  return { stackOps, subs, designs };
+}
+
+test("split auto: over the limit, approving the plan makes the item a stack, each PR with its share of the criteria", async () => {
   const { ops, calls, world } = fakeWorld();
-  world.plannerReply = planReply(1);
+  world.plannerReply = bigPlan;
+  const { stackOps, subs, designs } = stackFakes(world);
   const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
-  const fx = () => createFactory(ops, db);
+  const fx = () => createFactory(ops, db, [], stackOps);
   const id = runIdFor("1502");
 
-  await start(fx(), "1502");
-  let v = await resume(fx(), id, { split: ["Fail fast: route", "Retry later: queue", "Alert: Slack"] });
+  let v = await start(fx(), "1502");
   assert.equal(v.waiting?.kind, "plan-approval");
-  assert.equal(v.waiting?.scope, "Fail fast: route");
-  assert.deepEqual(world.issues, ["Retry later", "Alert"]);
-  assert.ok(calls.includes("comment #1502 Split into 3 PRs. This one: Fail fast: route. The rest: #2001, #2002."));
-  assert.ok(world.prompts.at(-1)!.includes("This PR is only part of the issue\nThe issue was split"));
-  // A send-back replans the same part and creates nothing again.
-  v = await resume(fx(), id, { reject: "smaller" });
-  assert.equal(world.issues.length, 2);
-  assert.ok(world.prompts.at(-1)!.includes("Fail fast: route"));
+  assert.deepEqual([v.waiting?.estimate, v.waiting?.limit, v.waiting?.splitMode], [900, 400, "auto"]);
+  assert.deepEqual((v.waiting?.slices as Array<{ title: string }>).map((s) => s.title), ["Fail fast", "Alert"]);
+  assert.match(world.prompts.at(-1)!, /- estimate: the PR's changed lines[\s\S]*When it is over 400, also give slices/);
 
-  // A stack member's split is handed to the stack instead.
+  v = await resume(fx(), id, { approve: true });
+  assert.equal(v.workflow, "stack");
+  assert.ok(calls.includes("#1502 PRs in order"));
+  assert.ok(calls.includes("remove /wt/1502-inquiries-hang-slack-down"));
+  assert.ok(world.history.includes("You split this into a stack of 2 PRs"));
+  assert.deepEqual(designs, ["Fail fast and alert\n1. route\n2. alert\n\nTests:\ninquiry test"]);
+  assert.equal((await stackState(fx(), id))?.design, designs[0]);
+  assert.match(subs[0], /^1\/2 Fail fast\n[\s\S]*### Acceptance\n\n- An inquiry gets a reply while Slack is down\.\n/);
+  assert.match(subs[1], /^2\/2 Alert\n[\s\S]*### Acceptance\n\n- Ops hear that Slack is down\.\n/);
+
+  // Each member then plans on the stack branch, with its own plan approval.
+  assert.equal(v.waiting?.kind, "member-running");
+  assert.equal((await view(fx(), runIdFor("3000")))?.waiting?.kind, "plan-approval");
+  assert.match((await laneState(fx(), runIdFor("3000")))!.base, /^stack\/1502-/);
+});
+
+test("split ask offers the planner's slices: approving builds it whole, Split makes the stack; off only shows the estimate", async () => {
+  const { ops, calls, world } = fakeWorld();
+  world.plannerReply = bigPlan;
+  world.gateFailures = 0;
+  const { stackOps, subs } = stackFakes(world);
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db, [], stackOps);
+  const was = config.pullRequests.split;
+
+  try {
+    config.pullRequests.split = "ask";
+    let v = await start(fx(), "1504");
+    assert.equal(v.waiting?.splitMode, "ask");
+    v = await resume(fx(), runIdFor("1504"), { approve: true });
+    assert.equal(v.workflow, "fastLane");
+    assert.equal(v.waiting?.kind, "outcome-approval");
+
+    await start(fx(), "1505");
+    v = await resume(fx(), runIdFor("1505"), { split: ["Fail fast", "Alert"] });
+    assert.equal(v.workflow, "stack");
+    assert.match(subs[1], /- Ops hear that Slack is down\./);
+
+    config.pullRequests.split = "off";
+    v = await start(fx(), "1506");
+    assert.equal(v.waiting?.estimate, 900);
+    assert.equal(v.waiting?.slices, undefined);
+    v = await resume(fx(), runIdFor("1506"), { approve: true });
+    assert.equal(v.waiting?.kind, "outcome-approval");
+    assert.equal(calls.filter((c) => c.endsWith("PRs in order")).length, 1);
+  } finally {
+    config.pullRequests.split = was;
+  }
+});
+
+test("a stack member over the limit keeps the first slice and hands the rest, with their criteria, to its stack", async () => {
+  const { ops, world } = fakeWorld();
+  world.plannerReplies = [bigPlan, planReply(1)];
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+
   await start(fx(), "1503", "stack/1400-offers");
-  await resume(fx(), runIdFor("1503"), { split: ["Read offers", "Review offers"] });
-  assert.deepEqual(world.splits, ["stack/1400-offers #1503: Review offers"]);
-  assert.equal(world.issues.length, 2);
+  const v = await resume(fx(), runIdFor("1503"), { approve: true });
+  assert.equal(v.waiting?.kind, "plan-approval");
+  assert.equal(v.waiting?.scope, "Fail fast");
+  assert.deepEqual(world.splits, ["stack/1400-offers #1503: Alert [Ops hear that Slack is down.]"]);
+  assert.ok(world.prompts.at(-1)!.includes("This PR is only part of the issue\nThe issue was split"));
+  assert.doesNotMatch(world.prompts.at(-1)!, /also give slices/);
 });
 
 test("an ADR is drafted only from the human's answer, approved with the plan, and committed alone after acceptance", async () => {

@@ -1394,9 +1394,11 @@ export const realOps: Ops = {
     ]);
   },
 
-  async createIssue(title, body) {
-    return (await tracker.create("task", { title, body })).id;
+  async updateIssueSection(number, name, text) {
+    await tracker.section(number, name, text);
   },
+
+  removeWorktree: (worktree, workItem) => removeTask(worktree, workItem, true),
 
   async recordSplit(base, member, parts) {
     await mkdir(`${stackDir(base)}/splits`, { recursive: true });

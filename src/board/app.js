@@ -423,12 +423,20 @@ function detail(c) {
     ];
 
   if (w.kind === "plan-approval") {
-    const proposed = w.proposedPrs ?? [];
+    const slices = w.slices ?? [];
+
+    const proposed = w.proposedPrs?.length
+      ? w.proposedPrs
+      : slices.map((s) => s.title);
+
+    const member = /^stack\//.test(c.lane?.base ?? "");
     return [
-      `<div class="ask">This is what the coder will be told to do. <b>Approve it</b>, or send it back with what to change; the planner revises it.</div>${w.itemProblems?.length ? `<div class="why red"><b>The corrected item can't be used yet.</b> This plan is still from the run's earlier copy. Fix the item, then send the plan back again.${w.itemProblems.map((p) => `<p>• ${esc(p)}</p>`).join("")}</div>` : ""}${w.scope ? `<div class="why">This PR is one part of a split: <b>${esc(w.scope)}</b></div>` : ""}${acceptanceBlock(c)}${w.questions?.length ? `<h3>Open questions (the plan uses the defaults given)</h3>${w.questions.map((q) => `<p>• ${esc(q)}</p>`).join("")}` : ""}${reviewBlock(w)}${planBlock(w.plan)}${w.reliedOn?.length ? `<p class="muted">Relies on ADRs ${esc(w.reliedOn.join(", "))}.</p>` : ""}${w.usesPrimitives?.length ? `<p class="muted">Uses primitives: ${esc(w.usesPrimitives.join(", "))}.</p>` : ""}${w.carried ? `<div class="why"><b>Drafted with an earlier plan.</b> The ADRs, catalog and glossary changes below came with the plan this one replaced: check they still match it before you approve.</div>` : ""}${w.adrs?.length ? `<h3>Decisions to record: approving the plan approves ${w.adrs.length > 1 ? "these ADRs" : "this ADR"}, committed when the change is delivered</h3>${w.adrs.map((a) => `<div class="why" style="white-space:pre-wrap">${esc(a)}</div>`).join("")}` : ""}${w.newPrimitives?.length ? `<h3>Catalog changes: proposed with the plan, confirmed when you approve the outcome (an added entry's code must be in the change), then committed with the ADRs; a retired entry moves to retired/primitives.yaml</h3>${w.newPrimitives.map((p) => `<div class="why">${changeLine(p)}</div>`).join("")}` : ""}${w.newTerms?.length ? `<h3>Glossary changes: approving the plan approves them, committed with the ADRs; a retired term moves to retired/context.yaml</h3>${w.newTerms.map((t) => `<div class="why">${termChangeLine(t)}</div>`).join("")}` : ""}
-     <details${proposed.length ? " open" : ""}><summary>${proposed.length ? "The reviewers propose splitting this into PRs" : "Split this into PRs"}</summary><div style="padding:0 12px 12px"><p class="muted">One PR per line, in order. This card keeps the first and replans for it; ${/^stack\//.test(c.lane?.base ?? "") ? "the rest become sub-issues right after it when it finishes." : "the rest become new factory issues."}</p><textarea id="parts" rows="4">${esc(proposed.map((p, i) => `${i + 1}. ${p}`).join("\n"))}</textarea><button class="btn" onclick="act('split')">Split into PRs</button></div></details>${issueBlock(c)}`,
+      `<div class="ask">This is what the coder will be told to do. <b>Approve it</b>, or send it back with what to change; the planner revises it.</div>${w.itemProblems?.length ? `<div class="why red"><b>The corrected item can't be used yet.</b> This plan is still from the run's earlier copy. Fix the item, then send the plan back again.${w.itemProblems.map((p) => `<p>• ${esc(p)}</p>`).join("")}</div>` : ""}${w.scope ? `<div class="why">This PR is one part of a split: <b>${esc(w.scope)}</b></div>` : ""}${sizeBlock(w, member)}${acceptanceBlock(c)}${w.questions?.length ? `<h3>Open questions (the plan uses the defaults given)</h3>${w.questions.map((q) => `<p>• ${esc(q)}</p>`).join("")}` : ""}${reviewBlock(w)}${planBlock(w.plan)}${w.reliedOn?.length ? `<p class="muted">Relies on ADRs ${esc(w.reliedOn.join(", "))}.</p>` : ""}${w.usesPrimitives?.length ? `<p class="muted">Uses primitives: ${esc(w.usesPrimitives.join(", "))}.</p>` : ""}${w.carried ? `<div class="why"><b>Drafted with an earlier plan.</b> The ADRs, catalog and glossary changes below came with the plan this one replaced: check they still match it before you approve.</div>` : ""}${w.adrs?.length ? `<h3>Decisions to record: approving the plan approves ${w.adrs.length > 1 ? "these ADRs" : "this ADR"}, committed when the change is delivered</h3>${w.adrs.map((a) => `<div class="why" style="white-space:pre-wrap">${esc(a)}</div>`).join("")}` : ""}${w.newPrimitives?.length ? `<h3>Catalog changes: proposed with the plan, confirmed when you approve the outcome (an added entry's code must be in the change), then committed with the ADRs; a retired entry moves to retired/primitives.yaml</h3>${w.newPrimitives.map((p) => `<div class="why">${changeLine(p)}</div>`).join("")}` : ""}${w.newTerms?.length ? `<h3>Glossary changes: approving the plan approves them, committed with the ADRs; a retired term moves to retired/context.yaml</h3>${w.newTerms.map((t) => `<div class="why">${termChangeLine(t)}</div>`).join("")}` : ""}
+     <details${proposed.length ? " open" : ""}><summary>${w.proposedPrs?.length ? "The reviewers propose splitting this into PRs" : slices.length ? "Split into the planner's PRs" : "Split this into PRs"}</summary><div style="padding:0 12px 12px"><p class="muted">One PR per line, in order. ${member ? "This card keeps the first and replans for it; the rest become sub-issues right after it when it finishes." : "The item becomes a stack of these PRs: each its own card and PR into the stack's branch, shipped to the base branch as one when all are merged. This plan is the stack's design, and each PR gets its own plan for you to approve."} A planner's PR keeps its share of the criteria; one of your own gets all of the item's.</p><textarea id="parts" rows="4">${esc(proposed.map((p, i) => `${i + 1}. ${p}`).join("\n"))}</textarea><button class="btn" onclick="act('split')">Split into PRs</button></div></details>${issueBlock(c)}`,
       decision(
-        "Approve plan",
+        slices.length && w.splitMode === "auto"
+          ? "Approve plan and split"
+          : "Approve plan",
         "To send it back instead, say what to change",
         c,
       ),
@@ -494,6 +502,15 @@ function detail(c) {
       : "",
   ];
 }
+
+// The planner's size estimate, and the slices it proposes over the limit (pullRequests.split auto or ask).
+const sizeBlock = (w, member) =>
+  (w.estimate
+    ? `<p class="muted">The planner estimates about ${w.estimate} changed lines (limit ${w.limit}).</p>`
+    : "") +
+  (w.slices?.length
+    ? `<div class="why"><b>Over the limit.</b> ${w.splitMode === "auto" ? `Approving splits it into ${member ? "these PRs: this card keeps the first" : "a stack of these PRs, each with its own plan for you to approve"}.` : "The planner proposes these PRs: Split below, or approve to build it whole."}${w.slices.map((s, i) => `<p>${i + 1}. <b>${esc(s.title)}</b>: ${s.acceptance.map(esc).join("; ")}</p>`).join("")}</div>`
+    : "");
 
 // The acceptance level the run uses: the item's Acceptance mode, else its lane's default.
 const acceptanceBlock = (c) =>
