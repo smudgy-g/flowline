@@ -1,6 +1,6 @@
 # Spec: ready work items, small PRs and acceptance checks for each item
 
-Status: direction agreed 2026-12-01; build-order slices 1 (stacks use full work items as members), 3 (the size gate), 4 and 8 built. Build order at the end.
+Status: direction agreed 2026-12-01; build-order slices 1 (stacks use full work items as members), 2, 3 (the size gate), 4 and 8 built. Build order at the end.
 
 **Agreed:** work items arrive as specs and the factory does not invent requirements; about 400 changed lines per PR; automatic splitting, with a setting to change it; a separate tester writes each item's check; acceptance can be switched off, and set differently per lane; checks for each item go into the PR and keep running afterwards, but only when related code changes; two failures of the same check stop the run and ask the human; a failed final check of a stack stops and offers "add a fix PR"; acceptance levels are named "full" (the build and the item's own check), "build only" and "off"; a `flowline check <item>` command, usable by people and agents; a work-item skill, installed into a project with `flowline skills install`; when an item has an implementation plan, the planner never changes it itself: it stops and asks the human about any problem it finds; a given plan is checked by the planner in the fast lane, and by the planner plus the plan reviewers in the standard lane; the automatic review loop keeps its 2 revisions (`MAX_PLAN_REVISIONS`), but the second review only checks whether the first round's problems were fixed and raises nothing new; blocking problems and uncovered edge cases stop the run and ask the human, minor notes are shown without stopping it; an item without acceptance criteria is refused at the start, always: no setting to switch the refusal off until a project needs one (decided 2026-12-03); `flowline check` takes an item id or a file path; the size settings are `"pullRequests": { "maxChangedLines": 400, "split": "auto" }`, with `split` being `auto`, `ask` or `off`; during the build the real changed lines are counted after each coder round, and past 1.2 times the limit (480 lines at 400) the run stops and asks the human: carry on or abandon (decided 2026-12-05: no split at that stop, planning catches oversized work); a split item becomes a stack, shipped to the base branch as one when complete; a single item has one approval before the build, a stack has its overall plan and split approved first and then each member's plan and check, approved together on one card (one stop per member, decided 2026-12-05); regression checks run at every acceptance level except `off` (decided 2026-12-05); split parts stay in order, each waiting for the previous merge, and parts in parallel are not planned (decided 2026-12-05); a check's related code is both the files its PR changed (recorded automatically) and any paths the tester adds, shown with the check; files that rerun every check are listed in the config (`acceptance.runAllWhen`).
 
@@ -47,13 +47,15 @@ Changes: `examples/issue-forms/factory.yml` and `factory-stack.yml`, the board's
 
 ## 2. The planner checks; it drafts only when there is no plan
 
-With an Implementation plan present, the plan step:
+**Built.** With an Implementation plan present, the plan step:
 
 1. Checks the plan's claims against the code (the `goldfish-codebase-details` skill) and lists decisions it leaves to the coder (`goldfish-implementation-readiness`) and missing edge cases.
 2. Estimates the PR's changed lines (section 3).
 3. Either reports **ready**, or waits for the human with **questions**. It does not rewrite the developer's plan; the developer edits the item or answers, then Retry.
 
-Without a plan it drafts one as today, then runs the same checks. The standard lane's plan reviewers keep running in both cases.
+Without a plan it drafts one as today, then runs the same checks. The standard lane's plan reviewers keep running in both cases: on a given plan their findings are the human's to answer, never the planner's to fix; on a draft they go back to the planner at most `MAX_PLAN_REVISIONS` (2) times. A review after a revision, or after a given plan is sent back, only checks whether the last round's findings were fixed and raises nothing new.
+
+As built: the check is a read-only planner call with the plan in front of it, replying with `blocking` and `minor` questions plus the estimate, slices and any ADR, catalog and glossary proposals. The plan approval shows the given plan word for word (its tests read "As the plan says."), the blocking questions (or "ready") and the minor notes; `read_item` shows the same. Blocking questions keep the run at the plan approval: the developer corrects the item or answers when sending the plan back, which re-reads the item and checks it again. Approving with a question open is the human's call. A step that edits `paths.protected` is a blocking question. A replan after the plan is approved (a UAT failure) drafts, as without a plan, and the draft waits for approval.
 
 ## 3. Size: about 400 changed lines per PR
 
@@ -116,7 +118,7 @@ Agreed: `pullRequests` and `acceptance.runAllWhen`. Built: each lane's acceptanc
 ## Build order (each a shippable slice)
 
 1. **Built. Item format and readiness:** the sections, forms, New item template, parsing, intake refusal without criteria, `flowline check` (criteria present only, at first).
-2. **Planner as checker:** given-plan path, codebase and readiness checks, questions instead of rewrites.
+2. **Built. Planner as checker:** given-plan path, codebase and readiness checks, questions instead of rewrites.
 3. **Size gate:** estimate, `pullRequests` config, auto-split into a stack with criteria for each member, the build-time count. **3a built:** the config and the build-time count with its Carry on / Abandon wait. **3b built:** the planner's estimate and the split into a stack. Split off the rest at the build-time stop is not planned: the stop offers Carry on / Abandon.
 4. **Built. Acceptance levels:** `full`/`build`/`off` per lane and per item; `off` delivers without UAT and says so.
 5. **The tester's check:** writing, base-branch trial, the approval card, pinning, `$CHECKS`, two-strikes rule, starter adapter update.

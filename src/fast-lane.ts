@@ -20,6 +20,8 @@ import {
   coderPrompt,
   findingsFormatPrompt,
   parsePlan,
+  parseCheck,
+  formSection,
   protectedEdit,
   planPrompt,
   parseSteps,
@@ -65,6 +67,7 @@ import {
   type Finding,
   type Issue,
   type Plan,
+  type PlanExtras,
   type UatReport,
   type FileSize,
   SIZE_STOP,
@@ -408,6 +411,20 @@ export function guardedStep<
     },
   });
 }
+
+/** A given plan is the developer's, word for word: its tests are the ones its steps name. */
+const GIVEN_TESTS = "As the plan says.";
+
+/** The planner's check of a plan, for the history. */
+const checkText = (blocking: string[], minor: string[]) =>
+  [
+    blocking.length
+      ? `Questions for you:\n${blocking.map((q) => `- ${q}`).join("\n")}`
+      : "Ready.",
+    minor.length && `Minor notes:\n${minor.map((q) => `- ${q}`).join("\n")}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 
 const planText = (plan: Plan) => `${plan.summary}\n\nTests:\n${plan.tests}`;
 
@@ -882,11 +899,156 @@ export function createFastLane(ops: Ops) {
       };
 
       // An agent never records a decision the human did not make: no answer, no ADR.
-      const fromHuman = (d: ReturnType<typeof parsePlan>) =>
+      const fromHuman = <T extends { adrs: string[] }>(d: T | null): T | null =>
         d && (knowledge.answers.length ? d : { ...d, adrs: [] });
 
+      /** The planner's check of a plan, read-only: what it finds is the human's to answer, never a rewrite. */
+      const check = async (p: Plan) => {
+        const checked = fromHuman(
+          parseCheck(
+            await ask(
+              state,
+              "planner",
+              planPrompt(state.issue!, { check: p, notes: why }, state.scope, knowledge),
+            ),
+          ),
+        );
+
+        return (
+          checked ?? {
+            ...parseCheck("```json\n{}\n```")!,
+            blocking: [
+              "The planner's check gave no readable result: send the plan back to check it again.",
+            ],
+          }
+        );
+      };
+
+      /** One round of the standard lane's plan reviewers; `earlier`, a follow-up that only checks those were fixed. */
+      const review = async (
+        p: Plan,
+        questions: string[],
+        title: string,
+        earlier: Finding[] = [],
+      ) => {
+        const reviews = await runReviewers(
+          PLAN_REVIEWERS,
+          (skill) =>
+            planReviewPrompt(
+              state.issue!,
+              p,
+              questions,
+              skill,
+              state.scope,
+              knowledge.adrs,
+              earlier.length ? describeFindings(earlier) : undefined,
+            ),
+          (prompt) => ask(state, "review", prompt),
+        );
+
+        const open = reviews.findings.filter((f) => f.severity !== "low");
+        await ops.record(
+          state.worktree,
+          `${title}: ${open.length ? `${open.length} to address` : "nothing to address"}`,
+          describeReviews(reviews),
+        );
+        return { reviews, open };
+      };
+
+      /** The plan approval: the plan, what the planner found and proposed, and the reviewers' findings. */
+      const approval = (
+        p: Plan,
+        d: PlanExtras,
+        reviews: Reviews | undefined,
+        extra: Record<string, unknown>,
+      ) => {
+        // Over the limit, the planner's slices are offered as a stack (`ask`) or approving applies them (`auto`).
+        const limit = config.pullRequests.maxChangedLines;
+        const split = config.pullRequests.split;
+
+        const over =
+          split !== "off" &&
+          !state.scope &&
+          (d.estimate ?? 0) > limit &&
+          d.slices.length > 1;
+
+        return suspend({
+          kind: "plan-approval",
+          message:
+            "Human: read the plan, then approve (or send it back with what to change).",
+          plan: p,
+          questions: d.questions,
+          reliedOn: d.reliedOn,
+          adrs: d.adrs,
+          usesPrimitives: d.usesPrimitives.map((id) => {
+            const entry = catalog.find((e) => e.id === id);
+            return entry ? `${entry.name} (${id})` : id;
+          }),
+          newPrimitives: markUpdates(d.newPrimitives, catalog),
+          newTerms: markUpdates(d.newTerms, termEntries(known.context ?? "")),
+          ...(reviews && {
+            findings: reviews.findings,
+            proposedPrs: reviews.proposed,
+            unreviewed: reviews.unparsed,
+          }),
+          ...(state.scope && { scope: state.scope }),
+          ...(d.estimate && { estimate: d.estimate, limit }),
+          ...(over && { slices: d.slices, splitMode: split }),
+          ...extra,
+        });
+      };
+
+      // The developer's own plan, before one is approved, for the whole item: checked (and reviewed in the
+      // standard lane), never rewritten. What the planner or reviewers find waits for the developer: they correct the
+      // item or answer, then send it back. A replan after approval (a UAT failure) drafts, as without one.
+      const given =
+        !state.plan && !state.scope
+          ? formSection(state.issue!.body, SECTIONS.implementationPlan)
+          : "";
+
+      if (given) {
+        const mine: Plan = { summary: given, tests: GIVEN_TESTS };
+
+        // A send-back of a reviewed plan is the follow-up round: were the last round's findings fixed?
+        const earlier =
+          suspendData?.kind === "plan-approval" && suspendData.given
+            ? ((suspendData.findings as Finding[] | undefined) ?? []).filter(
+                (f) => f.severity !== "low",
+              )
+            : [];
+
+        const reviewed =
+          state.lane === "standard"
+            ? await review(mine, [], "Plan review of your plan", earlier)
+            : undefined;
+
+        const checked = await check(mine);
+        const refusal = protectedEdit(given, config.paths.protected);
+
+        const blocking = [refusal, ...checked.blocking].filter(
+          (q): q is string => !!q,
+        );
+
+        await ops.record(
+          state.worktree,
+          `The planner checked your plan: ${blocking.length ? `${blocking.length} question${blocking.length > 1 ? "s" : ""} for you` : "ready"}`,
+          checkText(blocking, checked.minor),
+        );
+        await measure(state, { questions: blocking.length });
+
+        return approval(mine, checked, reviewed?.reviews, {
+          given: true,
+          blocking,
+          minor: checked.minor,
+          ...(blocking.length && {
+            message:
+              "The planner has questions about your plan. Correct the item or answer them, then send it back: it is checked again.",
+          }),
+        });
+      }
+
       // A plan that edits a protected path is as unusable as none: a work item can't change them.
-      const refused = (d: ReturnType<typeof fromHuman>) =>
+      const refused = (d: ReturnType<typeof parsePlan>) =>
         d && protectedEdit(d.plan.summary, config.paths.protected);
 
       /** The planner's draft; one it drafts with a protected-path edit goes back to it once, with the reason. */
@@ -954,45 +1116,39 @@ export function createFastLane(ops: Ops) {
       if (previous) await measure(state, { planRevisions: 1 });
 
       // Standard: reviewers check every draft; what they find goes back to the planner up to MAX_PLAN_REVISIONS
-      // times, then the plan waits for you with whatever is still open. A PR split is only ever proposed.
+      // times, each later round only checking the last one's findings were fixed; then the plan waits for you with
+      // whatever is still open. A PR split is only ever proposed.
       // ponytail: a restart mid-review starts the drafting and review over; save each round if restarts get common.
       let reviews: Reviews | undefined;
 
       if (state.lane === "standard") {
+        let earlier: Finding[] = [];
+
         for (let revision = 0; ; revision++) {
           const current = drafted;
-          reviews = await runReviewers(
-            PLAN_REVIEWERS,
-            (skill) =>
-              planReviewPrompt(
-                state.issue!,
-                current.plan,
-                current.questions,
-                skill,
-                state.scope,
-                knowledge.adrs,
-              ),
-            (prompt) => ask(state, "review", prompt),
-          );
-          const open = reviews.findings.filter((f) => f.severity !== "low");
-          await ops.record(
-            state.worktree,
-            `Plan review${revision ? ` of revision ${revision}` : ""}: ${open.length ? `${open.length} to address` : "nothing to address"}`,
-            describeReviews(reviews),
+
+          const round = await review(
+            current.plan,
+            current.questions,
+            `Plan review${revision ? ` of revision ${revision}` : ""}`,
+            earlier,
           );
 
-          if (!open.length || revision >= MAX_PLAN_REVISIONS) break;
+          reviews = round.reviews;
+
+          if (!round.open.length || revision >= MAX_PLAN_REVISIONS) break;
 
           // A revision still refused after its retry is dropped: the earlier, passing draft waits for you.
           const { drafted: revised, refusal: still } = await draft({
             draft: current.plan,
             notes: why,
-            findings: describeFindings(open),
+            findings: describeFindings(round.open),
           });
 
           if (!revised || still) break;
 
           drafted = revised;
+          earlier = round.open;
           await measure(state, { planRevisions: 1 });
           await ops.record(
             state.worktree,
@@ -1002,40 +1158,23 @@ export function createFastLane(ops: Ops) {
         }
       }
 
-      await measure(state, { questions: drafted.questions.length });
+      // The same check as a given plan's, on the final draft.
+      const checked = await check(drafted.plan);
 
-      // Over the limit, the planner's slices are offered as a stack (`ask`) or approving applies them (`auto`).
-      const limit = config.pullRequests.maxChangedLines;
-      const split = config.pullRequests.split;
+      if (checked.blocking.length || checked.minor.length)
+        await ops.record(
+          state.worktree,
+          `The planner checked its plan: ${checked.blocking.length ? `${checked.blocking.length} question${checked.blocking.length > 1 ? "s" : ""} for you` : "ready"}`,
+          checkText(checked.blocking, checked.minor),
+        );
 
-      const over =
-        split !== "off" &&
-        !state.scope &&
-        (drafted.estimate ?? 0) > limit &&
-        drafted.slices.length > 1;
+      await measure(state, {
+        questions: drafted.questions.length + checked.blocking.length,
+      });
 
-      return suspend({
-        kind: "plan-approval",
-        message:
-          "Human: read the plan, then approve (or send it back with what to change).",
-        plan: drafted.plan,
-        questions: drafted.questions,
-        reliedOn: drafted.reliedOn,
-        adrs: drafted.adrs,
-        usesPrimitives: drafted.usesPrimitives.map((id) => {
-          const entry = catalog.find((p) => p.id === id);
-          return entry ? `${entry.name} (${id})` : id;
-        }),
-        newPrimitives: markUpdates(drafted.newPrimitives, catalog),
-        newTerms: markUpdates(drafted.newTerms, termEntries(known.context ?? "")),
-        ...(reviews && {
-          findings: reviews.findings,
-          proposedPrs: reviews.proposed,
-          unreviewed: reviews.unparsed,
-        }),
-        ...(state.scope && { scope: state.scope }),
-        ...(drafted.estimate && { estimate: drafted.estimate, limit }),
-        ...(over && { slices: drafted.slices, splitMode: split }),
+      return approval(drafted.plan, drafted, reviews, {
+        blocking: checked.blocking,
+        minor: checked.minor,
       });
     },
   );
