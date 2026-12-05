@@ -21,7 +21,7 @@ Run the server with `flowline server start` (a Hono server on loopback that serv
 ## Limits
 
 - **Approving is not a security boundary.** An agent that reached the worker could resume a run itself; keeping agents in sandboxes is what stops that. The real gates are the delivered change and you merging it.
-- **Stacks don't merge the base branch into their branch** between members, and the stack as a whole gets no acceptance run of its own; each member is tested on its own branch.
+- **Stacks don't merge the base branch into their branch** between members, so the stack's final check judges it on the base commit it is built on (acceptance inputs and merged checks from there).
 
 ## Check
 
