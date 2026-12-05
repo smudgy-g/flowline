@@ -12,6 +12,8 @@ claude mcp add flowline -- flowline mcp
 
 Claude Code stores it for this project only (its default `local` scope). For another agent, register a stdio server named `flowline` whose command is `flowline mcp`, started in the project; see that agent's own MCP docs.
 
+Install the skill too, so your agent knows the flow without being told: `flowline skills install` writes `.claude/skills/flowline-work-item/`, which Claude Code reads (commit it). It says what makes an item ready, when to make a stack, and when to use each tool below. For another agent, copy that folder to where it reads project skills, but not `.agents/skills`: Flowline's own agents load that folder in every task, and the skill is not for them. Running the command again replaces Flowline's copy.
+
 ## Tools
 
 | Tool | Arguments | What it does |
