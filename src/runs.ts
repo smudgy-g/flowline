@@ -191,10 +191,9 @@ export async function stackState(
 /** Forgets a run: the board stops showing it. The tracker's item and delivered change are the record. */
 export async function forget(factory: Factory, runId: string): Promise<void> {
   const found = await find(factory, runId);
-  const store = await factory.getStorage()?.getStore("workflows");
 
-  if (found)
-    await store?.deleteWorkflowRunById({ workflowName: found.name, runId });
+  // Through the workflow, which also drops the run it keeps in memory: a new run for the item can then start.
+  if (found) await factory.getWorkflow(found.key).deleteWorkflowRunById(runId);
 }
 
 export async function list(factory: Factory): Promise<RunView[]> {
@@ -256,10 +255,14 @@ export async function start(
   return (await view(factory, runId))!;
 }
 
-/** Starts a stack for a Factory stack issue; runs until it waits for the design. */
+/**
+ * Starts a stack for a Factory stack issue; runs until it waits for the design. `splitPlan`: the item was split at
+ * its plan approval, and that plan is the design.
+ */
 export async function startStack(
   factory: Factory,
   issue: string,
+  splitPlan?: string,
 ): Promise<RunView> {
   await checkOwner();
   const runId = runIdFor(issue);
@@ -268,7 +271,10 @@ export async function startStack(
     throw new Error(`Work item ${issue} already has a run (${runId})`);
 
   const run = await factory.getWorkflow("stack").createRun({ runId });
-  await run.start({ inputData: { issue }, initialState: initialStackState() });
+  await run.start({
+    inputData: { issue },
+    initialState: { ...initialStackState(), ...(splitPlan && { splitPlan }) },
+  });
   return (await view(factory, runId))!;
 }
 
@@ -310,7 +316,19 @@ export async function resume(
     step: createWorkflowStateReader(found.run).getSuspendedStep()!.path,
     resumeData: data as any,
   });
-  return (await view(factory, runId))!;
+  const after = (await view(factory, runId))!;
+
+  // A task split into a stack at its plan approval: the stack's run takes over the item.
+  if (after.waiting?.kind === "stacked") {
+    await forget(factory, runId);
+    return startStack(
+      factory,
+      String(after.waiting.issue),
+      String(after.waiting.design),
+    );
+  }
+
+  return after;
 }
 
 /** Runs a pause stopped that may go on now: `target` (a run id, or every run for 'all') and no longer paused. */

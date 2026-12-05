@@ -105,6 +105,8 @@ export function planPrompt(
     docs?: string;
     /** paths.protected: a work item may never change these. */
     protectedPaths?: string[];
+    /** pullRequests.maxChangedLines: the planner estimates the PR against it, and slices work over it. */
+    maxChangedLines?: number;
   } = {
     adrs: "",
     answers: [],
@@ -131,6 +133,8 @@ export function planPrompt(
       "- summary: one short line on scope, then numbered steps (`1. `, `2. `, …) in dependency order, one coherent piece each, naming the files and exactly what changes there. Finish with a `Not changed:` line for related things you deliberately leave alone.",
       "- tests: the tests to add or change, by spec file, following the project's testing rules, or the existing tests where it states none. Only tests the coder can write; checking the running app in a browser is UAT's job, not a test.",
       "- questions: only decisions the issue leaves open that would change the plan. For each, say the default you planned and why. An empty list when there are none.",
+      knowledge.maxChangedLines &&
+        `- estimate: the PR's changed lines (added + removed, without lockfiles, snapshots and generated files), your judgment from the plan and the code it touches.${scope ? "" : ` When it is over ${knowledge.maxChangedLines}, also give slices: the work as vertical slices in order, each one PR of at most ${knowledge.maxChangedLines} lines that works on its own, with a short title and its share of the issue's acceptance criteria, copied as written (together they cover every criterion). Otherwise slices is [].`}`,
       "Respect the issue's Out of scope. Never grow scope; put extras in `Not changed:`.",
       knowledge.protectedPaths?.length &&
         `- Never plan a step that edits ${knowledge.protectedPaths.map((p) => `\`${p}\``).join(", ")}: a work item can't change them. A catalog add, update or retire goes in newPrimitives, a glossary one in newTerms, an ADR in adrs.`,
@@ -145,7 +149,7 @@ export function planPrompt(
         knowledge.answers.map((a) => `- ${a}`).join("\n"),
         `Template:\n${knowledge.template}`,
       ].join("\n\n"),
-    'End your reply with exactly one ```json block: {"summary":"...","tests":"...","questions":["..."],"reliedOn":["0001"],"adrs":["# NNNN: ..."]} (reliedOn and adrs empty when there are none).',
+    `End your reply with exactly one \`\`\`json block: {"summary":"...","tests":"...","questions":["..."],"reliedOn":["0001"],"adrs":["# NNNN: ..."]${knowledge.maxChangedLines ? `,"estimate":120${scope ? "" : ',"slices":[{"title":"...","acceptance":["..."]}]'}` : ""}} (reliedOn and adrs empty when there are none).`,
     FRICTION_ASK,
   ]
     .filter(Boolean)
@@ -188,6 +192,10 @@ export function parsePlan(text: string): {
   usesPrimitives: string[];
   newPrimitives: CatalogChange[];
   newTerms: TermChange[];
+  /** The planner's estimate of the PR's changed lines, when it gave one. */
+  estimate?: number;
+  /** Over the limit: the work as stack members in order, each with its share of the criteria. */
+  slices: StackMember[];
 } | null {
   const block = [...text.matchAll(/```json\s*([\s\S]*?)```/g)].at(-1)?.[1];
 
@@ -206,6 +214,8 @@ export function parsePlan(text: string): {
       usesPrimitives,
       newPrimitives,
       newTerms,
+      estimate,
+      slices,
     } = JSON.parse(block ?? "");
 
     if (typeof summary !== "string" || !summary.trim()) return null;
@@ -222,6 +232,8 @@ export function parsePlan(text: string): {
       usesPrimitives: strings(usesPrimitives),
       newPrimitives: validChanges(newPrimitives),
       newTerms: validChanges(newTerms, TermChange),
+      ...(Number.isInteger(estimate) && estimate > 0 && { estimate }),
+      slices: validSlices(slices),
     };
   } catch {
     return null;
@@ -1396,35 +1408,34 @@ export function itemBody(item: Partial<WorkItem> & { items?: StackMember[] }): s
     .join("\n\n");
 }
 
-/** A new Factory task issue for one part of a split issue. */
-export function splitIssue(parent: Issue, part: string, lane: Lane) {
-  return {
-    title: part.split(":")[0].trim().slice(0, 250) || part.slice(0, 250),
-    body: [
-      `### Outcome\n\n${part}`,
-      `### Why\n\nSplit from #${parent.number} (${parent.title}); see its Why.`,
-      shareOfAcceptance(parent),
-      `### Out of scope\n\nThe other parts of #${parent.number}.`,
-      `### Lane\n\n${laneName(lane)}`,
-      // A part is accepted as its parent would be.
-      formSection(parent.body, SECTIONS.acceptanceMode) &&
-        `### ${SECTIONS.acceptanceMode}\n\n${formSection(parent.body, SECTIONS.acceptanceMode)}`,
-    ]
-      .filter(Boolean)
-      .join("\n\n"),
-  };
-}
+/** The planner's slices that are usable stack members: a title and at least one criterion each. */
+export const validSlices = (slices: unknown): StackMember[] =>
+  (Array.isArray(slices) ? slices : []).flatMap((s) => {
+    const title = typeof s?.title === "string" ? s.title.trim() : "";
+
+    const acceptance = Array.isArray(s?.acceptance)
+      ? s.acceptance.filter((c: unknown): c is string => typeof c === "string" && !!c.trim())
+      : [];
+
+    return title && acceptance.length ? [{ title, byHand: false, acceptance }] : [];
+  });
 
 /**
- * A split part's Acceptance section: the parent's criteria, of which it meets its share. None when the parent has
- * none (it started before items needed criteria): the part then stops at its own intake.
+ * A split's PRs as stack members, from the human's list of titles: a planner's slice with that title keeps its
+ * share of the criteria; any other line gets all of the item's, its Outcome saying which part it is.
+ * ponytail: a title-only PR is told every criterion; its Outcome and the other PRs bound it.
  */
-function shareOfAcceptance(parent: Issue): string {
+export function splitMembers(parts: string[], slices: StackMember[], parent: Issue): StackMember[] {
   const criteria = listItems(formSection(parent.body, SECTIONS.acceptance));
 
-  return criteria.length
-    ? `### Acceptance\n\nThis part's share of the criteria of #${parent.number}; the other parts meet the rest:\n\n${criteria.map((c) => `- ${c}`).join("\n")}`
-    : "";
+  return parts.map(
+    (part) =>
+      slices.find((s) => s.title === part) ?? {
+        ...memberOf(part),
+        outcome: part,
+        acceptance: criteria,
+      },
+  );
 }
 
 /** What slowed an agent down, as it reports it at the end of its reply (docs/spec-agent-knowledge.md, section 5). */
