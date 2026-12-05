@@ -22,7 +22,7 @@ Runs with network (the hosts you list in the proposal, on top of the sandbox all
 
 ## 2. `.factory/acceptance/run.sh`
 
-Runs offline in its own directory (`$INPUTS`, read-only). It gets `$PROJECT_ARCHIVE` (a tar of the exact commit), `$COMMIT`, `$REF`, `$ASSETS` and `$CHECKS` (all read-only). `$CHECKS` holds one directory per acceptance check to run, each with an executable `run` (a work item's own check, written by Flowline's tester from its acceptance criteria); it is empty when there are none. It must:
+Runs offline in its own directory (`$INPUTS`, read-only). It gets `$PROJECT_ARCHIVE` (a tar of the exact commit), `$COMMIT`, `$REF`, `$ASSETS` and `$CHECKS` (all read-only). `$CHECKS` holds one directory per acceptance check to run, each with an executable `run` (a work item's own check, written by Flowline's tester from its acceptance criteria, or a merged one from `.factory/acceptance/checks/` run again as a regression check; ignore any other file beside `run`, such as `covers`); it is empty when there are none. It must:
 
 1. `set -euo pipefail`; work in `work=$(mktemp -d "$HOME/acceptance-XXXXXX")`; unpack the project and the toolchain there; copy any package store it must write to out of `$ASSETS` first.
 2. Compare the project's lockfiles with `$ASSETS/lockfiles.sha256` (`cd` into the project and `sha256sum -c`). On a mismatch, print `Assets are stale: run flowline assets` to stderr and **exit 2**.
