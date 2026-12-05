@@ -125,10 +125,9 @@ async function refresh() {
     ];
     const data = up[0].data;
     allPaused = up.every((r) => r.data.allPaused);
-    document.getElementById("pause-all").textContent = allPaused
-      ? "Resume all"
-      : "Pause all";
-    document.getElementById("pause-info").textContent = allPaused
+    const pauseBtn = document.getElementById("pause-all");
+    pauseBtn.textContent = allPaused ? "Resume all" : "Pause all";
+    pauseBtn.title = allPaused
       ? "Everything is paused: runs stop before their next step."
       : "Runs finish the step they're on, then wait.";
     // Strike through unavailable peers or peers targeting a different project.
@@ -190,25 +189,61 @@ function render(columns) {
     .filter(count)
     .map((k) => `<span class="pill ${k}">${count(k)} ${label[k]}</span>`)
     .join(" ");
-  document.getElementById("board").innerHTML = columns
-    .map((col) => {
-      const inCol = cards.filter((c) => c.column === col);
-      return `<section class="column ${col === "Your OK" ? "you" : ""}"><h2><span>${col}</span><span>${inCol.length || ""}</span></h2>
-<div class="cards">${
-        inCol
-          .map(
-            (c) => `
-  <button class="card ${c.kind}" onclick="openCard('${esc(c.id)}')">
-    <div class="num">${esc(c.issue)}${c.stack ? " · stack" : ""}${c.standard ? " · standard" : ""}${c.many && c.column !== "Items" ? ` · ${esc(c.factory)}` : ""}</div><div class="title">${esc(c.title)}</div>
-    <div class="status">${c.kind === "needs" ? "Needs you: " : ""}${esc(c.status)}${c.sandbox ? ` · Sandbox: ${esc(c.sandbox)}` : ""}</div>
-    <div class="meta">${c.kind === "running" || c.kind === "needs" || c.kind === "stuck" ? esc(ago(c.since)) : ""}</div>
-  </button>`,
-          )
-          .join("") || '<div class="empty">—</div>'
-      }</div></section>`;
-    })
-    .join("");
+  // Five stages on screen; the server's columns stay as they are and each card shows its own.
+  document.getElementById("board").innerHTML = BOARD_STAGES.map((st) => {
+    const subs = columns.filter((col) => st.columns.includes(col));
+
+    const inStage = subs.flatMap((col) =>
+      cards.filter((c) => c.column === col),
+    );
+
+    return `<section class="stage ${st.cls}"><div class="stage-head"><span class="stage-pill"><span class="dot"></span>${st.name}<span class="count${inStage.some((c) => c.kind === "needs") ? " needs" : ""}">${inStage.length}</span></span><span class="stage-line"></span></div>
+<div class="stage-subs">${subs.join(" · ")}</div>${
+      inStage.map(cardHtml).join("") ||
+      '<div class="empty">Nothing here right now</div>'
+    }</section>`;
+  }).join("");
 }
+
+const BOARD_STAGES = [
+  { name: "Intake", cls: "intake", columns: ["Items", "Stacks"] },
+  { name: "Plan", cls: "plan", columns: ["Plan"] },
+  { name: "Build", cls: "build", columns: ["Code", "Tests"] },
+  { name: "Review", cls: "review", columns: ["Review", "Your OK"] },
+  { name: "Ship", cls: "ship", columns: ["UAT", "Draft PR"] },
+];
+
+const ICON = (d, cls = "") =>
+  `<svg class="icon-svg ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="${d}"/></svg>`;
+
+const STACK_ICON = ICON("M12 3l9 5-9 5-9-5z M3 13l9 5 9-5", "stack-icon");
+
+const STATUS_ICON = {
+  running: ICON("M21 12a9 9 0 1 1-9-9", "spin"),
+  paused: ICON("M8 5v14M16 5v14"),
+};
+
+// The title is the card's button; its ::after covers the card, so the tracker link above it still opens on its own.
+const cardHtml = (c) => {
+  const since =
+    c.kind === "running" || c.kind === "needs" || c.kind === "stuck"
+      ? ago(c.since)
+      : "";
+
+  const lane =
+    c.column === "Items"
+      ? c.stack
+        ? '<span class="chip stack">Stack</span>'
+        : ""
+      : `<span class="chip">${c.standard ? "Standard" : "Fast"}</span>`;
+
+  return `
+  <article class="card ${c.kind}">
+    <div class="card-top">${c.column === "Stacks" ? STACK_ICON : ""}<span>${esc(c.issue)}</span>${since ? `<span>· ${esc(since)}</span>` : ""}${c.url ? `<span>·</span><a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">tracker</a>` : ""}${c.many && c.column !== "Items" ? `<span>· ${esc(c.factory)}</span>` : ""}<span class="col">${esc(c.column)}</span></div>
+    <button class="title" onclick="openCard('${esc(c.id)}')">${esc(c.title)}</button>
+    <div class="card-status">${lane}<span class="status">${STATUS_ICON[c.kind] ?? ""}${c.kind === "needs" ? "Needs you: " : ""}${esc(c.status)}${c.sandbox ? ` · Sandbox: ${esc(c.sandbox)}` : ""}</span></div>
+  </article>`;
+};
 
 function stepsBar(c) {
   if (c.column === "Items" || c.column === "Stacks") return "";
@@ -323,7 +358,7 @@ function stackDetail(c) {
     return [
       `<div class="ask"><b>Agree the stack's technical design.</b> One design for every PR: the data model, shared shapes, and what each PR reuses. Every PR's plan must follow it, and it goes into each sub-issue. Write it with the driver, or here.</div>
      ${w.message?.includes("\n") ? `<div class="why">${esc(w.message.split("\n").slice(1).join("\n"))}</div>` : ""}
-     <textarea id="design" style="min-height:320px;font:13px/1.5 ui-monospace,monospace">${esc(w.draft ?? "")}</textarea>${membersBlock(s)}${issue}`,
+     <textarea id="design" style="min-height:320px;font:13px/1.5 var(--mono)">${esc(w.draft ?? "")}</textarea>${membersBlock(s)}${issue}`,
       `<button class="btn primary" onclick="act('design')">Save design</button><span class="muted">You'll approve it next. Approving creates the sub-issues.</span>`,
     ];
 
