@@ -3,55 +3,62 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="icon" href="/board/icon/flowline-mark-simple-black.svg" />
-    <link
-      rel="icon"
-      href="/board/icon/flowline-mark-simple-white.svg"
-      media="(prefers-color-scheme: dark)"
-    />
+    <link rel="icon" href="/board/icon/flowline-mark.svg" />
     <title>{{repo}} · Flowline</title>
     <!-- The board (board.ts serves it and its data). Studio, for looking inside a run, is at /. -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
     />
     <link rel="stylesheet" href="/board/style.css" />
   </head>
   <body>
     <header>
-      <img class="logo" src="/board/icon/flowline-mark-white.svg" alt="" />
-
-      <h1>Flowline</h1>
-      <span>{{repo}} → <code>{{base}}</code></span>
+      <div class="brand">
+        <img class="logo" src="/board/icon/flowline-mark.svg" alt="" />
+        <h1>Flowline</h1>
+      </div>
+      <span class="repo">{{repo}} → <span class="chip">{{base}}</span></span>
       <span id="factories" class="muted"></span>
       <span id="counts"></span>
-      <span class="right"><span id="updated"></span></span>
-    </header>
-    <div id="notice"></div>
-    <div class="main">
-      <nav class="side">
-        <button class="btn primary" onclick="newItem(false)">New item</button>
-        <span
-          >Describe one outcome with its acceptance criteria; it appears under
-          Items straight away.</span
+      <span id="updated" class="muted"></span>
+      <span class="right">
+        <button
+          class="btn outline"
+          id="pause-all"
+          onclick="pauseAll()"
+          title="Runs finish the step they're on, then wait."
         >
-        <button class="btn" onclick="newItem(true)">New stack</button>
-        <span
-          >A bigger feature as several changes: describe it once and list them
-          in order.</span
-        >
-        <button class="btn" onclick="frictionView()">Friction</button>
-        <span>What slowed the agents down, across items, grouped by kind.</span>
-        <button class="btn" id="pause-all" onclick="pauseAll()">
           Pause all
         </button>
-        <span id="pause-info">Runs finish the step they're on, then wait.</span>
-        <a href="/workflows/fastLane" style="margin-top: auto">Studio</a>
-      </nav>
-      <div class="board" id="board"></div>
-    </div>
+        <button
+          class="btn outline"
+          onclick="frictionView()"
+          title="What slowed the agents down, across items, grouped by kind."
+        >
+          Friction
+        </button>
+        <button
+          class="btn"
+          onclick="newItem(true)"
+          title="A bigger feature as several changes: describe it once and list them in order."
+        >
+          New stack
+        </button>
+        <button
+          class="btn primary"
+          onclick="newItem(false)"
+          title="Describe one outcome with its acceptance criteria; it appears under Items straight away."
+        >
+          New item
+        </button>
+      </span>
+    </header>
+    <div id="notice"></div>
+    <main class="board" id="board"></main>
+    <footer><a href="/workflows/fastLane">Studio</a></footer>
     <div id="overlay">
       <div class="scrim" onclick="closeCard()"></div>
       <aside class="drawer">
