@@ -1286,7 +1286,7 @@ export function createFastLane(ops: Ops) {
           reply,
         });
 
-      // The PR's size after each round; past SIZE_STOP times the limit the human decides.
+      // The PR's size after each round; past SIZE_STOP times the limit the human decides, unless splitting is off.
       const size = await ops.changeSize(state.worktree);
       const limit = config.pullRequests.maxChangedLines;
       const biggest = size.files.slice(0, 5).map((f) => `${f.file} (${f.lines})`);
@@ -1297,7 +1297,7 @@ export function createFastLane(ops: Ops) {
         biggest.join("\n"),
       );
 
-      if (!state.sizeAccepted && size.lines > limit * SIZE_STOP)
+      if (config.pullRequests.split !== "off" && !state.sizeAccepted && size.lines > limit * SIZE_STOP)
         return suspend({
           kind: "size-limit",
           message: `This PR has ${size.lines} changed lines, past ${Math.round(limit * SIZE_STOP)} (${SIZE_STOP} × the limit of ${limit}). Biggest files: ${biggest.join(", ")}. Carry on (no more size stops this run), or abandon.`,
