@@ -1004,6 +1004,8 @@ export const ItemCheck = z.object({
   assertions: z.array(z.string()),
   /** User-visible facts the check relies on that don't exist yet: the coder's requirements, in words. */
   assumptions: z.array(z.string()),
+  /** Paths or globs besides the item's changed files whose change should run it again once merged. */
+  covers: z.array(z.string()).optional(),
   /** On the base branch it must fail; one that passes doesn't test the change, one that can't run is reported. */
   trial: z.enum(["fails", "passes", "cannot-run"]),
   detail: z.string(),
@@ -1040,9 +1042,9 @@ export function trialOf(
 }
 
 /** The tester's reply: its assertions and assumptions, from its last ```json block. */
-export function parseTester(text: string): Pick<ItemCheck, "assertions" | "assumptions"> {
+export function parseTester(text: string): Pick<ItemCheck, "assertions" | "assumptions" | "covers"> {
   const o = lastJson(text);
-  return { assertions: strings(o?.assertions), assumptions: strings(o?.assumptions) };
+  return { assertions: strings(o?.assertions), assumptions: strings(o?.assumptions), covers: strings(o?.covers) };
 }
 
 /**
@@ -1059,7 +1061,7 @@ export function testerPrompt(issue: Issue, note = ""): string {
     section(SECTIONS.acceptance),
     note && `## Revise your check\nYour earlier check is in \`${CHECK_DIR}/\`. The developer says:\n${note}`,
     `## What to write\nWrite the check into \`${CHECK_DIR}/\` (you may write nowhere else): an executable \`${CHECK_DIR}/run\` (start it with a \`#!\` line) and any files it needs. Read \`.factory/acceptance/\` first: the acceptance adapter runs \`run\` offline, after it has built and started the project, with \`APP_URL\` (the running app) and \`PROJECT_DIR\` (the unpacked, built project) set, using only the toolchain its assets provide (for a web UI, Playwright in the staged browser image). Find elements by role and visible text, never by implementation (no CSS classes, test ids or internal names). \`run\` exits 0 when every criterion holds, 1 when one does not (print which, and what it saw), and anything else only when it could not run. It is first tried on this base branch, where it must fail.`,
-    `## Reply\nEnd with one \`\`\`json block: {"assertions": ["each criterion as a plain-language assertion the check makes"], "assumptions": ["each user-visible fact the check relies on that does not exist yet, e.g. a toggle labelled Dark mode on /settings"]}.`,
+    `## Reply\nEnd with one \`\`\`json block: {"assertions": ["each criterion as a plain-language assertion the check makes"], "assumptions": ["each user-visible fact the check relies on that does not exist yet, e.g. a toggle labelled Dark mode on /settings"], "covers": ["optional: globs of other files whose change could break what it checks, e.g. src/styles/**; the files the change touches are covered anyway"]}.`,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -1077,6 +1079,7 @@ export const checkSummary = (c: ItemCheck, files?: Record<string, string>) =>
     `On the base branch it ${TRIAL_NOTES[c.trial]}.${c.trial === "fails" ? "" : `\n${c.detail}`}`,
     c.assertions.length && `Assertions:\n${c.assertions.map((a) => `- ${a}`).join("\n")}`,
     c.assumptions.length && `Assumptions (given to the coder):\n${c.assumptions.map((a) => `- ${a}`).join("\n")}`,
+    c.covers?.length && `Once merged it also runs when these change: ${c.covers.join(", ")}`,
     files &&
       Object.entries(files)
         .map(([f, t]) => `${f}:\n\`\`\`\n${t}\n\`\`\``)
@@ -1084,6 +1087,37 @@ export const checkSummary = (c: ItemCheck, files?: Record<string, string>) =>
   ]
     .filter(Boolean)
     .join("\n\n");
+
+/** Where a delivered item's check lives on the base branch, one directory per item: the regression suite. */
+export const CHECKS_PATH = ".factory/acceptance/checks";
+
+/** Matches a path literally or as a glob (a literal path may hold glob characters, e.g. app/[id]/page.tsx). */
+const covered = (file: string, pattern: string) => file === pattern || matchesGlob(file, pattern);
+
+/**
+ * The merged checks (name → its `covers`) a change to `changed` runs, each with why: every one when a changed file
+ * matches `runAllWhen`, otherwise those whose `covers` match a changed file. `flowline acceptance --all` runs every one.
+ */
+export function selectRegression(
+  merged: Record<string, string[]>,
+  changed: string[],
+  runAllWhen: string[],
+): Record<string, string> {
+  const all = changed.find((f) => runAllWhen.some((g) => covered(f, g)));
+
+  return Object.fromEntries(
+    Object.entries(merged).flatMap(([name, covers]) => {
+      if (all) return [[name, `${all} matches acceptance.runAllWhen`]];
+
+      const hit = changed.find((f) => covers.some((g) => covered(f, g)));
+      return hit ? [[name, `covers ${hit}`]] : [];
+    }),
+  );
+}
+
+/** A check's `covers` file: one path or glob per line. */
+export const coversOf = (text = "") =>
+  text.split("\n").map((l) => l.trim()).filter(Boolean);
 
 const filled = (message: string) => z.string().trim().min(1, message);
 

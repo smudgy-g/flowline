@@ -169,6 +169,8 @@ export const Config = z.strictObject({
        */
       fast: AcceptanceLevel.default("build"),
       standard: AcceptanceLevel.default("build"),
+      /** Globs: an item changing a matching file runs every merged check, not only those whose `covers` match. */
+      runAllWhen: z.array(z.string().min(1)).default([]),
     })
     .prefault({}),
   /** The size of one PR (docs/spec-ready-items.md section 3). */

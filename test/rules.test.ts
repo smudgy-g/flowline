@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  coversOf,
+  selectRegression,
   addFriction,
   flowlineIssue,
   frictionItem,
@@ -664,7 +666,22 @@ test("the tester sees the item's Why, Outcome and Acceptance only; the coder get
 
   assert.match(prompt, /## Why\nW[\s\S]*## Outcome\nO[\s\S]*## Acceptance\n- A/);
   assert.doesNotMatch(prompt, /SECRET STEP|Implementation plan/);
-  assert.deepEqual(parseTester('x ```json\n{"assertions":["a"],"assumptions":["b",3]}\n```'), { assertions: ["a"], assumptions: ["b"] });
+  assert.deepEqual(parseTester('x ```json\n{"assertions":["a"],"assumptions":["b",3],"covers":["web/**"]}\n```'), { assertions: ["a"], assumptions: ["b"], covers: ["web/**"] });
   assert.match(assumptionsSection(["A toggle labelled Dark mode on /settings"]), /you will not see it[\s\S]*- A toggle labelled Dark mode on \/settings/);
   assert.equal(assumptionsSection([]), "");
+});
+
+test("regression selection: a merged check runs when its covers match a changed file; runAllWhen runs every one", () => {
+  const merged = {
+    "10-page": coversOf("app/[id]/page.tsx\n\nweb/**\n"),
+    "11-api": coversOf("server/api.ts\n"),
+  };
+
+  assert.deepEqual(selectRegression(merged, ["app/[id]/page.tsx"], []), { "10-page": "covers app/[id]/page.tsx" });
+  assert.deepEqual(selectRegression(merged, ["web/a.css", "server/api.ts"], []), {
+    "10-page": "covers web/a.css",
+    "11-api": "covers server/api.ts",
+  });
+  assert.deepEqual(selectRegression(merged, ["README.md"], []), {});
+  assert.deepEqual(Object.keys(selectRegression(merged, ["pnpm-lock.yaml"], ["**/pnpm-lock.yaml"])), ["10-page", "11-api"]);
 });

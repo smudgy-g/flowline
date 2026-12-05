@@ -37,6 +37,7 @@ import {
   addFriction,
   ADR_DIR,
   CHECK_DIR,
+  CHECKS_PATH,
   checkHash,
   changeSize,
   numstatLines,
@@ -424,7 +425,14 @@ async function inspect(worktree: string) {
   const matches = (file: string, patterns: string[]) =>
     patterns.some((p) => matchesGlob(file, p));
 
-  const blocked = files.filter((file) => matches(file, config.paths.protected));
+  // The acceptance adapter, its fixtures and the merged checks are never a work item's to change, whatever the config
+  // protects: only the factory's own commit adds an item's check, after the change is approved.
+  const blocked = files.filter((file) =>
+    matches(file, [
+      ...config.paths.protected,
+      ...[...config.acceptance.inputs, CHECKS_PATH].flatMap((p) => [p, `${p}/**`]),
+    ]),
+  );
 
   if (blocked.length)
     throw new Error(`Protected paths changed: ${blocked.join(", ")}`);
@@ -1154,6 +1162,67 @@ async function writeChecks(checks: Record<string, Record<string, string>>, dir: 
     await writeCheck(join(dir, basename(historyDir(name))), files);
 }
 
+/**
+ * Commits `paths` on the pushed, tested head and pushes: a factory commit of its own beside the approved change. One
+ * that touches a file `allowed` refuses is dropped (the tree was clean, so only it and its files go).
+ */
+async function factoryCommit(
+  worktree: string,
+  paths: string[],
+  message: string,
+  allowed: (file: string) => boolean,
+  what: string,
+) {
+  const branch = await run(worktree, "git", ["branch", "--show-current"]);
+  await run(worktree, "git", ["add", "--", ...paths]);
+  await run(worktree, "git", ["commit", "-m", message]);
+
+  try {
+    const touched = (await run(worktree, "git", ["diff", "--name-only", "HEAD^", "HEAD"])).split("\n");
+
+    if (touched.some((f) => !allowed(f)))
+      throw new Error(`The commit touched more than ${what}: ${touched.join(", ")}`);
+
+    await run(worktree, "git", ["push", "origin", branch]);
+  } catch (error) {
+    await run(worktree, "git", ["reset", "--hard", "HEAD^"]);
+    throw error;
+  }
+}
+
+/** The regression suite at `commit` (spec-ready-items.md section 6): each merged check's files, by item. */
+async function mergedChecks(commit: string) {
+  const paths = (
+    await run(projectRoot, "git", ["ls-tree", "-r", "-z", "--name-only", commit, "--", `${CHECKS_PATH}/`], {}, true)
+  )
+    .split("\0")
+    .filter(Boolean);
+
+  const checks: Record<string, Record<string, string>> = {};
+
+  for (const path of paths) {
+    const [name, ...file] = path.slice(CHECKS_PATH.length + 1).split("/");
+
+    // A stray file beside the checks, or a directory no item could have made, is not a check.
+    if (!file.length || !/^[a-zA-Z0-9][a-zA-Z0-9-]*$/.test(name)) continue;
+
+    (checks[name] ??= {})[file.join("/")] = await run(projectRoot, "git", ["show", `${commit}:${path}`], {}, true);
+  }
+
+  return checks;
+}
+
+/** `flowline acceptance --all`: every merged check against the base branch's tip, with its adapter. Keeps nothing. */
+export async function acceptanceAll() {
+  await run(client, "git", ["fetch", "origin", config.base]);
+  const commit = await run(client, "git", ["rev-parse", `origin/${config.base}`]);
+  const baseline = await realOps.uatBaseline();
+  const checks = await mergedChecks(baseline);
+  const { run: dir, report } = await acceptance("regression-all", `origin/${config.base}`, commit, baseline, checks);
+  await rm(dir, { recursive: true, force: true });
+  return { checks: Object.keys(checks), report };
+}
+
 /** One Pi call as `role` in `worktree`; `env` overrides the defaults (the tester's own write paths). */
 async function pi(worktree: string, role: string, prompt: string, env: Record<string, string> = {}) {
     await checkWorktree(worktree);
@@ -1427,7 +1496,6 @@ export const realOps: Ops = {
 
   async commitAdrs(worktree, drafts, primitives, terms, item) {
     await checkWorktree(worktree);
-    const branch = await run(worktree, "git", ["branch", "--show-current"]);
     const base = await baseOf(worktree);
     await run(worktree, "git", ["fetch", "origin", base]);
 
@@ -1502,40 +1570,15 @@ export const realOps: Ops = {
     if (!files.length && !written.length)
       return { head: await run(worktree, "git", ["rev-parse", "HEAD"]), skipped };
 
-    await run(worktree, "git", [
-      "add",
-      "--",
-      ...files.map((f) => f.path),
-      ...written,
-    ]);
-    await run(worktree, "git", [
-      "commit",
-      "-m",
+    await factoryCommit(
+      worktree,
+      [...files.map((f) => f.path), ...written],
       "docs: record the decisions, building blocks and terms approved with this change",
-    ]);
-
-    try {
-      const touched = (
-        await run(worktree, "git", ["diff", "--name-only", "HEAD^", "HEAD"])
-      ).split("\n");
-
-      if (
-        touched.some(
-          (f) =>
-            !f.startsWith(`${ADR_DIR}/`) &&
-            ![PRIMITIVES_PATH, RETIRED_PATH, CONTEXT_PATH, RETIRED_TERMS_PATH].includes(f),
-        )
-      )
-        throw new Error(
-          `The ADR commit touched more than ADRs, the catalog and the glossary: ${touched.join(", ")}`,
-        );
-
-      await run(worktree, "git", ["push", "origin", branch]);
-    } catch (error) {
-      // The tree was clean before (the pushed, tested head), so this drops only the ADR commit and its files.
-      await run(worktree, "git", ["reset", "--hard", "HEAD^"]);
-      throw error;
-    }
+      (f) =>
+        f.startsWith(`${ADR_DIR}/`) ||
+        [PRIMITIVES_PATH, RETIRED_PATH, CONTEXT_PATH, RETIRED_TERMS_PATH].includes(f),
+      "ADRs, the catalog and the glossary",
+    );
 
     return { head: await run(worktree, "git", ["rev-parse", "HEAD"]), skipped };
   },
@@ -1621,7 +1664,31 @@ export const realOps: Ops = {
     return head;
   },
 
-  async runUat(branch, baseline, check) {
+  mergedChecks,
+
+  async commitCheck(worktree, workItem, hash, covers) {
+    await checkWorktree(worktree);
+    const files = await readCheck(checkDir(workItem));
+
+    if (checkHash(files) !== hash) throw Error("The item's check changed since it was approved");
+
+    // What the PR changed (the pushed, tested head is clean), plus the tester's own globs.
+    const changed = await changedFiles(worktree);
+    const dir = `${CHECKS_PATH}/${basename(historyDir(workItem))}`;
+    await writeCheck(join(worktree, dir), { ...files, covers: [...new Set([...changed, ...covers])].join("\n") + "\n" });
+
+    await factoryCommit(
+      worktree,
+      [dir],
+      `test(acceptance): add the check for ${workItem} to the regression suite`,
+      (f) => f.startsWith(`${dir}/`),
+      dir,
+    );
+
+    return run(worktree, "git", ["rev-parse", "HEAD"]);
+  },
+
+  async runUat(branch, baseline, check, regression = {}) {
     const commit = await remoteHead(client, branch);
 
     if (
@@ -1642,7 +1709,7 @@ export const realOps: Ops = {
       checks[branch] = files;
     }
 
-    return acceptance(branch, branch, commit, baseline, checks);
+    return acceptance(branch, branch, commit, baseline, { ...regression, ...checks });
   },
 
   async openDraftPr(worktree, title, body) {
