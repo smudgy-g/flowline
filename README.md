@@ -56,6 +56,8 @@ Start with [the config and first-work-item guide](docs/config.md); [the full set
 
 `.factory/acceptance/run.sh` decides whether a change may be delivered. There is none until `flowline setup acceptance` writes one, and nothing is delivered without it.
 
+Each lane's **acceptance level** is set by `acceptance.fast` and `acceptance.standard` in `.factory/config.json`, both `build` by default: `build` runs the adapter, `full` adds the item's own check (not built yet, so it runs as `build` and the card says so), and `off` skips acceptance: the change is delivered once you approve it, and the card and PR say it is not acceptance-tested. An item's `Acceptance mode` section overrides its lane's level.
+
 It runs in a **sandbox created with no network at all**, against `$PROJECT_ARCHIVE`, a git archive of the **pushed commit**. It is pinned to the copy on your **base branch**, so a task cannot influence its own acceptance. It gets `$REPO`, `$REF`, `$COMMIT`, `$INPUTS`, and `$ASSETS` when `acceptance.assets` names a read-only directory of pre-staged fixtures — which is how a toolchain reaches a sandbox that cannot download one.
 
 Print one JSON object on stdout, for example `{"commit":"<the tested SHA>","pass":false,"detail":"Checkout journey failed at payment confirmation"}`. Exit zero for a completed verdict including a failure; use stderr for logs and exit nonzero for infrastructure failures. A wrong SHA, malformed verdict, timeout or missing adapter blocks delivery.

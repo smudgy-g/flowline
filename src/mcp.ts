@@ -33,6 +33,8 @@ import {
   itemChanges,
   readiness,
   SECTIONS,
+  acceptanceLevel,
+  ACCEPTANCE_NOTES,
 } from "./rules.ts";
 import { tracker } from "./tracker.ts";
 
@@ -157,6 +159,8 @@ async function describeRun(
     `${v.workflow === "stack" ? "A stack" : `Column: ${v.status === "success" ? "Draft PR" : (STEPS[v.step ?? ""] ?? STEPS.intake).column}`}; status: ${v.status}${v.step ? `, at step ${v.step}` : ""}${lane?.lane ? `; ${lane.lane} lane` : ""}.`,
     w &&
       `Waiting on the developer: ${ASKS[w.kind] ?? STUCK[w.kind] ?? w.kind} (${w.kind}). ${w.message ?? ""}${ASKS[w.kind] ? " Approve or send it back on the board." : ""}`,
+    lane?.issue &&
+      ACCEPTANCE_NOTES[acceptanceLevel(config.acceptance, lane.lane ?? "fast", lane.issue.body)],
     v.error && `Error: ${v.error}`,
     v.prUrl && `Delivered: ${v.prUrl}`,
     w?.scope && `This PR is one part of a split: ${w.scope}`,
@@ -281,7 +285,7 @@ export const tools: Record<string, Tool> = {
     async run({ kind }) {
       if (kind === "adr") return (await knowledge()).adrTemplate;
 
-      return `The work item's body, in Markdown; its title is separate. Acceptance is one \`- \` line per observable fact. Lane is \`fast lane\` or \`standard\`.${kind === "stack" ? " Each PR is a `####` heading under PRs in order with its own `#####` sections (any it omits but Acceptance are the stack's); `(by hand)` after a PR's title marks one the developer does." : ""}\n\n${itemTemplate(kind === "stack")}`;
+      return `The work item's body, in Markdown; its title is separate. Acceptance is one \`- \` line per observable fact. Lane is \`fast lane\` or \`standard\`. Acceptance mode is \`full\` (the project's acceptance adapter and the item's own check, which isn't built yet, so it runs as build), \`build\` (the adapter: build and run) or \`off\` (no acceptance testing; delivered once the developer approves the change); leave it empty for the lane's default, and ask the developer rather than choosing.${kind === "stack" ? " Each PR is a `####` heading under PRs in order with its own `#####` sections (any it omits but Acceptance are the stack's); `(by hand)` after a PR's title marks one the developer does." : ""}\n\n${itemTemplate(kind === "stack")}`;
     },
   }),
 

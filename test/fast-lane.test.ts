@@ -269,6 +269,70 @@ test("fast lane: plan, retry on test failure, approve, UAT replan, draft PR", as
   ]);
 });
 
+test("acceptance off: no UAT; the change is delivered after its approval and the PR says it is not acceptance-tested", async () => {
+  const { ops, calls, world } = fakeWorld();
+  world.issueBody = `${READY}\n\n### Acceptance mode\n\noff`;
+  let prBody = "";
+
+  ops.openDraftPr = async (_wt, _title, body) => {
+    prBody = body;
+    return "https://github.com/x/pull/1";
+  };
+
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+  const id = runIdFor("31");
+
+  let v = await start(fx(), "31");
+  v = await resume(fx(), id, { plan });
+  assert.equal(v.waiting?.kind, "plan-approval");
+  assert.match((await card(fx(), id))!.lane!.acceptance!.note, /Acceptance off: not acceptance-tested/);
+  await resume(fx(), id, { approve: true });
+  v = await resume(fx(), id, { approve: true });
+
+  assert.equal(v.status, "success");
+  assert.ok(!calls.some((c) => c.startsWith("uat")));
+  assert.ok(calls.includes("push"));
+  assert.ok(world.history.includes("UAT skipped"));
+  assert.match(prBody, /## Verification\n- Not acceptance-tested: acceptance is off for this item\./);
+  assert.equal((await card(fx(), id))!.lane!.acceptance!.level, "off");
+});
+
+test("acceptance full runs the build check only, and the card, history and PR say so", async () => {
+  const { ops, calls, world } = fakeWorld();
+  world.issueBody = `${READY}\n\n### Acceptance mode\n\nfull`;
+  world.uatResults = ["passed"];
+  const notes: string[] = [];
+
+  ops.record = async (_wt, title, body) => {
+    world.history.push(title);
+    notes.push(body ?? "");
+  };
+
+  let prBody = "";
+
+  ops.openDraftPr = async (_wt, _title, body) => {
+    prBody = body;
+    return "https://github.com/x/pull/1";
+  };
+
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+  const id = runIdFor("32");
+
+  await start(fx(), "32");
+  await resume(fx(), id, { plan });
+  const full = /Acceptance level full: the item's own check isn't built yet, so only the build check runs\./;
+  assert.match((await card(fx(), id))!.lane!.acceptance!.note, full);
+  await resume(fx(), id, { approve: true });
+  const v = await resume(fx(), id, { approve: true });
+
+  assert.equal(v.status, "success");
+  assert.deepEqual(calls.filter((c) => c.startsWith("uat")), ["uat passed"]);
+  assert.match(notes[world.history.indexOf("UAT passed (run run-x)")], full);
+  assert.match(prBody, full);
+});
+
 test("a run with no acceptance adapter on the base branch waits at intake, and Retry picks it up once pushed", async () => {
   const { ops, calls } = fakeWorld();
   const missing = "No acceptance adapter on main: run `flowline setup acceptance`, commit and push .factory/acceptance/, then Retry.";

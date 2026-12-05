@@ -45,6 +45,10 @@ import {
   type Friction,
   type FrictionEntry,
   type FrictionScope,
+  acceptanceLevel,
+  ACCEPTANCE_NOTES,
+  type AcceptanceLevel,
+  type Lane,
 } from "./rules.ts";
 import { config } from "./config.ts";
 import { ItemId, tracker } from "./tracker.ts";
@@ -151,7 +155,12 @@ export type Card = {
     | "uatRun"
     | "uatReport"
     | "coderReply"
-  > & { issueBody?: string; history?: string };
+  > & {
+    issueBody?: string;
+    history?: string;
+    /** The acceptance level this run uses, and what it means. */
+    acceptance?: { level: AcceptanceLevel; note: string };
+  };
   stack?: Pick<StackState, "branch" | "members" | "design" | "current"> & {
     issueBody?: string;
   };
@@ -239,6 +248,11 @@ async function friction(item?: string) {
 export const tokenOf = (waiting: RunView["waiting"]) =>
   sha256(JSON.stringify(waiting));
 
+const acceptanceOf = (lane: Lane, body: string) => {
+  const level = acceptanceLevel(config.acceptance, lane, body);
+  return { level, note: ACCEPTANCE_NOTES[level] };
+};
+
 export async function card(
   factory: Factory,
   runId: string,
@@ -273,6 +287,7 @@ export async function card(
           uatRun: lane.uatRun,
           uatReport: lane.uatReport,
           issueBody: lane.issue?.body,
+          acceptance: lane.issue ? acceptanceOf(lane.lane ?? "fast", lane.issue.body) : undefined,
           history: lane.worktree ? await historyTail(lane.worktree) : undefined,
         }
       : undefined,

@@ -389,7 +389,7 @@ function detail(c) {
     return [
       `${overdue(c) ? `<div class="why red"><b>This is taking much longer than usual.</b> Check the worker and the latest output below. Tests are stopped after 40 min.</div>` : ""}
      <div class="why blue">${esc(c.status)}${ago(c.since) && ago(c.since) !== "just now" ? ` for ${esc(ago(c.since))}` : ""}. Nothing for you to do yet; the card moves when it's done.${c.lane?.cycles ? `\nBuild round ${c.lane.cycles}.` : ""}</div>
-     ${c.column === "Tests" ? `<h3>Live output</h3><pre class="diff" id="log" style="max-height:340px;overflow-y:auto;border:1px solid var(--line);border-radius:6px"></pre>` : ""}
+     ${c.column === "UAT" ? acceptanceBlock(c) : ""}${c.column === "Tests" ? `<h3>Live output</h3><pre class="diff" id="log" style="max-height:340px;overflow-y:auto;border:1px solid var(--line);border-radius:6px"></pre>` : ""}
      ${historyBlock(c)}${stepsBlock(c)}${coderBlock(c)}${planBlock(c.lane?.plan)}${issueBlock(c)}`,
       "",
     ];
@@ -398,7 +398,7 @@ function detail(c) {
     return [
       c.merged
         ? `<div class="why green"><b>Accepted.</b> Clean up removes the worktree, the sandbox and the local branch, and closes the work item with a link to the delivered change. The merge is on origin: <code>git pull</code> to get it in your own checkout.</div>${planBlock(c.lane?.plan)}`
-        : `<div class="why green">Acceptance passed and the change is delivered. Review and merge it yourself; the factory never merges. Once your tracker reports it accepted, you can clean up here.</div>${planBlock(c.lane?.plan)}`,
+        : `<div class="why green">${c.lane?.acceptance?.level === "off" ? "Delivered without acceptance testing (acceptance is off)." : "Acceptance passed and the change is delivered."} Review and merge it yourself; the factory never merges. Once your tracker reports it accepted, you can clean up here.</div>${planBlock(c.lane?.plan)}`,
       (c.merged
         ? `<button class="btn primary" onclick="cleanUp(false)">Clean up</button>`
         : "") +
@@ -425,7 +425,7 @@ function detail(c) {
   if (w.kind === "plan-approval") {
     const proposed = w.proposedPrs ?? [];
     return [
-      `<div class="ask">This is what the coder will be told to do. <b>Approve it</b>, or send it back with what to change; the planner revises it.</div>${w.itemProblems?.length ? `<div class="why red"><b>The corrected item can't be used yet.</b> This plan is still from the run's earlier copy. Fix the item, then send the plan back again.${w.itemProblems.map((p) => `<p>• ${esc(p)}</p>`).join("")}</div>` : ""}${w.scope ? `<div class="why">This PR is one part of a split: <b>${esc(w.scope)}</b></div>` : ""}${w.questions?.length ? `<h3>Open questions (the plan uses the defaults given)</h3>${w.questions.map((q) => `<p>• ${esc(q)}</p>`).join("")}` : ""}${reviewBlock(w)}${planBlock(w.plan)}${w.reliedOn?.length ? `<p class="muted">Relies on ADRs ${esc(w.reliedOn.join(", "))}.</p>` : ""}${w.usesPrimitives?.length ? `<p class="muted">Uses primitives: ${esc(w.usesPrimitives.join(", "))}.</p>` : ""}${w.carried ? `<div class="why"><b>Drafted with an earlier plan.</b> The ADRs, catalog and glossary changes below came with the plan this one replaced: check they still match it before you approve.</div>` : ""}${w.adrs?.length ? `<h3>Decisions to record: approving the plan approves ${w.adrs.length > 1 ? "these ADRs" : "this ADR"}, committed when the change is delivered</h3>${w.adrs.map((a) => `<div class="why" style="white-space:pre-wrap">${esc(a)}</div>`).join("")}` : ""}${w.newPrimitives?.length ? `<h3>Catalog changes: proposed with the plan, confirmed when you approve the outcome (an added entry's code must be in the change), then committed with the ADRs; a retired entry moves to retired/primitives.yaml</h3>${w.newPrimitives.map((p) => `<div class="why">${changeLine(p)}</div>`).join("")}` : ""}${w.newTerms?.length ? `<h3>Glossary changes: approving the plan approves them, committed with the ADRs; a retired term moves to retired/context.yaml</h3>${w.newTerms.map((t) => `<div class="why">${termChangeLine(t)}</div>`).join("")}` : ""}
+      `<div class="ask">This is what the coder will be told to do. <b>Approve it</b>, or send it back with what to change; the planner revises it.</div>${w.itemProblems?.length ? `<div class="why red"><b>The corrected item can't be used yet.</b> This plan is still from the run's earlier copy. Fix the item, then send the plan back again.${w.itemProblems.map((p) => `<p>• ${esc(p)}</p>`).join("")}</div>` : ""}${w.scope ? `<div class="why">This PR is one part of a split: <b>${esc(w.scope)}</b></div>` : ""}${acceptanceBlock(c)}${w.questions?.length ? `<h3>Open questions (the plan uses the defaults given)</h3>${w.questions.map((q) => `<p>• ${esc(q)}</p>`).join("")}` : ""}${reviewBlock(w)}${planBlock(w.plan)}${w.reliedOn?.length ? `<p class="muted">Relies on ADRs ${esc(w.reliedOn.join(", "))}.</p>` : ""}${w.usesPrimitives?.length ? `<p class="muted">Uses primitives: ${esc(w.usesPrimitives.join(", "))}.</p>` : ""}${w.carried ? `<div class="why"><b>Drafted with an earlier plan.</b> The ADRs, catalog and glossary changes below came with the plan this one replaced: check they still match it before you approve.</div>` : ""}${w.adrs?.length ? `<h3>Decisions to record: approving the plan approves ${w.adrs.length > 1 ? "these ADRs" : "this ADR"}, committed when the change is delivered</h3>${w.adrs.map((a) => `<div class="why" style="white-space:pre-wrap">${esc(a)}</div>`).join("")}` : ""}${w.newPrimitives?.length ? `<h3>Catalog changes: proposed with the plan, confirmed when you approve the outcome (an added entry's code must be in the change), then committed with the ADRs; a retired entry moves to retired/primitives.yaml</h3>${w.newPrimitives.map((p) => `<div class="why">${changeLine(p)}</div>`).join("")}` : ""}${w.newTerms?.length ? `<h3>Glossary changes: approving the plan approves them, committed with the ADRs; a retired term moves to retired/context.yaml</h3>${w.newTerms.map((t) => `<div class="why">${termChangeLine(t)}</div>`).join("")}` : ""}
      <details${proposed.length ? " open" : ""}><summary>${proposed.length ? "The reviewers propose splitting this into PRs" : "Split this into PRs"}</summary><div style="padding:0 12px 12px"><p class="muted">One PR per line, in order. This card keeps the first and replans for it; ${/^stack\//.test(c.lane?.base ?? "") ? "the rest become sub-issues right after it when it finishes." : "the rest become new factory issues."}</p><textarea id="parts" rows="4">${esc(proposed.map((p, i) => `${i + 1}. ${p}`).join("\n"))}</textarea><button class="btn" onclick="act('split')">Split into PRs</button></div></details>${issueBlock(c)}`,
       decision(
         "Approve plan",
@@ -442,7 +442,7 @@ function detail(c) {
       catalog = w.catalog ?? [];
 
     return [
-      `<div class="ask">The change is built, tested and reviewed. <b>Read the diff and approve it</b>, or send it back with what's wrong. Approving pushes the branch and runs UAT.</div>
+      `<div class="ask">The change is built, tested and reviewed. <b>Read the diff and approve it</b>, or send it back with what's wrong. Approving pushes the branch and ${c.lane?.acceptance?.level === "off" ? "delivers it without acceptance testing (acceptance is off)" : "runs UAT"}.</div>
  <div class="checks"><span>Lint</span><span>Type check</span><span>Changed tests</span><span>Full test suite</span><span>Review: ${notes.length ? `${notes.length} note${notes.length > 1 ? "s" : ""}` : "no findings"}</span></div>
  ${sensitive.length ? `<div class="why"><b>${sensitive.length} sensitive file${sensitive.length > 1 ? "s" : ""}</b> matched the project's sensitive-path rules. Read ${sensitive.length > 1 ? "these" : "this one"} closely.</div>` : ""}
  ${catalog.length ? `<h3>Catalog changes proposed with the plan: approving keeps the ✓ ones for the catalog</h3>${catalog.map((c) => `<div class="why">${c.dropped ? "✗" : "✓"} ${changeLine(c.entry)}${c.dropped ? ` · dropped, ${esc(c.dropped)}` : ""}</div>`).join("")}` : ""}
@@ -488,6 +488,12 @@ function detail(c) {
       : "",
   ];
 }
+
+// The acceptance level the run uses: the item's Acceptance mode, else its lane's default.
+const acceptanceBlock = (c) =>
+  c.lane?.acceptance
+    ? `<p class="muted">${esc(c.lane.acceptance.note)}</p>`
+    : "";
 
 // One button per factory that lists the work item; the first is the default.
 const startButtons = (c, label) =>
@@ -590,6 +596,7 @@ ${listField("new-acceptance", "Acceptance", stack ? "The observable facts that s
 ${textField("new-out", "Out of scope", "Optional. What this deliberately leaves alone.", 2)}
 ${stack ? `<div class="field">PRs in order<span class="hint">One change each, run one after another. A PR uses the stack's Why, Outcome and Out of scope.</span><div id="new-members">${memberBlock()}</div><button type="button" class="btn small" onclick="document.getElementById('new-members').insertAdjacentHTML('beforeend', memberBlock())">+ Add PR</button></div>` : textField("new-plan", "Implementation plan", "Optional. How you would build it; the planner starts from this.", 4)}
 <label class="field">Lane<span class="hint">Standard adds plan review and a wider code review.</span><select id="new-lane"><option value="fast lane">Fast lane</option><option value="standard">Standard</option></select></label>
+<label class="field">Acceptance mode<span class="hint">Empty uses the lane's default. Build runs the project's acceptance adapter; full adds the item's own check (not built yet); off delivers without acceptance testing.</span><select id="new-acceptance-mode"><option value="">Lane default</option><option value="full">Full</option><option value="build">Build</option><option value="off">Off</option></select></label>
 <div id="new-error" class="why red" style="display:none"></div>
     </div>`;
   document.getElementById("actions").innerHTML =
@@ -624,6 +631,7 @@ async function createItem() {
     outOfScope: value("new-out"),
     implementationPlan: value("new-plan"),
     lane: value("new-lane"),
+    acceptanceMode: value("new-acceptance-mode"),
     items: form.dataset.stack
       ? [...form.querySelectorAll(".member")]
           .map((m) => ({

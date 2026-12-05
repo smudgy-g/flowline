@@ -869,18 +869,48 @@ export const describeFindings = (findings: Finding[]) =>
 export function draftPrBody(args: {
   issue: Issue;
   plan: Plan;
-  report: UatReport;
+  /** None at the `off` level: nothing ran. */
+  report?: UatReport;
   uatRun: string;
   lowNotes: string[];
+  level: AcceptanceLevel;
 }): string {
-  const { report } = args;
+  const { report, level } = args;
   return [
     `## Summary\n${args.plan.summary}`,
     `## Why\nRefs ${args.issue.number}: ${args.issue.title}`,
-    `## Verification\n- Acceptance: ${report.pass ? "pass" : "fail"} (run ${args.uatRun}, commit ${report.commit})\n${report.detail}`,
+    `## Verification\n${
+      level === "off" || !report
+        ? "- Not acceptance-tested: acceptance is off for this item."
+        : `- Acceptance: ${report.pass ? "pass" : "fail"} (run ${args.uatRun}, commit ${report.commit})${level === "full" ? `\n- ${ACCEPTANCE_NOTES.full}` : ""}\n${report.detail}`
+    }`,
     `## Low review notes\n${args.lowNotes.join("\n") || "None"}`,
     "Human review required; no auto-merge.",
   ].join("\n\n");
+}
+
+export const ACCEPTANCE_LEVELS = ["full", "build", "off"] as const;
+export type AcceptanceLevel = (typeof ACCEPTANCE_LEVELS)[number];
+
+/** Each level as the card, the history and the PR say it. */
+export const ACCEPTANCE_NOTES: Record<AcceptanceLevel, string> = {
+  full: "Acceptance level full: the item's own check isn't built yet, so only the build check runs.",
+  build: "Acceptance level build: the project's acceptance adapter builds and runs the change.",
+  off: "Acceptance off: not acceptance-tested. The change is delivered once you approve it.",
+};
+
+/**
+ * The acceptance level a run uses: the item's `Acceptance mode`, else its lane's default (`acceptance.fast` and
+ * `acceptance.standard` in the config). A stack member's sub-issue already carries its own mode, else the stack's.
+ */
+export function acceptanceLevel(
+  defaults: Record<Lane, AcceptanceLevel>,
+  lane: Lane,
+  body: string,
+): AcceptanceLevel {
+  const mode = firstLine(formSection(body, SECTIONS.acceptanceMode));
+  // An invalid mode never gets this far: readiness refuses it.
+  return ACCEPTANCE_LEVELS.find((l) => l === mode) ?? defaults[lane];
 }
 
 const filled = (message: string) => z.string().trim().min(1, message);
@@ -902,10 +932,10 @@ export const WorkItem = z.object({
   outOfScope: z.string().optional(),
   implementationPlan: z.string().optional(),
   lane: z.enum(["fast lane", "standard"], "must be `fast lane` or `standard`"),
-  /** Parsed and carried only; acceptance levels are a later slice. Empty: the lane's default. */
+  /** This item's acceptance level (acceptanceLevel). Empty: the lane's default. */
   acceptanceMode: z
     .enum(
-      ["full", "build", "off"],
+      ACCEPTANCE_LEVELS,
       "must be `full`, `build` or `off`, or empty for the lane's default",
     )
     .optional(),
@@ -1062,7 +1092,7 @@ export function itemChanges(was: ItemText, now: ItemText): string[] {
   ];
 }
 
-/** The New item (or New stack) body: the sections to fill in. Acceptance mode waits for acceptance levels. */
+/** The New item (or New stack) body: the sections to fill in. An empty Acceptance mode is the lane's default. */
 export function itemTemplate(stack: boolean): string {
   const start: Partial<Record<keyof typeof SECTIONS, string>> = {
     acceptance: "- ",
@@ -1072,9 +1102,7 @@ export function itemTemplate(stack: boolean): string {
   };
 
   const keys = (Object.keys(SECTIONS) as Array<keyof typeof SECTIONS>).filter(
-    (key) =>
-      key !== "acceptanceMode" &&
-      (stack ? key !== "implementationPlan" : key !== "items"),
+    (key) => (stack ? key !== "implementationPlan" : key !== "items"),
   );
 
   return keys.map((key) => `### ${SECTIONS[key]}\n\n${start[key] ?? ""}\n`).join("\n");
@@ -1343,6 +1371,9 @@ export function splitIssue(parent: Issue, part: string, lane: Lane) {
       shareOfAcceptance(parent),
       `### Out of scope\n\nThe other parts of #${parent.number}.`,
       `### Lane\n\n${laneName(lane)}`,
+      // A part is accepted as its parent would be.
+      formSection(parent.body, SECTIONS.acceptanceMode) &&
+        `### ${SECTIONS.acceptanceMode}\n\n${formSection(parent.body, SECTIONS.acceptanceMode)}`,
     ]
       .filter(Boolean)
       .join("\n\n"),

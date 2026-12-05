@@ -28,6 +28,8 @@ import {
   planSteps,
   describeFindings,
   draftPrBody,
+  acceptanceLevel,
+  ACCEPTANCE_NOTES,
   parseFindings,
   catalogEntries,
   termEntries,
@@ -1533,6 +1535,14 @@ export function createFastLane(ops: Ops) {
     Build,
     Delivery,
     async ({ state, setState, resumeData }) => {
+      const level = acceptanceLevel(config.acceptance, state.lane ?? "fast", state.issue!.body);
+
+      // `off`: no UAT at all; the draft PR says the change is not acceptance-tested.
+      if (level === "off") {
+        await ops.record(state.worktree, "UAT skipped", ACCEPTANCE_NOTES.off);
+        return { uatPassed: true };
+      }
+
       // Retrying a failed acceptance run is where a fixed adapter arrives, so --baseline has to land here too.
       if (resumeData?.baseline)
         state = await moveBaseline(state, resumeData.baseline);
@@ -1550,7 +1560,8 @@ export function createFastLane(ops: Ops) {
       await ops.record(
         state.worktree,
         `UAT ${report.pass ? "passed" : "failed"} (run ${run})`,
-        report.pass ? "" : report.detail,
+        // ponytail: `full` runs as `build` until the tester's check (spec-ready-items.md slice 5) exists.
+        [level === "full" && ACCEPTANCE_NOTES.full, !report.pass && report.detail].filter(Boolean).join("\n\n"),
       );
 
       await setState({
@@ -1649,6 +1660,7 @@ export function createFastLane(ops: Ops) {
         report: state.uatReport,
         uatRun: state.uatRun,
         lowNotes: state.lowNotes,
+        level: acceptanceLevel(config.acceptance, state.lane ?? "fast", state.issue!.body),
       });
 
       const prUrl =

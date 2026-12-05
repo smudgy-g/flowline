@@ -9,6 +9,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { pinned, SHELL_KIT } from "./kit.ts";
+import { ACCEPTANCE_LEVELS } from "./rules.ts";
 
 /** Where the factory's own code, skills and trackers live. */
 export const installRoot = resolve(
@@ -41,6 +42,7 @@ const stateName = `${basename(projectRoot)}-${createHash("sha256").update(projec
 export const stateRoot =
   process.env.FACTORY_STATE ?? join(stateHome, "flowline", stateName);
 
+const AcceptanceLevel = z.enum(ACCEPTANCE_LEVELS);
 const SkillName = z.string().regex(/^[a-z0-9-]+$/);
 /** An executable and its literal arguments; never a shell string. */
 const Command = z.tuple([z.string().trim().min(1)]).rest(z.string());
@@ -161,6 +163,12 @@ export const Config = z.strictObject({
       /** Optional operator-owned directory (images, fixtures) mounted read-only; absolute, or relative to the project. */
       assets: z.string().optional(),
       env: z.record(z.string(), z.string()).default({}),
+      /**
+       * Each lane's acceptance level: `full` (the adapter and the item's own check, not built yet: runs as `build`),
+       * `build` (the adapter: build and run) or `off` (no UAT). An item's `Acceptance mode` overrides.
+       */
+      fast: AcceptanceLevel.default("build"),
+      standard: AcceptanceLevel.default("build"),
     })
     .prefault({}),
   skills: z
