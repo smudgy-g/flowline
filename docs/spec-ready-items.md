@@ -74,7 +74,7 @@ Without a plan it drafts one as today, then runs the same checks. The standard l
 
 ## 5. Acceptance checks for each item
 
-Levels: `full` (the project adapter and the tester's check for the item), `build` (the project adapter only: build and run), `off` (no UAT; delivery straight after outcome approval, and the card and PR say "not acceptance-tested"). Defaults per lane in config (`acceptance.fast`, `acceptance.standard`, both `build` by default); an item's `Acceptance mode` section overrides, and a stack member's own mode wins over the stack's. An invalid mode is refused like any other readiness problem. Until the tester's check (slice 5) exists, `full` runs as `build`, and the card, history and PR say so.
+Levels: `full` (the project adapter and the tester's check for the item), `build` (the project adapter only: build and run), `off` (no UAT; delivery straight after outcome approval, and the card and PR say "not acceptance-tested"; no acceptance adapter is needed). Defaults per lane in config (`acceptance.fast`, `acceptance.standard`, both `build` by default); an item's `Acceptance mode` section overrides, and a stack member's own mode wins over the stack's. An invalid mode is refused like any other readiness problem. Until the tester's check (slice 5) exists, `full` runs as `build`, and the card, history and PR say so.
 
 **Writing the check.** At the `full` level the `tester` role (exists today, unused by the lane; models are already configurable for it) runs in a read-only checkout of the base branch, in parallel with planning. It sees the item's Why, Outcome and Acceptance criteria and the code on the base branch — never the plan's internals, the coder's diff or its tests. It writes:
 

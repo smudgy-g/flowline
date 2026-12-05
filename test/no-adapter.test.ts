@@ -33,6 +33,9 @@ test('with the default acceptance command, a base branch without .factory/accept
     message: 'No acceptance adapter on main: run `flowline setup acceptance`, commit and push .factory/acceptance/, then Retry.',
   });
 
+  // Acceptance `off` pins the commit without needing an adapter.
+  assert.equal(await realOps.uatBaseline(undefined, undefined, false), git('rev-parse', 'HEAD'));
+
   await writeFile(join(dir, '.factory/acceptance/run.sh'), 'true\n');
   git('add', '-A'); git('commit', '-qm', 'adapter');
   git('fetch', '-q', 'origin');

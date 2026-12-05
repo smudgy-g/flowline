@@ -356,6 +356,22 @@ test("a run with no acceptance adapter on the base branch waits at intake, and R
   assert.notEqual(next.waiting?.kind, "error");
 });
 
+test("acceptance off needs no adapter: intake pins the base commit without checking the acceptance inputs", async () => {
+  const { ops, world } = fakeWorld();
+  world.issueBody = `${READY}\n\n### Acceptance mode\n\noff`;
+
+  ops.uatBaseline = async (_at, _after, inputs = true) => {
+    if (inputs) throw new Error("No acceptance adapter on main");
+
+    return "f".repeat(40);
+  };
+
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const v = await start(createFactory(ops, db), "9");
+  assert.notEqual(v.waiting?.kind, "error");
+  assert.equal((await laneState(createFactory(ops, db), v.runId))?.baseline, "f".repeat(40));
+});
+
 test("an item without acceptance criteria stops at intake with a comment naming what is missing", async () => {
   const { ops, calls, world } = fakeWorld();
   world.issueBody = "### Outcome\n\nInquiries answer within a second.\n\n### Acceptance\n\n- \n\n### Lane\n\nfast lane";
