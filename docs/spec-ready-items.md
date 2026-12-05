@@ -1,6 +1,6 @@
 # Spec: ready work items, small PRs and acceptance checks for each item
 
-Status: direction agreed 2026-12-01; build-order slice 1 built (stacks use full work items as members). Build order at the end.
+Status: direction agreed 2026-12-01; build-order slices 1 (stacks use full work items as members) and 8 built. Build order at the end.
 
 **Agreed:** work items arrive as specs and the factory does not invent requirements; about 400 changed lines per PR; automatic splitting, with a setting to change it; a separate tester writes each item's check; acceptance can be switched off, and set differently per lane; checks for each item go into the PR and keep running afterwards, but only when related code changes; two failures of the same check stop the run and ask the human; a failed final check of a stack stops and offers "add a fix PR"; acceptance levels are named "full" (the build and the item's own check), "build only" and "off"; a `flowline check <item>` command, usable by people and agents; a work-item skill, installed into a project with `flowline skills install`; when an item has an implementation plan, the planner never changes it itself: it stops and asks the human about any problem it finds; a given plan is checked by the planner in the fast lane, and by the planner plus the plan reviewers in the standard lane; the automatic review loop keeps its 2 revisions (`MAX_PLAN_REVISIONS`), but the second review only checks whether the first round's problems were fixed and raises nothing new; blocking problems and uncovered edge cases stop the run and ask the human, minor notes are shown without stopping it; an item without acceptance criteria is refused at the start, always: no setting to switch the refusal off until a project needs one (decided 2026-12-03); `flowline check` takes an item id or a file path; the size settings are `"pullRequests": { "maxChangedLines": 400, "split": "auto" }`, with `split` being `auto`, `ask` or `off`; during the build the real changed lines are counted after each coder round, and past 1.2 times the limit (480 lines at 400) the run stops and asks the human: split off the remaining work, or carry on; a split item becomes a stack, shipped to the base branch as one when complete; a single item has one approval before the build, a stack has its overall plan and split approved first and then each member's plan and check; a check's related code is both the files its PR changed (recorded automatically) and any paths the tester adds, shown with the check; files that rerun every check are listed in the config (`acceptance.runAllWhen`).
 
@@ -44,7 +44,7 @@ Changes: `examples/issue-forms/factory.yml` and `factory-stack.yml`, the board's
 
 ### Authoring help
 
-- **Skill `work-item`** (shipped in `skills/setup/`), for any agent in the developer's terminal: interviews the developer, reads the code, writes the item in this format to `.factory/items/` or as an issue, keeping each PR within the size limit. Replaces the developer's old grill → PRD → issues chain.
+- **Built. Skill `flowline-work-item`** (`skills/setup/flowline-work-item/`), for the agent in the developer's terminal, installed into the project's `.claude/skills/` with `flowline skills install`: interviews the developer, reads the code, writes the item in this format and files it through the MCP's `create_item` (or as `.factory/items/` or an issue without it), keeping each PR within the size limit. Replaces the developer's old grill → PRD → issues chain.
 - **`flowline check <item>`**: the same readiness check the lane runs (below), on demand, before starting. Prints questions, the size estimate and a proposed split. Read-only.
 
 ## 2. The planner checks; it drafts only when there is no plan
@@ -124,7 +124,7 @@ Agreed: `pullRequests` and `acceptance.runAllWhen`. Also agreed: each lane's acc
 5. **The tester's check:** writing, base-branch trial, the approval card, pinning, `$CHECKS`, two-strikes rule, starter adapter update.
 6. **Regression suite:** commit on delivery, `covers`, selection, `runAllWhen`, `flowline acceptance --all`.
 7. **Final check for stacks and splits,** with Add a fix PR.
-8. **The `work-item` authoring skill.**
+8. **Built. The `flowline-work-item` authoring skill** (`flowline skills install`).
 
 ## Open questions
 

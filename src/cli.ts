@@ -11,6 +11,7 @@
 //   flowline board                        foreground board (Ctrl-C stops it)
 //   flowline board start|stop             background board for this repo, with its own port
 //   flowline mcp                          MCP server on stdio for your own agent: docs, templates, items and their runs
+//   flowline skills install               add the work-item skill to .claude/skills, so your agent knows the flow
 //   flowline model <role> <provider/model>  switch planner/coder/review/tester, even while the board runs
 //   flowline check <item|file>            is a work item ready to start? names what is missing (read-only)
 //   flowline check docs                   bad catalog ids, and catalog paths and ADR links in .factory/docs/ that no longer resolve
@@ -98,7 +99,7 @@ async function usage() {
     source
       .split("\n")
       .filter((l) => l.startsWith("//"))
-      .slice(0, 30)
+      .slice(0, 31)
       .join("\n")
       .replaceAll("// ", "")
       .replace(/^\/\//gm, ""),
@@ -183,6 +184,17 @@ async function main() {
   }
 
   if (command === "mcp") return (await import("./mcp.ts")).serve();
+
+  if (command === "skills") {
+    if (issueArg !== "install") throw new Error("Usage: flowline skills install");
+
+    const { projectRoot } = await import("./config.ts");
+    const path = await (await import("./skills.ts")).installSkills(projectRoot);
+
+    return console.log(
+      `Wrote ${path}/ (Flowline's own: running this again replaces it).\nClaude Code reads it from there. For another agent, copy the folder to where that agent reads project skills, but not .agents/skills: Flowline's own agents load that folder in every task.\nCommit it, so every developer's agent knows the flow.`,
+    );
+  }
 
   if (command === "check" && issueArg === "docs") {
     const { ADR_DIR, PRIMITIVES_PATH, docsFindings } =
