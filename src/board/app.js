@@ -431,17 +431,38 @@ function detail(c) {
 
     const member = /^stack\//.test(c.lane?.base ?? "");
     return [
-      `<div class="ask">${w.given ? "This is your plan, as written: the planner checked it and changed nothing. <b>Approve it</b>, or correct the item (or answer below) and send it back; the planner checks it again." : "This is what the coder will be told to do. <b>Approve it</b>, or send it back with what to change; the planner revises it."}</div>${w.itemProblems?.length ? `<div class="why red"><b>The corrected item can't be used yet.</b> This plan is still from the run's earlier copy. Fix the item, then send the plan back again.${w.itemProblems.map((p) => `<p>• ${esc(p)}</p>`).join("")}</div>` : ""}${w.scope ? `<div class="why">This PR is one part of a split: <b>${esc(w.scope)}</b></div>` : ""}${checkBlock(w)}${sizeBlock(w, member)}${acceptanceBlock(c)}${w.questions?.length ? `<h3>Open questions (the plan uses the defaults given)</h3>${w.questions.map((q) => `<p>• ${esc(q)}</p>`).join("")}` : ""}${reviewBlock(w)}${planBlock(w.plan)}${w.reliedOn?.length ? `<p class="muted">Relies on ADRs ${esc(w.reliedOn.join(", "))}.</p>` : ""}${w.usesPrimitives?.length ? `<p class="muted">Uses primitives: ${esc(w.usesPrimitives.join(", "))}.</p>` : ""}${w.carried ? `<div class="why"><b>Drafted with an earlier plan.</b> The ADRs, catalog and glossary changes below came with the plan this one replaced: check they still match it before you approve.</div>` : ""}${w.adrs?.length ? `<h3>Decisions to record: approving the plan approves ${w.adrs.length > 1 ? "these ADRs" : "this ADR"}, committed when the change is delivered</h3>${w.adrs.map((a) => `<div class="why" style="white-space:pre-wrap">${esc(a)}</div>`).join("")}` : ""}${w.newPrimitives?.length ? `<h3>Catalog changes: proposed with the plan, confirmed when you approve the outcome (an added entry's code must be in the change), then committed with the ADRs; a retired entry moves to retired/primitives.yaml</h3>${w.newPrimitives.map((p) => `<div class="why">${changeLine(p)}</div>`).join("")}` : ""}${w.newTerms?.length ? `<h3>Glossary changes: approving the plan approves them, committed with the ADRs; a retired term moves to retired/context.yaml</h3>${w.newTerms.map((t) => `<div class="why">${termChangeLine(t)}</div>`).join("")}` : ""}
+      `<div class="ask">${w.given ? "This is your plan, as written: the planner checked it and changed nothing. <b>Approve it</b>, or correct the item (or answer below) and send it back; the planner checks it again." : "This is what the coder will be told to do. <b>Approve it</b>, or send it back with what to change; the planner revises it."}</div>${w.itemProblems?.length ? `<div class="why red"><b>The corrected item can't be used yet.</b> This plan is still from the run's earlier copy. Fix the item, then send the plan back again.${w.itemProblems.map((p) => `<p>• ${esc(p)}</p>`).join("")}</div>` : ""}${w.scope ? `<div class="why">This PR is one part of a split: <b>${esc(w.scope)}</b></div>` : ""}${checkBlock(w)}${sizeBlock(w, member)}${acceptanceBlock(c)}${itemCheckBlock(c)}${w.questions?.length ? `<h3>Open questions (the plan uses the defaults given)</h3>${w.questions.map((q) => `<p>• ${esc(q)}</p>`).join("")}` : ""}${reviewBlock(w)}${planBlock(w.plan)}${w.reliedOn?.length ? `<p class="muted">Relies on ADRs ${esc(w.reliedOn.join(", "))}.</p>` : ""}${w.usesPrimitives?.length ? `<p class="muted">Uses primitives: ${esc(w.usesPrimitives.join(", "))}.</p>` : ""}${w.carried ? `<div class="why"><b>Drafted with an earlier plan.</b> The ADRs, catalog and glossary changes below came with the plan this one replaced: check they still match it before you approve.</div>` : ""}${w.adrs?.length ? `<h3>Decisions to record: approving the plan approves ${w.adrs.length > 1 ? "these ADRs" : "this ADR"}, committed when the change is delivered</h3>${w.adrs.map((a) => `<div class="why" style="white-space:pre-wrap">${esc(a)}</div>`).join("")}` : ""}${w.newPrimitives?.length ? `<h3>Catalog changes: proposed with the plan, confirmed when you approve the outcome (an added entry's code must be in the change), then committed with the ADRs; a retired entry moves to retired/primitives.yaml</h3>${w.newPrimitives.map((p) => `<div class="why">${changeLine(p)}</div>`).join("")}` : ""}${w.newTerms?.length ? `<h3>Glossary changes: approving the plan approves them, committed with the ADRs; a retired term moves to retired/context.yaml</h3>${w.newTerms.map((t) => `<div class="why">${termChangeLine(t)}</div>`).join("")}` : ""}
      <details${proposed.length ? " open" : ""}><summary>${w.proposedPrs?.length ? "The reviewers propose splitting this into PRs" : slices.length ? "Split into the planner's PRs" : "Split this into PRs"}</summary><div style="padding:0 12px 12px"><p class="muted">One PR per line, in order. ${member ? "This card keeps the first and replans for it; the rest become sub-issues right after it when it finishes." : "The item becomes a stack of these PRs: each its own card and PR into the stack's branch, shipped to the base branch as one when all are merged. This plan is the stack's design, and each PR gets its own plan for you to approve."} A planner's PR keeps its share of the criteria; one of your own gets all of the item's.</p><textarea id="parts" rows="4">${esc(proposed.map((p, i) => `${i + 1}. ${p}`).join("\n"))}</textarea><button class="btn" onclick="act('split')">Split into PRs</button></div></details>${issueBlock(c)}`,
+      (c.lane?.check
+        ? `<label class="field">A note goes to<select id="send-to"><option value="planner">the planner (the plan)</option><option value="tester">the tester (the check)</option><option value="both">both</option></select></label>`
+        : "") +
+        decision(
+          slices.length && w.splitMode === "auto"
+            ? "Approve plan and split"
+            : c.lane?.check
+              ? "Approve plan and check"
+              : "Approve plan",
+          "To send it back instead, say what to change",
+          c,
+        ),
+    ];
+  }
+
+  if (w.kind === "check-approval")
+    return [
+      `<div class="ask">${esc(w.message)}</div>${itemCheckBlock(c)}${historyBlock(c)}${planBlock(c.lane?.plan)}`,
       decision(
-        slices.length && w.splitMode === "auto"
-          ? "Approve plan and split"
-          : "Approve plan",
-        "To send it back instead, say what to change",
+        "Approve check",
+        "To send it back to the tester instead, say what to change",
         c,
       ),
     ];
-  }
+
+  if (w.kind === "check-failed")
+    return [
+      `<div class="ask">${esc(w.message)}</div><h3>What failed</h3><pre class="diff">${esc(w.detail ?? "")}</pre>${itemCheckBlock(c)}${historyBlock(c)}${coderBlock(c)}${planBlock(c.lane?.plan)}`,
+      `<textarea id="why" rows="3" placeholder="Optional: a note for the coder, or for the tester"></textarea><button class="btn primary" onclick="act('fix-code')">Fix the code</button><button class="btn" onclick="act('fix-check')">Fix the check</button>`,
+    ];
 
   if (w.kind === "outcome-approval") {
     const files = w.files ?? [],
@@ -522,6 +543,30 @@ const sizeBlock = (w, member) =>
   (w.slices?.length
     ? `<div class="why"><b>Over the limit.</b> ${w.splitMode === "auto" ? `Approving splits it into ${member ? "these PRs: this card keeps the first" : "a stack of these PRs, each with its own plan for you to approve"}.` : "The planner proposes these PRs: Split below, or approve to build it whole."}${w.slices.map((s, i) => `<p>${i + 1}. <b>${esc(s.title)}</b>: ${s.acceptance.map(esc).join("; ")}</p>`).join("")}</div>`
     : "");
+
+const TRIAL = {
+  fails: ["", "Fails on the base branch, as it should before the change."],
+  passes: [
+    " red",
+    "<b>Already passes on the base branch — it does not test this change.</b> Send it back to the tester, or edit it.",
+  ],
+  "cannot-run": [
+    " red",
+    "<b>Could not run on the base branch.</b> Send it back to the tester, or edit it, or fix the acceptance adapter.",
+  ],
+};
+
+// The item's check (acceptance full): written by the tester from the item alone; the coder never sees it. Its files
+// are editable here: saving tries the edit on the base branch again.
+function itemCheckBlock(c) {
+  const k = c.lane?.check;
+
+  if (!k) return "";
+
+  const [tone, said] = TRIAL[k.trial];
+  const files = Object.entries(k.files ?? {});
+  return `<h3>The item's check${k.approved ? " (approved)" : ""}: the coder never sees it, only its assumptions</h3><div class="why${tone}">${said}${k.trial === "fails" ? "" : `<pre style="white-space:pre-wrap">${esc(k.detail)}</pre>`}</div>${k.assertions.length ? `<p>It asserts:</p><ul>${k.assertions.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}${k.assumptions.length ? `<p>It relies on (the coder gets these as requirements):</p><ul>${k.assumptions.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}${files.length ? `<details><summary>The script (${files.length} file${files.length > 1 ? "s" : ""}): read or edit it</summary><div style="padding:0 12px 12px">${files.map(([f, t]) => `<label class="field"><code>${esc(f)}</code><textarea data-check-file="${esc(f)}" rows="${Math.min(24, t.split("\n").length + 1)}">${esc(t)}</textarea></label>`).join("")}${k.approved ? "" : `<button class="btn" onclick="act('edit-check')">Save my edit and try it again</button>`}</div></details>` : ""}`;
+}
 
 // The acceptance level the run uses: the item's Acceptance mode, else its lane's default.
 const acceptanceBlock = (c) =>
@@ -630,7 +675,7 @@ ${listField("new-acceptance", "Acceptance", stack ? "The observable facts that s
 ${textField("new-out", "Out of scope", "Optional. What this deliberately leaves alone.", 2)}
 ${stack ? `<div class="field">PRs in order<span class="hint">One change each, run one after another. A PR uses the stack's Why, Outcome and Out of scope.</span><div id="new-members">${memberBlock()}</div><button type="button" class="btn small" onclick="document.getElementById('new-members').insertAdjacentHTML('beforeend', memberBlock())">+ Add PR</button></div>` : textField("new-plan", "Implementation plan", "Optional. How you would build it; the planner starts from this.", 4)}
 <label class="field">Lane<span class="hint">Standard adds plan review and a wider code review.</span><select id="new-lane"><option value="fast lane">Fast lane</option><option value="standard">Standard</option></select></label>
-<label class="field">Acceptance mode<span class="hint">Empty uses the lane's default. Build runs the project's acceptance adapter; full adds the item's own check (not built yet); off delivers without acceptance testing.</span><select id="new-acceptance-mode"><option value="">Lane default</option><option value="full">Full</option><option value="build">Build</option><option value="off">Off</option></select></label>
+<label class="field">Acceptance mode<span class="hint">Empty uses the lane's default. Build runs the project's acceptance adapter; full adds the item's own check, written by a separate tester; off delivers without acceptance testing.</span><select id="new-acceptance-mode"><option value="">Lane default</option><option value="full">Full</option><option value="build">Build</option><option value="off">Off</option></select></label>
 <div id="new-error" class="why red" style="display:none"></div>
     </div>`;
   document.getElementById("actions").innerHTML =
@@ -1038,6 +1083,16 @@ async function act(action) {
     design: document.getElementById("design")?.value,
     parts: document.getElementById("parts")?.value,
     baseline: action === "approve-latest-uat" ? c.newerUat?.head : undefined,
+    to: document.getElementById("send-to")?.value,
+    checkFiles:
+      action === "edit-check"
+        ? Object.fromEntries(
+            [...document.querySelectorAll("[data-check-file]")].map((t) => [
+              t.dataset.checkFile,
+              t.value,
+            ]),
+          )
+        : undefined,
   };
 
   await post(`${c.at}/board/act/${c.issue}`, body);

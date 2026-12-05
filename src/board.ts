@@ -31,6 +31,8 @@ import {
   prState,
   removeTask,
   setPaused,
+  checkDir,
+  readCheck,
 } from "./ops.ts";
 import { sandbox } from './sandbox.ts';
 import {
@@ -48,6 +50,7 @@ import {
   acceptanceLevel,
   ACCEPTANCE_NOTES,
   type AcceptanceLevel,
+  type ItemCheck,
   type Lane,
 } from "./rules.ts";
 import { config } from "./config.ts";
@@ -109,6 +112,8 @@ export const ASKS: Record<string, string> = {
   "design-approval": "Approve the design",
   "by-hand": "Do a step by hand",
   "size-limit": "Decide on the PR's size",
+  "check-failed": "Fix the code or the check",
+  "check-approval": "Approve the revised check",
 };
 
 export const STUCK: Record<string, string> = {
@@ -161,6 +166,8 @@ export type Card = {
     history?: string;
     /** The acceptance level this run uses, and what it means. */
     acceptance?: { level: AcceptanceLevel; note: string };
+    /** The item's check (acceptance `full`) and its files: shown to the developer, never to the coder. */
+    check?: ItemCheck & { files: Record<string, string> };
   };
   stack?: Pick<StackState, "branch" | "members" | "design" | "current"> & {
     issueBody?: string;
@@ -290,6 +297,7 @@ export async function card(
           issueBody: lane.issue?.body,
           acceptance: lane.issue ? acceptanceOf(lane.lane ?? "fast", lane.issue.body) : undefined,
           history: lane.worktree ? await historyTail(lane.worktree) : undefined,
+          check: lane.check && { ...lane.check, files: await readCheck(checkDir(lane.workItem)) },
         }
       : undefined,
     friction: await friction(lane?.workItem),
@@ -372,12 +380,30 @@ function resumeDataFor(
     adrs?: string[];
     primitives?: unknown[];
     terms?: unknown[];
+    /** With reject at plan approval: who revises, the planner, the tester or both. */
+    to?: string;
+    /** The developer's edit of the item's check: path → text. */
+    checkFiles?: Record<string, string>;
   },
 ): ResumeData {
   const decision =
     kind === "plan-approval" ||
     kind === "outcome-approval" ||
-    kind === "design-approval";
+    kind === "design-approval" ||
+    kind === "check-approval";
+
+  if (
+    body.action === "edit-check" &&
+    (kind === "plan-approval" || kind === "check-approval") &&
+    body.checkFiles?.run !== undefined
+  )
+    return { checkFiles: body.checkFiles };
+
+  if ((body.action === "fix-code" || body.action === "fix-check") && kind === "check-failed")
+    return {
+      fix: body.action === "fix-code" ? "code" : "check",
+      ...(body.why?.trim() && { note: body.why.trim() }),
+    };
 
   if (
     body.action === "approve" &&
@@ -411,7 +437,11 @@ function resumeDataFor(
     (decision || kind === "changed") &&
     body.why?.trim()
   )
-    return { reject: body.why.trim() };
+    return {
+      reject: body.why.trim(),
+      ...(kind === "plan-approval" &&
+        (body.to === "tester" || body.to === "both") && { to: body.to }),
+    };
 
   if (body.action === "proceed" && kind === "no-change")
     return { retry: true, proceed: true };
@@ -1038,6 +1068,8 @@ export function boardRoutes(factory: () => Factory) {
           adrs?: string[];
           primitives?: unknown[];
           terms?: unknown[];
+          to?: string;
+          checkFiles?: Record<string, string>;
         }>();
 
         const v = await view(factory(), runId);

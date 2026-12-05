@@ -71,6 +71,14 @@ import {
   type UatReport,
   type FileSize,
   SIZE_STOP,
+  ItemCheck,
+  TRIAL_NOTES,
+  assumptionsSection,
+  checkHash,
+  checkSummary,
+  parseTester,
+  testerPrompt,
+  trialOf,
 } from "./rules.ts";
 
 /** The standard lane's extra code reviewers (factory.config.json). */
@@ -114,10 +122,26 @@ export type Ops = {
   >;
   commitAndPush(worktree: string, message: string): Promise<string>;
   pushedHead(worktree: string): Promise<string>;
+  /** Acceptance of the pushed branch; with `check` (its approved hash), the item's stored check runs in $CHECKS too. */
   runUat(
     branch: string,
     baseline: string,
+    check?: string,
   ): Promise<{ run: string; report: UatReport }>;
+  /**
+   * The tester writes the item's check in its own fresh checkout of `base` (with `revise`, starting from the stored
+   * one); the check is stored outside every worktree, replacing the earlier one. Its reply, and the check's files.
+   */
+  writeCheck(
+    workItem: string,
+    base: string,
+    prompt: string,
+    revise?: boolean,
+  ): Promise<{ reply: string; files: Record<string, string> }>;
+  /** Replaces the stored check's files: the developer's own edit. */
+  saveCheck(workItem: string, files: Record<string, string>): Promise<void>;
+  /** The stored check tried offline on `base`'s tip, through the acceptance adapter: its verdict. */
+  trialCheck(workItem: string, base: string, baseline: string): Promise<UatReport>;
   openDraftPr(worktree: string, title: string, body: string): Promise<string>;
   commentOnIssue(number: string, text: string): Promise<void>;
   /** Fails unless every named skill loads in the worktree (a standard run checks its reviewers before it starts). */
@@ -273,6 +297,10 @@ export const LaneState = z.object({
   reviewed: z.string().optional(),
   /** A review's plan conflicts: the run waits for the human's decision before the coder goes on. */
   conflict: z.string().optional(),
+  /** The item's check (acceptance `full`): written by the tester, pinned by its hash once approved. */
+  check: ItemCheck.optional(),
+  /** The checks the last UAT run failed: one failing again stops the run for the human. */
+  failedChecks: z.array(z.string()).optional(),
   /** The human chose to carry on past the size limit: no more size stops this run. */
   sizeAccepted: z.boolean().optional(),
   cycles: z.number(),
@@ -327,6 +355,12 @@ const Resume = z.object({
     .describe("Tick to approve the plan or outcome this step is waiting on"),
   reject: z.string().optional(),
   findings: z.array(FindingSchema).optional(),
+  /** With reject at plan approval: who revises, the planner (default), the tester (the check) or both. */
+  to: z.enum(["planner", "tester", "both"]).optional(),
+  /** After the same check failed twice: fix the code (back to the coder) or the check (back to the tester). */
+  fix: z.enum(["code", "check"]).optional(),
+  /** The developer's own edit of the item's check: its files, path → text. */
+  checkFiles: z.record(z.string(), z.string()).optional(),
   /** At plan approval: split the work into these PRs, in order: a stack, or a stack member keeps the first. */
   split: z.array(z.string()).optional(),
 });
@@ -501,7 +535,7 @@ const Input = z.object({
 });
 
 /** Waits that are a person's decision: the time spent at each is measured friction. */
-const GATES = ["plan", "plan-approval", "outcome-approval", "size-limit"];
+const GATES = ["plan", "plan-approval", "outcome-approval", "size-limit", "check-failed", "check-approval"];
 
 export function createFastLane(ops: Ops) {
   /** Friction is a record, never a reason to stop: a run without a worktree yet, or a failed write, records nothing. */
@@ -583,6 +617,46 @@ export function createFastLane(ops: Ops) {
 
   const levelOf = (state: LaneState) =>
     acceptanceLevel(config.acceptance, state.lane ?? "fast", state.issue!.body);
+
+  /** Tries the stored check on the base branch, where it must fail, and records what it found (never the script). */
+  const trial = async (
+    state: LaneState,
+    files: Record<string, string>,
+    said: Pick<ItemCheck, "assertions" | "assumptions">,
+    title: string,
+  ): Promise<ItemCheck> => {
+    const verdict = await ops
+      .trialCheck(state.workItem, state.base, state.baseline)
+      .catch((error: Error) => error);
+
+    const check = {
+      hash: checkHash(files),
+      assertions: said.assertions,
+      assumptions: said.assumptions,
+      ...trialOf(verdict, state.workItem),
+    };
+
+    await ops.record(state.worktree, `${title}: it ${TRIAL_NOTES[check.trial]}`, checkSummary(check));
+    return check;
+  };
+
+  /** The tester writes the item's check (with `note`, revises it) from the item alone, then it is tried. */
+  const testCheck = async (state: LaneState, note = "") => {
+    const { reply, files } = await ops.writeCheck(
+      state.workItem,
+      state.base,
+      testerPrompt(state.issue!, note),
+      !!note,
+    );
+
+    return trial(state, files, parseTester(reply), note ? "The tester revised the check" : "The tester wrote the check");
+  };
+
+  /** The developer's own edit of the check, tried again. */
+  const editCheck = async (state: LaneState, files: Record<string, string>) => {
+    await ops.saveCheck(state.workItem, files);
+    return trial(state, files, state.check ?? { assertions: [], assumptions: [] }, "You edited the check");
+  };
 
   /** Judges UAT against a later factory commit (a fixed journey) from now on; forward only. */
   async function moveBaseline(state: LaneState, at: string) {
@@ -692,6 +766,23 @@ export function createFastLane(ops: Ops) {
         );
       }
 
+      // The check alone, sent back to the tester or edited by the developer: the plan waits as it was.
+      if (atApproval && (resumeData?.checkFiles || (resumeData?.reject && resumeData.to === "tester"))) {
+        if (resumeData.reject) {
+          await ops.record(state.worktree, "You sent the check back to the tester", resumeData.reject);
+          await measure(state, { sendBacks: 1 });
+        }
+
+        state = {
+          ...state,
+          check: resumeData.checkFiles
+            ? await editCheck(state, resumeData.checkFiles)
+            : await testCheck(state, resumeData.reject),
+        };
+        await setState(state);
+        return suspend({ ...suspendData });
+      }
+
       if (
         resumeData?.approve &&
         suspendData?.kind === "plan-approval" &&
@@ -720,6 +811,9 @@ export function createFastLane(ops: Ops) {
               `Catalog changes proposed, checked against the change when you approve the outcome:\n${primitives.map(catalogLine).join("\n")}`,
             terms.length &&
               `Glossary changes to commit on delivery:\n${terms.map(termLine).join("\n")}`,
+            levelOf(state) === "full" &&
+              state.check &&
+              `With the item's check (${state.check.hash.slice(0, 12)}):\n${checkSummary(state.check)}`,
           ]
             .filter(Boolean)
             .join("\n\n"),
@@ -727,6 +821,8 @@ export function createFastLane(ops: Ops) {
 
         await setState({
           ...state,
+          ...(levelOf(state) === "full" &&
+            state.check && { check: { ...state.check, approved: true } }),
           plan: suspendData.plan as Plan,
           steps: undefined,
           stepsDone: 0,
@@ -867,6 +963,26 @@ export function createFastLane(ops: Ops) {
         }
       }
 
+      // At `full` the tester writes the item's check alongside, from the item alone; again for a corrected item or a
+      // send-back to both. Every wait below has it first.
+      const testerNote = resumeData?.reject && resumeData.to === "both" ? resumeData.reject : "";
+
+      const testing =
+        levelOf(state) === "full" && (!state.check || testerNote || corrected.length)
+          ? testCheck(state, testerNote)
+          : undefined;
+
+      testing?.catch(() => {}); // awaited by wait(); a planner failure first must not leave it unhandled
+
+      const wait = async (payload: Parameters<typeof suspend>[0]) => {
+        if (testing) {
+          state = { ...state, check: await testing };
+          await setState(state);
+        }
+
+        return suspend(payload);
+      };
+
       // The planner drafts (or revises) the plan; the human approves it. A rejection, a UAT failure and earlier
       // decisions are what it revises against. state.feedback stays for the coder.
       const why = [
@@ -972,7 +1088,7 @@ export function createFastLane(ops: Ops) {
           (d.estimate ?? 0) > limit &&
           d.slices.length > 1;
 
-        return suspend({
+        return wait({
           kind: "plan-approval",
           message:
             "Human: read the plan, then approve (or send it back with what to change).",
@@ -1094,7 +1210,7 @@ export function createFastLane(ops: Ops) {
       if (!drafted || first.refusal)
         // The planner gave nothing usable: the human or the driver writes it, as before. The board shows the lines
         // after the first.
-        return suspend({
+        return wait({
           kind: "plan",
           message: [
             "The planner gave no usable plan. Write it here, or ask the driver.",
@@ -1272,10 +1388,15 @@ export function createFastLane(ops: Ops) {
         return { ok: true, approved: false };
       }
 
-      const knowledge = await knowledgeText(
-        state.baseline,
-        PRIMITIVES_USE.code,
-      );
+      // The approved check's assumptions are requirements, in words; the coder never sees the check.
+      const knowledge = [
+        await knowledgeText(state.baseline, PRIMITIVES_USE.code),
+        levelOf(state) === "full" && state.check?.approved
+          ? assumptionsSection(state.check.assumptions)
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
 
       // An approved plan's steps go to the coder one call each (saved as they go), then one whole-plan call with any
       // feedback. Once given, later rounds are just that last call.
@@ -1739,13 +1860,64 @@ export function createFastLane(ops: Ops) {
     "uat",
     Build,
     Delivery,
-    async ({ state, setState, resumeData }) => {
+    async ({ state, setState, resumeData, suspendData, suspend }) => {
       const level = levelOf(state);
 
       // `off`: no UAT at all; the draft PR says the change is not acceptance-tested.
       if (level === "off") {
         await ops.record(state.worktree, "UAT skipped", ACCEPTANCE_NOTES.off);
         return { uatPassed: true };
+      }
+
+      const twice = suspendData?.kind === "check-failed";
+      const atCheck = suspendData?.kind === "check-approval";
+
+      // The same check failed twice: the human chose to fix the code, which goes back through the lane with the note.
+      if (twice && resumeData?.fix === "code") {
+        const note = resumeData.note?.trim();
+        await ops.record(state.worktree, "You chose to fix the code", note);
+
+        await setState({
+          ...state,
+          ...(note && {
+            decisions: [...(state.decisions ?? []), note],
+            answers: [...(state.answers ?? []), note],
+            feedback: [state.feedback, note].filter(Boolean).join("\n\n"),
+          }),
+        });
+        return { uatPassed: false };
+      }
+
+      // Or to fix the check: the tester revises it (or the developer edits it), and the revision is approved again.
+      const revise = (twice && resumeData?.fix === "check") || (atCheck && !!resumeData?.reject);
+
+      if (revise || (atCheck && resumeData?.checkFiles)) {
+        const note =
+          resumeData!.note?.trim() ||
+          resumeData!.reject ||
+          "It failed twice in a row on the built change: make sure it tests the acceptance criteria as written.";
+
+        if (revise) await ops.record(state.worktree, "You sent the check back to the tester", note);
+
+        state = {
+          ...state,
+          check: resumeData!.checkFiles
+            ? await editCheck(state, resumeData!.checkFiles)
+            : await testCheck(state, note),
+        };
+        await setState(state);
+
+        return suspend({
+          kind: "check-approval",
+          message:
+            "The revised check waits for your approval. Approving runs UAT again on the same change; or send it back to the tester, or edit it.",
+        });
+      }
+
+      if (atCheck && resumeData?.approve) {
+        await ops.record(state.worktree, "You approved the revised check", checkSummary(state.check!));
+        state = { ...state, check: { ...state.check!, approved: true }, failedChecks: [] };
+        await setState(state);
       }
 
       // Retrying a failed acceptance run is where a fixed adapter arrives, so --baseline has to land here too.
@@ -1755,7 +1927,11 @@ export function createFastLane(ops: Ops) {
       if ((await ops.pushedHead(state.worktree)) !== state.pushedSha)
         throw new Error("Task branch moved since it was pushed");
 
-      const { run, report } = await ops.runUat(state.workItem, state.baseline);
+      const { run, report } = await ops.runUat(
+        state.workItem,
+        state.baseline,
+        level === "full" && state.check?.approved ? state.check.hash : undefined,
+      );
 
       if (report.commit !== state.pushedSha)
         throw new Error(
@@ -1765,16 +1941,32 @@ export function createFastLane(ops: Ops) {
       await ops.record(
         state.worktree,
         `UAT ${report.pass ? "passed" : "failed"} (run ${run})`,
-        // ponytail: `full` runs as `build` until the tester's check (spec-ready-items.md slice 5) exists.
-        [level === "full" && ACCEPTANCE_NOTES.full, !report.pass && report.detail].filter(Boolean).join("\n\n"),
+        report.pass ? "" : report.detail,
       );
+
+      const failed = report.pass
+        ? []
+        : Object.entries(report.checks ?? {}).flatMap(([name, r]) => (r === "pass" ? [] : [name]));
+
+      const again = failed.filter((name) => state.failedChecks?.includes(name));
 
       await setState({
         ...state,
         uatRun: run,
         uatReport: report,
+        failedChecks: failed,
         feedback: report.pass ? "" : report.detail,
       });
+
+      // Two failures in a row of the same check: the code or the check is wrong, and the human says which.
+      if (again.length)
+        return suspend({
+          kind: "check-failed",
+          message: `The check ${again.join(", ")} failed twice in a row. Fix the code: back to the coder with your note. Fix the check: back to the tester, and you approve the revised check before UAT runs again.`,
+          checks: again,
+          detail: report.detail,
+        });
+
       return { uatPassed: report.pass };
     },
   );

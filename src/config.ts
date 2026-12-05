@@ -164,7 +164,7 @@ export const Config = z.strictObject({
       assets: z.string().optional(),
       env: z.record(z.string(), z.string()).default({}),
       /**
-       * Each lane's acceptance level: `full` (the adapter and the item's own check, not built yet: runs as `build`),
+       * Each lane's acceptance level: `full` (the adapter and the item's own check, written by the tester),
        * `build` (the adapter: build and run) or `off` (no UAT). An item's `Acceptance mode` overrides.
        */
       fast: AcceptanceLevel.default("build"),

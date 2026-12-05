@@ -38,6 +38,12 @@ import {
   parseFindings,
   workItemName,
   diffSection,
+  trialOf,
+  TRIAL_NOTES,
+  checkHash,
+  testerPrompt,
+  parseTester,
+  assumptionsSection,
 } from "../src/rules.ts";
 
 test("work item names are short: number and meaningful title words", () => {
@@ -193,7 +199,7 @@ test("acceptance level: the item's Acceptance mode, else the lane's default; a s
   const pr = { issue: parent, plan: { summary: "S", tests: "T" }, uatRun: "", lowNotes: [] };
   assert.match(draftPrBody({ ...pr, level: "off" }), /## Verification\n- Not acceptance-tested: acceptance is off for this item\./);
   const report = { ref: "b", commit: "c", pass: true, detail: "Passed" };
-  assert.match(draftPrBody({ ...pr, report, uatRun: "r", level: "full" }), /- Acceptance: pass \(run r, commit c\)\n- Acceptance level full: the item's own check isn't built yet/);
+  assert.match(draftPrBody({ ...pr, report, uatRun: "r", level: "full" }), /- Acceptance: pass \(run r, commit c\)\n- Acceptance level full: the project's acceptance adapter runs the change and the item's own check/);
   assert.doesNotMatch(draftPrBody({ ...pr, report, uatRun: "r", level: "build" }), /level full/);
 });
 
@@ -637,4 +643,28 @@ test("itemChanges names the title and sections a correction changed; comments do
     itemChanges(was, { title: "T2", body: "### Why\n\nA\n\n### Acceptance\n\n- y\n\n### Lane\n\nfast", comments: [] }),
     ["title", "Acceptance", "Lane"],
   );
+});
+
+test("the tester's trial: failing on the base branch is right; passing is flagged; an unreported or broken check can't run", () => {
+  const verdict = (checks?: Record<string, "pass" | "fail" | "error">) => ({ ref: "main", commit: "c", pass: false, detail: "D", ...(checks && { checks }) });
+
+  assert.deepEqual(trialOf(verdict({ "7-x": "fail" }), "7-x"), { trial: "fails", detail: "D" });
+  assert.deepEqual(trialOf(verdict({ "7-x": "pass" }), "7-x"), { trial: "passes", detail: "D" });
+  assert.equal(trialOf(verdict({ "7-x": "error" }), "7-x").trial, "cannot-run");
+  assert.match(trialOf(verdict(), "7-x").detail, /did not report running it: its checks section must run each \$CHECKS\/\*\/run/);
+  assert.deepEqual(trialOf(new Error("sbx create failed"), "7-x"), { trial: "cannot-run", detail: "sbx create failed" });
+  assert.equal(TRIAL_NOTES.passes, "already passes on the base branch — it does not test this change");
+  assert.equal(checkHash({ b: "2", a: "1" }), checkHash({ a: "1", b: "2" }));
+  assert.notEqual(checkHash({ run: "1" }), checkHash({ run: "2" }));
+});
+
+test("the tester sees the item's Why, Outcome and Acceptance only; the coder gets the assumptions in words", () => {
+  const body = "### Why\n\nW\n\n### Outcome\n\nO\n\n### Acceptance\n\n- A\n\n### Implementation plan\n\n1. SECRET STEP\n\n### Lane\n\nfast lane";
+  const prompt = testerPrompt({ number: "7", title: "T", body, url: "", author: "", comments: [] });
+
+  assert.match(prompt, /## Why\nW[\s\S]*## Outcome\nO[\s\S]*## Acceptance\n- A/);
+  assert.doesNotMatch(prompt, /SECRET STEP|Implementation plan/);
+  assert.deepEqual(parseTester('x ```json\n{"assertions":["a"],"assumptions":["b",3]}\n```'), { assertions: ["a"], assumptions: ["b"] });
+  assert.match(assumptionsSection(["A toggle labelled Dark mode on /settings"]), /you will not see it[\s\S]*- A toggle labelled Dark mode on \/settings/);
+  assert.equal(assumptionsSection([]), "");
 });

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Ops } from "../src/fast-lane.ts";
-import { addFriction, parseUnfinished, type Friction, type UatReport } from "../src/rules.ts";
+import { addFriction, checkHash, parseUnfinished, type Friction, type UatReport } from "../src/rules.ts";
 import { card } from "../src/board.ts";
 import { createFactory, laneState, resume, runIdFor, stackState, start, view } from "../src/runs.ts";
 import type { StackOps } from "../src/stack.ts";
@@ -73,6 +73,13 @@ function fakeWorld() {
     friction: null as Friction | null,
     /** The change's size each round, as the PR limit counts it. */
     size: 10,
+    /** The tester's reply, the check it wrote last, and the trial's result for it on the base branch. */
+    testerReply:
+      '```json\n{"assertions":["An inquiry gets a reply while Slack is down"],"assumptions":["A Contact page at /contact"]}\n```',
+    check: {} as Record<string, string>,
+    trial: "fail" as "pass" | "fail" | "error" | "unreported",
+    /** The check hash each UAT run was given. */
+    uatChecks: [] as Array<string | undefined>,
   };
 
   const clean =
@@ -135,8 +142,28 @@ function fakeWorld() {
       return world.pushed;
     },
     pushedHead: async () => world.pushed,
-    runUat: async (branch, baseline) => {
+    writeCheck: async (_item, _base, prompt, revise) => {
+      world.prompts.push(`tester: ${prompt}`);
+      calls.push(`tester${revise ? " revise" : ""} on ${_base}`);
+      world.check = { run: `#!/bin/sh\nplaywright test # ${world.prompts.length}` };
+      return { reply: world.testerReply, files: world.check };
+    },
+    saveCheck: async (_item, files) => {
+      world.check = files;
+    },
+    trialCheck: async (item) => {
+      calls.push("trial");
+      return {
+        ref: "origin/main",
+        commit: "b".repeat(40),
+        pass: world.trial === "pass",
+        detail: world.trial === "fail" ? "No reply while Slack is down" : "Ran",
+        ...(world.trial !== "unreported" && { checks: { [item]: world.trial } }),
+      };
+    },
+    runUat: async (branch, baseline, check) => {
       world.baselines.push(baseline);
+      world.uatChecks.push(check);
       const kind = world.uatResults.shift()!;
       calls.push(`uat ${kind}`);
 
@@ -147,6 +174,7 @@ function fakeWorld() {
         commit: world.pushed,
         pass: kind === "passed",
         detail: kind === "client" ? "customer inquiry timed out" : "Passed",
+        ...(check && { checks: { [branch]: kind === "passed" ? "pass" : "fail" } }),
       };
 
       return { run: "run-x", report };
@@ -313,17 +341,12 @@ test("acceptance off: no UAT; the change is delivered after its approval and the
   assert.equal((await card(fx(), id))!.lane!.acceptance!.level, "off");
 });
 
-test("acceptance full runs the build check only, and the card, history and PR say so", async () => {
+const FULL = `${READY}\n\n### Implementation plan\n\n1. Add the Slack timeout in server/a.ts\n\n### Acceptance mode\n\nfull`;
+
+test("acceptance full: the tester writes the check from the item alone while the plan is checked; one approval; the coder gets its assumptions, UAT its pinned hash", async () => {
   const { ops, calls, world } = fakeWorld();
-  world.issueBody = `${READY}\n\n### Acceptance mode\n\nfull`;
+  world.issueBody = FULL;
   world.uatResults = ["passed"];
-  const notes: string[] = [];
-
-  ops.record = async (_wt, title, body) => {
-    world.history.push(title);
-    notes.push(body ?? "");
-  };
-
   let prBody = "";
 
   ops.openDraftPr = async (_wt, _title, body) => {
@@ -335,17 +358,140 @@ test("acceptance full runs the build check only, and the card, history and PR sa
   const fx = () => createFactory(ops, db);
   const id = runIdFor("32");
 
-  await start(fx(), "32");
-  await resume(fx(), id, { plan });
-  const full = /Acceptance level full: the item's own check isn't built yet, so only the build check runs\./;
-  assert.match((await card(fx(), id))!.lane!.acceptance!.note, full);
-  await resume(fx(), id, { approve: true });
-  const v = await resume(fx(), id, { approve: true });
+  let v = await start(fx(), "32");
+  assert.equal(v.waiting?.kind, "plan-approval");
+  assert.deepEqual(calls.slice(1, 4).sort(), ["pi planner", "tester on main", "trial"]);
 
+  // The tester sees the item's Why, Outcome and criteria, never the plan.
+  const tester = world.prompts.find((p) => p.startsWith("tester: "))!;
+  assert.match(tester, /An inquiry gets a reply while Slack is down/);
+  assert.doesNotMatch(tester, /Slack timeout|Implementation plan/);
+
+  // One card: the plan, the level and the check, its trial on the base branch, assertions, assumptions and script.
+  const c = (await card(fx(), id))!;
+  assert.equal(c.waiting?.kind, "plan-approval");
+  assert.ok(c.waiting?.plan);
+  assert.match(c.lane!.acceptance!.note, /the item's own check, written by the tester/);
+  assert.equal(c.lane!.check!.trial, "fails");
+  assert.deepEqual(c.lane!.check!.assertions, ["An inquiry gets a reply while Slack is down"]);
+  assert.deepEqual(c.lane!.check!.assumptions, ["A Contact page at /contact"]);
+  assert.ok(world.history.includes("The tester wrote the check: it fails on the base branch, as it should before the change"));
+
+  v = await resume(fx(), id, { approve: true });
+  assert.equal(v.waiting?.kind, "outcome-approval");
+  assert.equal((await laneState(fx(), id))!.check!.approved, true);
+
+  const coder = world.prompts.filter((p) => p.startsWith("coder: "));
+  assert.ok(coder.length && coder.every((p) => p.includes("- A Contact page at /contact")));
+  assert.ok(!coder.some((p) => p.includes("playwright")), "the coder never sees the script");
+
+  v = await resume(fx(), id, { approve: true });
   assert.equal(v.status, "success");
-  assert.deepEqual(calls.filter((c) => c.startsWith("uat")), ["uat passed"]);
-  assert.match(notes[world.history.indexOf("UAT passed (run run-x)")], full);
-  assert.match(prBody, full);
+  assert.deepEqual(world.uatChecks, [checkHash(world.check)]);
+  assert.match(prBody, /Acceptance level full/);
+});
+
+test("the check's trial: one that passes on the base branch is flagged, one the adapter can't run is reported", async () => {
+  for (const [trial, said] of [
+    ["pass", "it already passes on the base branch — it does not test this change"],
+    ["unreported", "it could not run on the base branch"],
+  ] as const) {
+    const { ops, world } = fakeWorld();
+    world.issueBody = FULL;
+    world.trial = trial;
+    const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+    const fx = () => createFactory(ops, db);
+
+    await start(fx(), "33");
+    assert.ok(world.history.includes(`The tester wrote the check: ${said}`));
+    assert.equal((await card(fx(), runIdFor("33")))!.lane!.check!.trial, trial === "pass" ? "passes" : "cannot-run");
+  }
+});
+
+test("at the plan approval the check goes back to the tester alone, or the developer edits it; the plan waits as it was", async () => {
+  const { ops, calls, world } = fakeWorld();
+  world.issueBody = FULL;
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+  const id = runIdFor("34");
+
+  let v = await start(fx(), "34");
+  const plan = v.waiting!.plan;
+  const planners = calls.filter((c) => c === "pi planner").length;
+
+  v = await resume(fx(), id, { reject: "Check the reply text, not just a 200", to: "tester" });
+  assert.equal(v.waiting?.kind, "plan-approval");
+  assert.deepEqual(v.waiting?.plan, plan);
+  assert.equal(calls.filter((c) => c === "pi planner").length, planners);
+  assert.ok(calls.includes("tester revise on main"));
+  assert.match(world.prompts.at(-1)!, /Your earlier check is in `.flowline-check\/`[\s\S]*Check the reply text/);
+
+  v = await resume(fx(), id, { checkFiles: { run: "#!/bin/sh\nexit 1" } });
+  assert.equal(v.waiting?.kind, "plan-approval");
+  assert.equal((await laneState(fx(), id))!.check!.hash, checkHash({ run: "#!/bin/sh\nexit 1" }));
+  assert.ok(world.history.includes("You edited the check: it fails on the base branch, as it should before the change"));
+});
+
+test("the same check failing twice stops the run: fix the code goes back with a note; fix the check is re-approved, then UAT runs again", async () => {
+  const { ops, calls, world } = fakeWorld();
+  world.issueBody = FULL;
+  world.gateFailures = 0;
+  world.uatResults = ["client", "client", "client", "client", "passed"];
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+  const id = runIdFor("35");
+
+  /** From a plan wait (a UAT failure replans) through the build to UAT. */
+  const build = async () => {
+    let v = await view(fx(), id);
+
+    if (v!.waiting?.kind === "plan") v = await resume(fx(), id, { plan });
+
+    await resume(fx(), id, { approve: true });
+    return resume(fx(), id, { approve: true });
+  };
+
+  await start(fx(), "35");
+  let v = await build();
+  assert.equal(v.waiting?.kind, "plan"); // first failure: back through the lane, as before
+  v = await build();
+  assert.equal(v.waiting?.kind, "check-failed");
+  assert.match(v.waiting!.message, /35-inquiries-hang-slack-down failed twice in a row/);
+  assert.deepEqual(pick(await card(fx(), id)), { column: "UAT", kind: "needs", status: "Fix the code or the check" });
+
+  v = await resume(fx(), id, { fix: "code", note: "Time out Slack after 1s" });
+  assert.equal(v.waiting?.kind, "plan");
+  assert.match(v.waiting!.message, /Time out Slack after 1s/);
+
+  v = await build();
+  assert.equal(v.waiting?.kind, "check-failed");
+  const testers = calls.filter((c) => c.startsWith("tester")).length;
+
+  v = await resume(fx(), id, { fix: "check", note: "The reply is an email, not a page" });
+  assert.equal(v.waiting?.kind, "check-approval");
+  assert.equal(calls.filter((c) => c.startsWith("tester")).length, testers + 1);
+  assert.equal((await laneState(fx(), id))!.check!.approved, undefined);
+
+  // Approved, the revised check runs on the same change at once, with a fresh count: a failure goes back as before.
+  v = await resume(fx(), id, { approve: true });
+  assert.equal(v.waiting?.kind, "plan");
+  assert.equal(calls.filter((c) => c === "push").length, 3);
+  v = await build();
+  assert.equal(v.status, "success");
+  assert.equal(world.uatChecks.at(-1), checkHash(world.check));
+});
+
+test("a stack member at acceptance full: its plan and its check are approved together on one card", async () => {
+  const { ops, calls, world } = fakeWorld();
+  world.issueBody = FULL;
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+
+  const v = await start(fx(), "1500", "stack/portal-dashboard");
+  assert.equal(v.waiting?.kind, "plan-approval");
+  assert.ok(calls.includes("tester on stack/portal-dashboard"));
+  const c = (await card(fx(), runIdFor("1500")))!;
+  assert.ok(c.waiting?.plan && c.lane?.check);
 });
 
 test("a run with no acceptance adapter on the base branch waits at intake, and Retry picks it up once pushed", async () => {
