@@ -1028,7 +1028,7 @@ export const realOps: Ops = {
    * Pins the acceptance inputs to a commit on the base branch. A task branch can edit `.factory/acceptance` in its
    * own worktree all it likes: acceptance runs what a human merged into the base branch, and nothing else.
    */
-  async uatBaseline(at = `origin/${config.base}`, after) {
+  async uatBaseline(at = `origin/${config.base}`, after, inputs = true) {
     await run(projectRoot, "git", ["fetch", "origin", config.base]).catch(
       () => "",
     );
@@ -1062,6 +1062,9 @@ export const realOps: Ops = {
           `UAT inputs only move forward: ${commit} does not descend from ${after}`,
         );
       });
+
+    // Acceptance `off`: the commit still pins the knowledge (ADRs, catalog, glossary); no adapter is needed.
+    if (!inputs) return commit;
 
     // Only regular files, all present: a symlink in the inputs could point a UAT run outside the tree.
     const paths = (

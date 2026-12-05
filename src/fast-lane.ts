@@ -77,9 +77,10 @@ export type Ops = {
   branchExists(branch: string): Promise<boolean>;
   /**
    * Factory commit whose UAT inputs (specs, seeds, baseline) this work item is judged against: HEAD, or `at`
-   * checked; with `after`, only a commit descending from it.
+   * checked; with `after`, only a commit descending from it. With `inputs` false (acceptance `off`), the commit only:
+   * no acceptance inputs or adapter are required.
    */
-  uatBaseline(at?: string, after?: string): Promise<string>;
+  uatBaseline(at?: string, after?: string, inputs?: boolean): Promise<string>;
   provision(branch: string, base: string): Promise<string>;
   checkWorktree(worktree: string): Promise<void>;
   runPi(
@@ -552,9 +553,12 @@ export function createFastLane(ops: Ops) {
       ops.paused,
     );
 
+  const levelOf = (state: LaneState) =>
+    acceptanceLevel(config.acceptance, state.lane ?? "fast", state.issue!.body);
+
   /** Judges UAT against a later factory commit (a fixed journey) from now on; forward only. */
   async function moveBaseline(state: LaneState, at: string) {
-    const baseline = await ops.uatBaseline(at, state.baseline);
+    const baseline = await ops.uatBaseline(at, state.baseline, levelOf(state) !== "off");
     await ops.record(
       state.worktree,
       "You moved the UAT inputs forward",
@@ -595,7 +599,11 @@ export function createFastLane(ops: Ops) {
         workItem,
         lane: laneOf(issue.body),
         base: inputData.base,
-        baseline: await ops.uatBaseline(),
+        baseline: await ops.uatBaseline(
+          undefined,
+          undefined,
+          acceptanceLevel(config.acceptance, laneOf(issue.body), issue.body) !== "off",
+        ),
       });
       return { uatPassed: false };
     },
@@ -1535,7 +1543,7 @@ export function createFastLane(ops: Ops) {
     Build,
     Delivery,
     async ({ state, setState, resumeData }) => {
-      const level = acceptanceLevel(config.acceptance, state.lane ?? "fast", state.issue!.body);
+      const level = levelOf(state);
 
       // `off`: no UAT at all; the draft PR says the change is not acceptance-tested.
       if (level === "off") {
@@ -1660,7 +1668,7 @@ export function createFastLane(ops: Ops) {
         report: state.uatReport,
         uatRun: state.uatRun,
         lowNotes: state.lowNotes,
-        level: acceptanceLevel(config.acceptance, state.lane ?? "fast", state.issue!.body),
+        level: levelOf(state),
       });
 
       const prUrl =
