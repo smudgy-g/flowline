@@ -13,6 +13,8 @@ import {
   docsSection,
   numberAdrs,
   parsePrimitives,
+  parseRetired,
+  retiredSection,
   parsePlan,
   planPrompt,
   markUpdates,
@@ -279,47 +281,109 @@ test("the planner's reply carries the ADRs it relied on and its drafts; a draft 
   assert.deepEqual(parsed?.adrs, ["# NNNN: No queue"]);
 });
 
-test("the primitives catalog: id, name, path and use required, ids kebab-case and unique, ADR numbers kept as written; bad YAML says why", () => {
-  assert.deepEqual(
-    parsePrimitives("- id: http-client\n  name: http client\n  path: src/lib/http.ts\n  use: every outbound call\n  not: the UI\n  adrs: [0004]\n"),
-    [{ id: "http-client", name: "http client", path: "src/lib/http.ts", use: "every outbound call", not: "the UI", adrs: ["0004"] }],
-  );
-  assert.deepEqual(parsePrimitives(""), [], "an empty catalog");
-  assert.match((parsePrimitives("- id: x\n  name: x\n  path: y\n") as { error: string }).error, /0\.use/);
-  assert.match((parsePrimitives("- name: x\n  path: y\n  use: u\n") as { error: string }).error, /0\.id/, "missing id");
-  assert.match((parsePrimitives("- id: Http Client\n  name: x\n  path: y\n  use: u\n") as { error: string }).error, /kebab-case/);
-  assert.match(
-    (parsePrimitives("- id: x\n  name: a\n  path: y\n  use: u\n- id: x\n  name: b\n  path: z\n  use: u\n") as { error: string }).error,
-    /id x is listed twice/,
-  );
-  assert.match((parsePrimitives("name: x") as { error: string }).error, /array/);
+const KODY = `# header
+version: 1
+groups:
+  - id: net
+    name: Networking
+primitives:
+  - id: http-client
+    group: net
+    name: http client
+    summary: every outbound call
+    code: [src/lib/http/]
+    adrs: [.factory/docs/adrs/0004-one-client.md]
+    not: the UI
+`;
+
+const entry = (id: string, more = "") =>
+  `  - id: ${id}\n    group: net\n    name: ${id}\n    summary: s\n    code: [src/${id}/]\n    adrs: []\n${more}`;
+
+const catalogOf = (...entries: string[]) => `version: 1\ngroups:\n  - id: net\n    name: Networking\nprimitives:\n${entries.join("")}`;
+
+test("the primitives catalog, Kody's shape: version 1, groups, entries with group, summary, code roots, docs and required adrs; ids kebab-case and unique; bad YAML says why", () => {
+  assert.deepEqual(parsePrimitives(KODY), {
+    groups: [{ id: "net", name: "Networking" }],
+    primitives: [
+      { id: "http-client", group: "net", name: "http client", summary: "every outbound call", code: ["src/lib/http/"], docs: [], adrs: [".factory/docs/adrs/0004-one-client.md"], not: "the UI" },
+    ],
+  });
+  assert.deepEqual(parsePrimitives(""), { groups: [], primitives: [] }, "an empty catalog");
+  const error = (yaml: string) => (parsePrimitives(yaml) as { error: string }).error;
+  assert.match(error(KODY.replace("    adrs: [.factory/docs/adrs/0004-one-client.md]\n", "")), /primitives\.0\.adrs/, "adrs is required");
+  assert.match(error(KODY.replace("    code: [src/lib/http/]\n", "")), /primitives\.0\.code/);
+  assert.match(error(KODY.replace("id: http-client", "id: Http Client")), /kebab-case/);
+  assert.match(error(KODY.replace("version: 1", "version: 2")), /version must be 1/);
+  assert.match(error(KODY.replace("group: net", "group: web")), /http-client: group web is not in groups/);
+  assert.match(error(catalogOf(entry("x"), entry("x"))), /id x is listed twice/);
+  assert.match(error("- id: x\n  name: x\n  path: y\n  use: u\n"), /object/, "the old list shape is refused");
   assert.ok("error" in (parsePrimitives("- [unclosed") as object));
+  assert.deepEqual(parseRetired(""), []);
+  assert.deepEqual(
+    parseRetired(`version: 1\nprimitives:\n${entry("cron", "    retired: 2026-12-05\n    item: 42\n    reason: gone\n")}`),
+    [{ id: "cron", group: "net", name: "cron", summary: "s", code: ["src/cron/"], docs: [], adrs: [], retired: "2026-12-05", item: "42", reason: "gone" }],
+  );
+  assert.match(JSON.stringify(parseRetired(`version: 1\nprimitives:\n${entry("cron")}`)), /retired/, "a retired entry says when, by which item and why");
 });
 
-test("docs as prompt sections: context.md and the catalog with what to do with it; missing files add nothing", () => {
-  const text = docsSection({ context: "- basket: an order\n", primitives: "- name: q\n" }, "Reuse them.");
+test("docs as prompt sections: context.md and the catalog by group, compact; retired entries only as a short list; missing files add nothing", () => {
+  const text = docsSection({ context: "- basket: an order\n", primitives: KODY }, "Reuse them.");
   assert.match(text, /## The project's terms \(\.factory\/docs\/context\.md on the base branch\)\n- basket: an order/);
-  assert.match(text, /## The project's building blocks .*\nReuse them\.\n\n```yaml\n- name: q\n```/);
+  assert.match(
+    text,
+    /## The project's building blocks .*\nReuse them\.\n\n### Networking \(group `net`\)\n- `http-client` http client: every outbound call Code: src\/lib\/http\/\. ADRs: \.factory\/docs\/adrs\/0004-one-client\.md\. Not for: the UI$/,
+  );
+  assert.doesNotMatch(text, /# header/, "the file's comments stay out of the prompt");
+  assert.match(docsSection({ primitives: "- name: q\n" }, "Reuse them."), /```yaml\n- name: q\n```/, "an invalid catalog as written");
   assert.equal(docsSection({ context: "", primitives: "  " }, "Reuse them."), "");
   assert.equal(docsSection({}, "Reuse them."), "");
+  assert.equal(
+    retiredSection(`version: 1\nprimitives:\n${entry("cron", "    retired: 2026-12-05\n    item: 42\n    reason: jobs run on the queue\n")}`),
+    "## Retired building blocks (.factory/docs/retired/primitives.yaml on the base branch)\nIds stay taken. Read the file for an entry in full.\n- `cron` cron: jobs run on the queue (2026-12-05, 42)",
+  );
+  assert.equal(retiredSection(""), "");
 });
 
-test("the planner's reply names the primitives it uses and proposes valid catalog entries only", () => {
+test("the planner's reply names the primitives it uses and proposes valid catalog changes only: whole entries or retires", () => {
+  const add = { id: "n", group: "net", name: "n", summary: "s", code: ["src/n/"], adrs: [] };
+
   const parsed = parsePlan(
-    '```json\n{"summary":"s","tests":"t","usesPrimitives":["job-queue"],"newPrimitives":[{"id":"n","name":"n","path":"p","use":"u"},{"name":"n","path":"p","use":"u"},{"name":"n"},"x"]}\n```',
+    "```json\n" +
+      JSON.stringify({
+        summary: "s",
+        tests: "t",
+        usesPrimitives: ["job-queue"],
+        newPrimitives: [add, { id: "cron", retire: { reason: "deleted" } }, { id: "old", name: "n", path: "p", use: "u" }, { ...add, adrs: undefined }, "x"],
+      }) +
+      "\n```",
   );
 
   assert.deepEqual(parsed?.usesPrimitives, ["job-queue"]);
-  assert.deepEqual(parsed?.newPrimitives, [{ id: "n", name: "n", path: "p", use: "u" }]);
+  assert.deepEqual(parsed?.newPrimitives, [{ ...add, docs: [] }, { id: "cron", retire: { reason: "deleted" } }]);
   assert.deepEqual(parsePlan('```json\n{"summary":"s","tests":"t"}\n```')?.newPrimitives, []);
 });
 
-test("a catalog proposal whose id the catalog lists is an update, told to the planner and shown as one", () => {
-  assert.match(PRIMITIVES_USE.plan, /makes a listed entry wrong[\s\S]*corrected entry under the same id: it replaces that entry/);
-  const listed = [{ id: "auth", name: "Auth", path: "src/auth.ts", use: "via the proxy" }];
-  const marked = markUpdates([{ id: "auth", name: "Auth", path: "src/auth.ts", use: "directly" }, { id: "toast", name: "Toast", path: "src/t.ts", use: "errors", update: true }], listed);
-  assert.deepEqual(marked.map((p) => p.update), [true, undefined], "Flowline decides, not the planner");
-  assert.deepEqual(marked.map(catalogLine), ["update `auth`: Auth · src/auth.ts: directly", "add `toast`: Toast · src/t.ts: errors"]);
+test("a catalog proposal whose id the catalog lists is an update, a retire stays one; told to the planner and shown", () => {
+  assert.match(PRIMITIVES_USE.plan, /makes a listed entry wrong[\s\S]*corrected whole entry under the same id/);
+  assert.match(PRIMITIVES_USE.plan, /deletes a primitive's code or makes it obsolete, \{"id","retire":\{"reason"\}\}/);
+  assert.match(PRIMITIVES_USE.plan, /check the retired list: if one had the same purpose, say in the plan why it is back/);
+  const auth = { id: "auth", group: "net", name: "Auth", summary: "via the proxy", code: ["src/auth/"], docs: [], adrs: [] };
+
+  const marked = markUpdates(
+    [
+      { ...auth, summary: "directly" },
+      { id: "toast", group: "ui", groupName: "Interface", name: "Toast", summary: "errors", code: ["src/t.ts"], docs: [], adrs: [], update: true },
+      { id: "cron", retire: { reason: "the queue runs jobs" } },
+    ],
+    [auth],
+  );
+
+  assert.deepEqual(marked.map((p) => "update" in p && p.update), [true, false, false], "Flowline decides, not the planner");
+  assert.deepEqual(marked.map(catalogLine), [
+    "update `auth`: Auth (net) · src/auth/: directly",
+    "add `toast`: Toast (new group Interface) · src/t.ts: errors",
+    "retire `cron`: the queue runs jobs",
+  ]);
 });
 
 test("the planner is told never to edit protected paths; a plan step that edits one is refused", () => {
@@ -357,26 +421,33 @@ test("the planner is told never to edit protected paths; a plan step that edits 
   );
 });
 
-test("check docs: catalog paths that are gone, and catalog and superseded-by ADR links that do not resolve", () => {
+test("check docs: code, docs and adrs paths resolve, adrs are current ADR files, ids unique across live and retired; retired entries only parse", () => {
   const adrs = [
     { name: "0001-no-queue.md", text: "# 0001: No queue\n\n- **Status:** superseded by 0002\n" },
     { name: "0002-queue.md", text: "# 0002: Queue\n\n- **Status:** superseded by 0009\n" },
     { name: "0003-cron.md", text: "# 0003: Cron\n\n- **Status:** accepted\n" },
   ];
 
-  const catalog = "- id: queue\n  name: Queue\n  path: src/queue.ts\n  use: u\n  adrs: [0002, 7]\n- id: gone\n  name: Gone\n  path: src/gone.ts\n  use: u\n";
+  const catalog = catalogOf(
+    "  - id: queue\n    group: net\n    name: Queue\n    summary: s\n    code: [src/queue/, src/gone.ts]\n    docs: [docs/queue.md]\n    adrs: [.factory/docs/adrs/0003-cron.md, .factory/docs/adrs/0001-no-queue.md, docs/0003-cron.md, .factory/docs/adrs/0007-x.md]\n",
+    entry("cron"),
+  );
 
-  assert.deepEqual(docsFindings(catalog, adrs, (p) => p === "src/queue.ts"), [
-    "queue: ADR 7 does not exist",
-    "gone: src/gone.ts does not exist",
+  const retired = `version: 1\nprimitives:\n${entry("cron", "    retired: 2026-12-05\n    item: 42\n    reason: r\n")}${entry("old", "    retired: 2026-12-05\n    item: 42\n    reason: r\n")}`;
+  const real = new Set(["src/queue/", "src/cron/", "docs/queue.md", "docs/0003-cron.md", ".factory/docs/adrs/0001-no-queue.md", ".factory/docs/adrs/0003-cron.md"]);
+
+  assert.deepEqual(docsFindings(catalog, retired, adrs, (p) => real.has(p)), [
+    "queue: src/gone.ts does not exist",
+    "queue: .factory/docs/adrs/0001-no-queue.md is superseded by 0002: link the current one",
+    "queue: docs/0003-cron.md is not an ADR in .factory/docs/adrs",
+    "queue: .factory/docs/adrs/0007-x.md does not exist",
+    "cron is both live and retired, or retired twice: ids stay unique",
     "0002-queue.md: superseded by 0009, which does not exist",
   ]);
-  assert.deepEqual(docsFindings("", [], () => false), [], "no catalog, no ADRs: nothing to report");
-  assert.match(docsFindings("- name: x", [], () => true)[0], /primitives\.yaml is invalid/);
-  assert.match(
-    docsFindings("- id: q\n  name: a\n  path: p\n  use: u\n- id: q\n  name: b\n  path: p\n  use: u\n", [], () => true)[0],
-    /primitives\.yaml is invalid: id q is listed twice/,
-  );
+  assert.deepEqual(docsFindings("", "", [], () => false), [], "no catalog, no ADRs: nothing to report");
+  assert.match(docsFindings("- name: x", "", [], () => true)[0], /primitives\.yaml is invalid/);
+  assert.match(docsFindings("", "primitives: x", [], () => true)[0], /retired\/primitives\.yaml is invalid/);
+  assert.match(docsFindings(catalogOf(entry("q"), entry("q")), "", [], () => true)[0], /primitives\.yaml is invalid: id q is listed twice/);
 });
 
 test("friction: known kinds from the reply's last Friction block, at most three; none or no block is nothing", () => {

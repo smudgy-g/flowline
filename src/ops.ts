@@ -15,7 +15,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { parseDocument, type Document } from "yaml";
+import { Document, isMap, parseDocument, YAMLMap, YAMLSeq } from "yaml";
 import { z } from "zod";
 import { basename, dirname, join, matchesGlob, normalize } from "node:path";
 import { promisify } from "node:util";
@@ -38,7 +38,9 @@ import {
   ADR_DIR,
   CONTEXT_PATH,
   numberAdrs,
+  Primitive,
   PRIMITIVES_PATH,
+  RETIRED_PATH,
   sha256,
   type Friction,
   type Issue,
@@ -1078,11 +1080,12 @@ export const realOps: Ops = {
         readFile(`${installRoot}/templates/adr.md`, "utf8"),
       ),
       primitives: await show(PRIMITIVES_PATH).catch(() => ""),
+      retired: await show(RETIRED_PATH).catch(() => ""),
       context: await show(CONTEXT_PATH).catch(() => ""),
     };
   },
 
-  async commitAdrs(worktree, drafts, primitives = []) {
+  async commitAdrs(worktree, drafts, primitives, item) {
     await checkWorktree(worktree);
     const branch = await run(worktree, "git", ["branch", "--show-current"]);
     const base = await baseOf(worktree);
@@ -1118,54 +1121,132 @@ export const realOps: Ops = {
       await writeFile(`${worktree}/${file.path}`, file.text);
 
     // Approved catalog changes go into the branch's catalog, its comments, layout and order kept: an update replaces
-    // the entry with its id in place, an add goes at the end. An update whose id is gone, or an add whose id is
-    // already listed, is skipped.
+    // the entry with its id in place, an add goes after its group's last entry (its group added first when new), a
+    // retire moves the entry to RETIRED_PATH with when, by which item and why. A change whose id is gone (or an add
+    // whose id is taken, live or retired) is skipped.
     let added = 0;
+    let retiredAny = false;
     const skipped: string[] = [];
 
     if (primitives.length) {
-      const catalog: Document = parseDocument(
-        await readFile(`${worktree}/${PRIMITIVES_PATH}`, "utf8").catch(
-          () => "",
-        ),
-        { schema: "failsafe" },
-      );
+      const read = (path: string) =>
+        readFile(`${worktree}/${path}`, "utf8").catch(() => "");
 
-      catalog.contents ??= catalog.createNode([]);
+      const open = async (path: string, empty: object) => {
+        const text = await read(path);
+        return text.trim()
+          ? parseDocument(text, { schema: "failsafe" })
+          : new Document(empty, { schema: "failsafe" });
+      };
 
-      for (const { update, ...entry } of primitives) {
-        const ids = ((catalog.toJS() ?? []) as { id?: string }[]).map((e) =>
-          String(e?.id ?? ""),
+      const catalog = await open(PRIMITIVES_PATH, {
+        version: "1",
+        groups: [],
+        primitives: [],
+      });
+
+      const retired = await open(RETIRED_PATH, { version: "1", primitives: [] });
+      retired.commentBefore ??=
+        " Primitives retired by Flowline work items, moved here from ../primitives.yaml with when, by which item and\n why. Kept for their history and never path-checked; their ids stay taken.";
+
+      const list = (doc: Document, key: string) => {
+        if (!doc.has(key)) doc.set(key, doc.createNode([]));
+
+        const seq = doc.get(key, true) as YAMLSeq<YAMLMap>;
+        seq.flow = false;
+        return seq;
+      };
+
+      if (!isMap(catalog.contents) || !isMap(retired.contents))
+        skipped.push(
+          `every catalog change: ${PRIMITIVES_PATH} or ${RETIRED_PATH} is not a version: 1 map`,
         );
+      else {
+        const groups = list(catalog, "groups");
+        const live = list(catalog, "primitives");
+        const gone = list(retired, "primitives");
+        const field = (node: YAMLMap, key: string) => String(node.get(key) ?? "");
+        const date = new Date().toISOString().slice(0, 10);
 
-        const at = ids.indexOf(entry.id);
+        for (const change of primitives) {
+          const at = live.items.findIndex((n) => field(n, "id") === change.id);
 
-        if (update && at === -1) {
-          skipped.push(
-            `update ${entry.id}: the catalog no longer lists ${entry.id}`,
-          );
-          continue;
+          if ("retire" in change) {
+            if (at === -1) {
+              skipped.push(`retire ${change.id}: the catalog no longer lists ${change.id}`);
+              continue;
+            }
+
+            const [node] = live.items.splice(at, 1);
+            const next = live.items[at];
+
+            if (node!.commentBefore && next)
+              next.commentBefore = [node!.commentBefore, next.commentBefore]
+                .filter(Boolean)
+                .join("\n");
+
+            gone.items.push(
+              retired.createNode({
+                ...(node!.toJSON() as object),
+                retired: date,
+                item,
+                reason: change.retire.reason,
+              }) as YAMLMap,
+            );
+            retiredAny = true;
+            added++;
+            continue;
+          }
+
+          const { update, groupName, ...entry } = change;
+
+          if (update && at === -1) {
+            skipped.push(`update ${entry.id}: the catalog no longer lists ${entry.id}`);
+            continue;
+          }
+
+          if (!update && at !== -1) {
+            skipped.push(`add ${entry.id}: the catalog already lists ${entry.id}`);
+            continue;
+          }
+
+          if (!update && gone.items.some((n) => field(n, "id") === entry.id)) {
+            skipped.push(`add ${entry.id}: ${RETIRED_PATH} lists ${entry.id}, and ids stay taken`);
+            continue;
+          }
+
+          if (!groups.items.some((g) => field(g, "id") === entry.group)) {
+            if (!groupName) {
+              skipped.push(`${update ? "update" : "add"} ${entry.id}: group ${entry.group} is not in the catalog`);
+              continue;
+            }
+
+            groups.items.push(
+              catalog.createNode({ id: entry.group, name: groupName }) as YAMLMap,
+            );
+          }
+
+          // Parsed again for the catalog's key order, whatever order the proposal came in.
+          const node = catalog.createNode(Primitive.parse(entry)) as YAMLMap;
+
+          if (update) {
+            node.commentBefore = live.items[at]!.commentBefore;
+            live.items[at] = node;
+          } else {
+            const last = live.items.findLastIndex((n) => field(n, "group") === entry.group);
+            live.items.splice(last === -1 ? live.items.length : last + 1, 0, node);
+          }
+
+          added++;
         }
-
-        if (!update && at !== -1) {
-          skipped.push(`add ${entry.id}: the catalog already lists ${entry.id}`);
-          continue;
-        }
-
-        const node = catalog.createNode(entry);
-
-        if (update) {
-          node.commentBefore = (
-            catalog.getIn([at], true) as typeof node
-          ).commentBefore;
-          catalog.setIn([at], node);
-        } else catalog.add(node);
-
-        added++;
       }
 
-      if (added)
-        await writeFile(`${worktree}/${PRIMITIVES_PATH}`, catalog.toString());
+      if (added) await writeFile(`${worktree}/${PRIMITIVES_PATH}`, catalog.toString());
+
+      if (retiredAny) {
+        await mkdir(dirname(`${worktree}/${RETIRED_PATH}`), { recursive: true });
+        await writeFile(`${worktree}/${RETIRED_PATH}`, retired.toString());
+      }
     }
 
     if (!files.length && !added)
@@ -1176,6 +1257,7 @@ export const realOps: Ops = {
       "--",
       ...files.map((f) => f.path),
       ...(added ? [PRIMITIVES_PATH] : []),
+      ...(retiredAny ? [RETIRED_PATH] : []),
     ]);
     await run(worktree, "git", [
       "commit",
@@ -1190,7 +1272,10 @@ export const realOps: Ops = {
 
       if (
         touched.some(
-          (f) => !f.startsWith(`${ADR_DIR}/`) && f !== PRIMITIVES_PATH,
+          (f) =>
+            !f.startsWith(`${ADR_DIR}/`) &&
+            f !== PRIMITIVES_PATH &&
+            f !== RETIRED_PATH,
         )
       )
         throw new Error(

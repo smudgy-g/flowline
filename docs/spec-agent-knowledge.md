@@ -24,7 +24,11 @@ Status: direction agreed 2026-12-03; build-order slices 1 (ADRs), 3 (friction fo
   adrs/            decisions: 0001-short-title.md …
   context.md       the project's terms and what they mean
   primitives.yaml  building blocks to reuse (section 4)
+  retired/
+    primitives.yaml  entries a plan retired: when, by which item and why (section 4)
 ```
+
+Next, not built: `context.md` becomes `context.yaml`, and `retired/` will also hold the terms a plan retires (`retired/context.yaml`).
 
 It is in `.factory/**`, which `paths.protected` already blocks, so no task can edit it. Changes arrive only as separate commits Flowline adds after the human approves them (as the ready-items spec does for regression checks), and they are pinned from the base branch like acceptance inputs: a work item cannot change the knowledge it is judged by. Every role reads it: today as readable files, later through MCP.
 
@@ -81,36 +85,49 @@ The PR template, after [Kody's](https://github.com/kody-hq/kody/blob/main/.githu
 
 ## 4. Primitives catalog
 
-A short list of the project's building blocks, so agents reuse rather than reinvent.
+**Built.** A short list of the project's building blocks, so agents reuse rather than reinvent. Its shape is [Kody's primitives map](https://github.com/kody-hq/kody/blob/main/docs/contributing/architecture/primitives.yaml), plus `not`:
 
 ```yaml
 # .factory/docs/primitives.yaml
-- id: toast
-  name: Error toast
-  path: src/lib/toast.svelte.ts
-  use: Show a user-facing error from any page with showToast(message).
-  adrs: ["0001"]
-- id: job-queue
-  name: Job queue
-  path: src/jobs/queue.ts
-  use: any work slower than a request
+# What this is, and when to update it: only when adding, retiring or materially reshaping a primitive, not summary
+# churn for ordinary work. Flowline applies plan proposals on delivery; retired entries live in retired/primitives.yaml.
+version: 1
+groups:
+  - id: ui
+    name: Interface
+primitives:
+  - id: toast
+    group: ui
+    name: Error toast
+    summary: Show a user-facing error from any page with showToast(message).
+    code: [src/lib/toast/]
+    docs: []
+    adrs: [.factory/docs/adrs/0001-errors-as-toasts.md]
+    not: form field errors (inline, beside the field)
 ```
 
-`id` is required, kebab-case, unique, and never changes: plans name the primitives they use by id, and a plan's catalog changes are whole entries keyed by id. `name` is the label people read; the board shows `name (id)`.
+- `id` is required, kebab-case, unique across the catalog and the retired file, and never changes: plans name the primitives they use by id, and a plan's catalog changes are keyed by id. `name` is the label people read; the board shows `name (id)`.
+- `group` is a `groups` id; groups sort the entries for people and for the prompts.
+- `summary` says when to use it and what it already does; `code` lists its roots, directories preferred; `docs` the docs explaining it.
+- `adrs` is required: the ADR files that define or shape it, `[]` when none, never a superseded one. `not` (Flowline's own, optional) says when not to use it.
 
 **How it is used.**
 
-- The planner gets it with the item and names the primitives a plan uses, by id.
+- The planner gets it by group, compact (not the raw YAML), with the item, and names the primitives a plan uses, by id. It also gets the retired entries as a short list (id, name, reason, date, item): enough to notice that a new primitive brings back a retired one, without the whole file in every prompt; the developer's agent reads the file with `read_docs { retired: true }`.
 - Reviewers get it and flag new code that duplicates a listed primitive.
 - An ADR that says "no" names the primitive that covers the need (`adrs` links back).
 
 **How it is set up.** `flowline setup docs`, the same pattern as `flowline setup sandbox`: an agent reads the repository and proposes `primitives.yaml` and `context.md`; nothing is written until the human confirms; the agent can write only those proposal files and runs nothing. A project with no catalog works as today.
 
-**How it stays current.**
+**How it stays current: add, update, retire.** A plan proposes catalog changes in one list (`newPrimitives`), each keyed by id:
 
-- A PR that adds a reusable module gets a catalog entry proposed with its plan and confirmed with the outcome: at the outcome gate each proposed entry is checked against the change (its `path` exists and is added or modified on the task branch), approving the outcome keeps the entries that pass, and Flowline commits those beside any new ADR. An entry whose path is not in the change is dropped and noted in the item's history; a sent-back outcome keeps the proposals and checks them again at the next gate.
-- A PR that makes a listed entry wrong (its path moves, its `use` or `not` stops being true) proposes the corrected entry under the same id, in the same list (built). Flowline marks a proposal whose id the base branch's catalog lists as an update, shown as `update <id>` beside `add <id>` on the card and in `read_item`. An update is kept at the outcome gate unless the change deletes its path; on delivery it replaces that entry in place (other entries and their order kept), an add goes at the end, and an update whose id is gone by then (or an add whose id is now listed) is skipped with a note in the item's history. Removing an entry is not built: the plan names it under `Not changed:` for the developer. Changing `context.md` from a plan is not built either.
-- `flowline check docs` reports entries whose `path` no longer exists and ADR links that do not resolve. Cheap, no agent.
+- **Add:** a whole entry with an id neither file lists, when the plan adds a reusable module. A group the catalog lacks comes with the add as `groupName` (the simplest valid shape: no separate group list to keep in step); an add naming an unknown group without one is skipped on delivery.
+- **Update:** a whole entry under a listed id, when the change makes the entry wrong. Flowline marks a proposal whose id the base branch's catalog lists as an update; the planner cannot set it.
+- **Retire:** `{ id, retire: { reason } }`, when the change deletes the entry's code or makes it obsolete. Before adding, the planner checks the retired list and says why a retired purpose is back.
+
+The card, `read_item` and `revise_plan` show each as `add <id>`, `update <id>` or `retire <id>: reason`. At the outcome gate an add is kept when one of its `code` roots is added or modified on the task branch; an update is kept unless the change deletes one of its roots (then the entry should be retired, and the human is told so); a retire is always kept, shown to the human. Approving the outcome keeps the passing changes; the others are dropped and noted in the item's history, and a sent-back outcome checks them again at the next gate. On delivery Flowline applies them in the ADR commit: an add goes after its group's entries, an update replaces its entry in place (other entries, their order and comments kept), and a retire moves the entry to `.factory/docs/retired/primitives.yaml` (created when missing: `version: 1`, `primitives:`) with `retired: <date>`, `item: <work item id>` and `reason`, its `adrs` kept. A change whose id is gone by then, or an add whose id either file lists, is skipped with a note in the item's history. Changing `context.md` from a plan is not built.
+
+`flowline check docs` (cheap, no agent) reports a catalog that does not parse, `code`, `docs` and `adrs` paths that do not resolve, `adrs` entries that are not ADR files or are superseded, ids both live and retired, and `superseded by` links that do not resolve. Retired entries must parse but are not path-checked: their code is gone on purpose.
 
 ## 5. Friction form
 
@@ -199,7 +216,7 @@ Coding agents run in the item's sandbox instead of on the host, so the sandbox, 
 1. **Built. `.factory/docs/` and ADRs:** folder, ADR template, planner drafts an ADR from an answer, commit on delivery, agents read accepted ADRs.
 2. **Partly built. Templates:** (built: the work item and stack schema; not yet: the PR template) work item and stack schema (with ready-items slice 1), the PR template replacing `draftPrBody`, project overrides.
 3. **Built. Friction form:** measured signals and agent reports on the card; the cross-item view; turn an entry into an item.
-4. **Built. Primitives catalog:** `flowline setup docs`, planner and reviewer use, `flowline check docs`.
+4. **Built. Primitives catalog:** Kody's format, `flowline setup docs`, planner and reviewer use, add, update and retire from a plan, `flowline check docs`.
 5. **Built. MCP for the developer's agent:** `flowline mcp` on stdio ([docs/mcp.md](mcp.md)): docs, templates, check and create; read an item with its run, and correct an item.
 6. **Done. Spike: agents in the sandbox** (section 7).
 7. **Agents in the sandbox:** the first non-Pi agent, the coding agent's MCP tools, proxy-injected secrets.

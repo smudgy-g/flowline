@@ -351,14 +351,18 @@ export function changesSummary(
   ].join("\n");
 }
 
-/** A docs proposal at a glance: each catalog entry's name, id and path, context.md's headings with their terms, and the files. */
+/** A docs proposal at a glance: each catalog entry's name, id, group and code, context.md's headings with their terms, and the files. */
 export function docsSummary(
   primitives: string,
   context: string,
   files: string[] = [],
 ) {
   const catalog = parsePrimitives(primitives);
-  const entries = Array.isArray(catalog) ? catalog : [];
+  const entries = "error" in catalog ? [] : catalog.primitives;
+
+  const group = (id: string) =>
+    ("groups" in catalog && catalog.groups.find((g) => g.id === id)?.name) || id;
+
   // One line per term (the docs-setup skill), so a term is any line that is not blank or a heading.
   const areas: Array<[string, number]> = [];
 
@@ -377,7 +381,9 @@ export function docsSummary(
 
   return [
     `${PRIMITIVES_PATH}: ${entries.length} entr${entries.length === 1 ? "y" : "ies"}`,
-    ...table(entries.map((e) => [`${e.name} (${e.id})`, `→ ${e.path}`])).map(
+    ...table(
+      entries.map((e) => [`${e.name} (${e.id})`, `${group(e.group)} → ${e.code.join(", ")}`]),
+    ).map(
       (l) => `  ${l}`,
     ),
     `${CONTEXT_PATH}: ${terms(areas.reduce((n, [, c]) => n + c, 0))}`,
@@ -607,9 +613,9 @@ export function mergeDocs(profile: Profile, text: string): Merged {
   if (!text.trim()) return { error: `${PRIMITIVES_PATH} is missing` };
 
   const catalog = parsePrimitives(text);
-  return Array.isArray(catalog)
-    ? { profile, notes: "" }
-    : { error: `${PRIMITIVES_PATH} is invalid:\n${catalog.error}` };
+  return "error" in catalog
+    ? { error: `${PRIMITIVES_PATH} is invalid:\n${catalog.error}` }
+    : { profile, notes: "" };
 }
 
 /** Where agents look for a project's instructions, in that order. */

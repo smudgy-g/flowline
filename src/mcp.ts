@@ -11,16 +11,18 @@ import {
   ADR_DIR,
   ADR_DRAFT,
   adrMeta,
-  type CatalogChange,
+  CatalogChange,
+  catalogEntries,
   catalogLine,
   markUpdates,
-  Primitive,
+  validChanges,
   CONTEXT_PATH,
   docsSection,
   itemTemplate,
   parsePrimitives,
   PRIMITIVES_PATH,
   PRIMITIVES_USE,
+  RETIRED_PATH,
   protectedEdit,
   isStack,
   itemChanges,
@@ -163,7 +165,7 @@ async function describeRun(
     w?.adrs?.length &&
       `### Decisions to record (approving the plan approves them)\n${w.adrs.join("\n\n")}`,
     w?.newPrimitives?.length &&
-      `### Catalog changes proposed (approving the plan proposes them; the outcome confirms them)\n${list(w.newPrimitives, catalogLine)}`,
+      `### Catalog changes proposed (approving the plan proposes them; the outcome confirms them)\n${list(validChanges(w.newPrimitives), catalogLine)}`,
     w?.findings &&
       `### Reviewers: ${findings.length ? `${findings.length} still open` : "nothing open"}\n${list(findings, (f) => `${f.severity}: ${f.description}${f.file && f.file !== "issue" ? ` (${f.file}:${f.line})` : ""}`)}`,
     w?.unreviewed?.length && `No readable findings from ${w.unreviewed.join(", ")}.`,
@@ -199,15 +201,22 @@ const tool = <S extends z.ZodType>(t: Tool<S>) => t as unknown as Tool;
 /** The tools, by name. A thrown error is reported to the agent as a failed call. */
 export const tools: Record<string, Tool> = {
   read_docs: tool({
-    description: `Use before drafting or planning any work here, and when the developer asks how the project does something: the project's knowledge on the base branch: its terms (${CONTEXT_PATH}), its primitives catalog (${PRIMITIVES_PATH}: building blocks to reuse) and its decisions (ADRs in ${ADR_DIR}: number, title, status). Pass adr (a number or file name) to read one ADR in full.`,
+    description: `Use before drafting or planning any work here, and when the developer asks how the project does something: the project's knowledge on the base branch: its terms (${CONTEXT_PATH}), its primitives catalog (${PRIMITIVES_PATH}: building blocks to reuse, by group) and its decisions (ADRs in ${ADR_DIR}: number, title, status). Pass adr (a number or file name) to read one ADR in full, or retired: true for the retired primitives (${RETIRED_PATH}), before proposing a new one.`,
     input: z.object({
       adr: z
         .union([z.number().int(), z.string()])
         .optional()
         .describe("An ADR's number (4 or 0004) or file name"),
+      retired: z
+        .boolean()
+        .optional()
+        .describe("Return the retired primitives instead: when, by which item and why each left the catalog"),
     }),
-    async run({ adr }) {
+    async run({ adr, retired }) {
       const known = await knowledge();
+
+      if (retired)
+        return known.retired?.trim() || `No ${RETIRED_PATH} on ${config.base}: nothing retired yet.`;
 
       if (adr !== undefined) {
         const wanted = String(adr).padStart(4, "0");
@@ -238,6 +247,8 @@ export const tools: Record<string, Tool> = {
           `No ${PRIMITIVES_PATH} yet: run \`flowline setup docs\`.`,
         "error" in catalog &&
           `${PRIMITIVES_PATH} is invalid: ${catalog.error}`,
+        known.retired?.trim() &&
+          `Retired primitives: read_docs { retired: true }.`,
         adrs.length
           ? `## The project's decisions (${ADR_DIR} on ${config.base})\nRead one in full with read_docs { adr }. Follow the accepted ones; a superseded one points at its successor.\n\n${adrs.join("\n")}`
           : `No ADRs in ${ADR_DIR} yet.`,
@@ -392,10 +403,10 @@ export const tools: Record<string, Tool> = {
         .optional()
         .describe("ADR drafts from read_template adr, only for decisions the developer made; replaces the earlier plan's, [] drops them"),
       primitives: z
-        .array(Primitive)
+        .array(CatalogChange)
         .optional()
         .describe(
-          "Catalog entries ({id, name, path, use, not?, adrs?}): an id the catalog lists replaces that entry, a new id adds one; replaces the earlier plan's, [] drops them",
+          "Catalog changes: a whole entry ({id, group, name, summary, code: [roots], docs: [], adrs: [ADR paths], not?}; a new group also takes groupName) where an id the catalog lists replaces that entry and a new id adds one, or {id, retire: {reason}} to retire a listed entry whose code the change deletes or that no longer applies. Replaces the earlier plan's; [] drops them",
         ),
     }),
     async run({ id, plan, adrs, primitives }) {
@@ -431,16 +442,14 @@ export const tools: Record<string, Tool> = {
       // What goes with the plan: as passed, or what waited with the earlier one.
       const earlier = w.kind === "plan-approval" ? (w as Record<string, any>) : {};
       const attachedAdrs: string[] = adrs ?? earlier.adrs ?? [];
-      let attached: CatalogChange[] = primitives ?? earlier.newPrimitives ?? [];
 
-      if (primitives?.length) {
-        const listed = parsePrimitives((await knowledge()).primitives ?? "");
-        attached = markUpdates(primitives, Array.isArray(listed) ? listed : []);
-      }
+      const attached: CatalogChange[] = primitives?.length
+        ? markUpdates(primitives, catalogEntries((await knowledge()).primitives ?? ""))
+        : (primitives ?? validChanges(earlier.newPrimitives));
 
       const what = [
         ...attachedAdrs.map((a) => `ADR '${a.split("\n")[0].replace(/^# NNNN:\s*/, "").trim()}'`),
-        ...(attached.length ? [`catalog: ${attached.map((p) => `${p.update ? "update" : "add"} \`${p.id}\``).join(", ")}`] : []),
+        ...(attached.length ? [`catalog: ${attached.map((p) => ("retire" in p ? catalogLine(p) : `${p.update ? "update" : "add"} \`${p.id}\``)).join(", ")}`] : []),
       ];
 
       const carried = (!adrs && attachedAdrs.length) || (!primitives && attached.length);

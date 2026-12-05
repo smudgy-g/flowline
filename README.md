@@ -21,7 +21,7 @@ flowline setup docs   # an agent proposes the primitives catalog and context.md 
 flowline server start  # serves the board in the background; prints its URL (first free port from 4111); --attach keeps it in this terminal
 flowline server stop   # stops only this project's server
 flowline check <item>  # is a work item (id or file) ready to start? names what is missing
-flowline check docs   # catalog paths and ADR links in .factory/docs/ that no longer resolve
+flowline check docs   # catalog paths and ADR links in .factory/docs/ that no longer resolve or are superseded
 flowline mcp          # MCP server on stdio for your own agent: docs, templates, check, create, read and correct items, revise a plan (docs/mcp.md)
 flowline skills install  # adds the work-item skill to .claude/skills, so your agent knows the flow (commit it)
 ```

@@ -133,7 +133,7 @@ export function planPrompt(
       "- questions: only decisions the issue leaves open that would change the plan. For each, say the default you planned and why. An empty list when there are none.",
       "Respect the issue's Out of scope. Never grow scope; put extras in `Not changed:`.",
       knowledge.protectedPaths?.length &&
-        `- Never plan a step that edits ${knowledge.protectedPaths.map((p) => `\`${p}\``).join(", ")}: a work item can't change them. A new or corrected catalog entry goes in newPrimitives, an ADR in adrs; a change to context.md, or removing a catalog entry, goes in \`Not changed:\` as a note for the developer.`,
+        `- Never plan a step that edits ${knowledge.protectedPaths.map((p) => `\`${p}\``).join(", ")}: a work item can't change them. A catalog add, update or retire goes in newPrimitives, an ADR in adrs; a change to context.md goes in \`Not changed:\` as a note for the developer.`,
       "- The coder can only edit files in this worktree. It can't run commands, read git history, or see UAT runs or their logs, and UAT journeys are human-owned and outside the worktree. Never plan a step that asks it to investigate a run, compare branches, or change a journey. After a UAT failure, read the failed journey (it is in the failure) against the code. If the journey no longer matches what the issue asks for (say it skips a field the issue makes required), plan no code for it; put it in questions with the exact journey change the human must make.",
     ]
       .filter(Boolean)
@@ -186,7 +186,7 @@ export function parsePlan(text: string): {
   reliedOn: string[];
   adrs: string[];
   usesPrimitives: string[];
-  newPrimitives: Primitive[];
+  newPrimitives: CatalogChange[];
 } | null {
   const block = [...text.matchAll(/```json\s*([\s\S]*?)```/g)].at(-1)?.[1];
 
@@ -218,9 +218,7 @@ export function parsePlan(text: string): {
         .map((a) => a.trim())
         .filter((a) => ADR_DRAFT.test(a)),
       usesPrimitives: strings(usesPrimitives),
-      newPrimitives: (Array.isArray(newPrimitives) ? newPrimitives : [])
-        .map((p) => Primitive.safeParse(p))
-        .flatMap((p) => (p.success ? [p.data] : [])),
+      newPrimitives: validChanges(newPrimitives),
     };
   } catch {
     return null;
@@ -316,68 +314,163 @@ export function adrSection(adrs: AdrFile[]): string {
 
 /** The project's building blocks and its terms (docs/spec-agent-knowledge.md, section 4). */
 export const PRIMITIVES_PATH = ".factory/docs/primitives.yaml";
+/** Entries a plan retired, moved out of the catalog with when, by which item and why. */
+export const RETIRED_PATH = ".factory/docs/retired/primitives.yaml";
 export const CONTEXT_PATH = ".factory/docs/context.md";
 
 const text = z.string().trim().min(1);
 
+const Id = z
+  .string()
+  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "id must be kebab-case, like http-client");
+
+/** The catalog is read with YAML's failsafe schema (every scalar a string), so `version: 1` reads as "1". */
+const Version = z.coerce
+  .number()
+  .pipe(z.literal(1, { error: "version must be 1" }));
+
+export const Group = z.object({ id: Id, name: text });
+export type Group = z.infer<typeof Group>;
+
 /**
- * One catalog entry: `id` is its stable kebab-case key (plans and dedupe use it; it never changes), `name` a label.
- * ADR numbers stay strings: the catalog is read with YAML's failsafe schema, so `0004` stays 0004.
+ * One catalog entry, in Kody's shape: `id` is its stable kebab-case key (plans and dedupe use it; it never changes),
+ * `group` a groups id, `name` a label, `code` its ownership roots (directories preferred), `docs` the docs explaining
+ * it, `adrs` the ADR files that shape it ([] when none). `not` is Flowline's own: when not to use it.
  */
 export const Primitive = z.object({
-  id: z
-    .string()
-    .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "id must be kebab-case, like http-client"),
+  id: Id,
+  group: Id,
   name: text,
-  path: text,
-  use: text,
+  summary: text,
+  code: z.array(text).min(1),
+  docs: z.array(text).default([]),
+  adrs: z.array(text),
   not: text.optional(),
-  adrs: z.array(text).optional(),
 });
 export type Primitive = z.infer<typeof Primitive>;
 
+export type Catalog = { groups: Group[]; primitives: Primitive[] };
+
+export const RetiredPrimitive = Primitive.extend({
+  retired: text,
+  item: text,
+  reason: text,
+});
+export type RetiredPrimitive = z.infer<typeof RetiredPrimitive>;
+
+/** A plan retiring an entry: its id and why. On delivery the entry moves to RETIRED_PATH. */
+export const Retire = z.object({
+  id: Id,
+  retire: z.object({ reason: text }),
+});
+
 /**
- * A plan's catalog proposal: a whole entry. Flowline sets `update` when its id is already in the base branch's
- * catalog (the entry replaces that one's fields); otherwise it is an add. A planner's own `update` is ignored.
+ * A plan's catalog proposal: a retire, or a whole entry. Flowline sets `update` when the entry's id is already in the
+ * base branch's catalog (the entry replaces that one's fields); otherwise it is an add. A planner's own `update` is
+ * ignored. An add in a group the catalog lacks carries `groupName`, and the group is added with it.
  */
-export const CatalogChange = Primitive.extend({ update: z.boolean().optional() });
+export const CatalogChange = z.union([
+  Retire,
+  Primitive.extend({
+    groupName: text.optional(),
+    update: z.boolean().optional(),
+  }),
+]);
 export type CatalogChange = z.infer<typeof CatalogChange>;
 
-/** Each proposal marked as an update (its id is in `catalog`) or an add. */
+/** The valid catalog changes in `list`; anything else (an older shape kept in run state) is dropped. */
+export const validChanges = (list: unknown): CatalogChange[] =>
+  (Array.isArray(list) ? list : []).flatMap((c) => {
+    const parsed = CatalogChange.safeParse(c);
+    return parsed.success ? [parsed.data] : [];
+  });
+
+/** Each proposal marked as an update (its id is in `catalog`) or an add; a retire stays as it is. */
 export const markUpdates = (
   proposed: CatalogChange[],
   catalog: Primitive[],
 ): CatalogChange[] =>
-  proposed.map(({ update: _, ...entry }) =>
-    catalog.some((p) => p.id === entry.id) ? { ...entry, update: true } : entry,
-  );
+  proposed.map((change) => {
+    if ("retire" in change) return change;
 
-/** A catalog proposal for people: "update `authentication`: use …" or "add `toast`: …". */
+    const { update: _, ...entry } = change;
+    return catalog.some((p) => p.id === entry.id)
+      ? { ...entry, update: true }
+      : entry;
+  });
+
+/** A catalog proposal for people: "update `auth`: …", "add `toast`: …" or "retire `cron`: why". */
 export const catalogLine = (p: CatalogChange) =>
-  `${p.update ? "update" : "add"} \`${p.id}\`: ${p.name} · ${p.path}: ${p.use}${p.not ? ` Not for: ${p.not}` : ""}`;
+  "retire" in p
+    ? `retire \`${p.id}\`: ${p.retire.reason}`
+    : `${p.update ? "update" : "add"} \`${p.id}\`: ${p.name} (${p.groupName ? `new group ${p.groupName}` : p.group}) · ${p.code.join(", ")}: ${p.summary}${p.not ? ` Not for: ${p.not}` : ""}`;
 
 /** An ADR draft keeps the template's `# NNNN: Title` heading, so Flowline can number it. */
 export const ADR_DRAFT = /^# NNNN: \S/;
 
-/** The catalog's entries, or what is wrong with it. An empty file is an empty catalog. */
-export function parsePrimitives(yaml: string): Primitive[] | { error: string } {
+const issues = (error: z.ZodError) =>
+  error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("\n");
+
+const twice = (ids: string[]) => ids.find((id, i) => ids.indexOf(id) !== i);
+
+/** The catalog's groups and entries, or what is wrong with it. An empty file is an empty catalog. */
+export function parsePrimitives(yaml: string): Catalog | { error: string } {
   try {
     const parsed = z
-      .array(Primitive)
-      .safeParse(parseYaml(yaml, { schema: "failsafe" }) ?? []);
+      .object({
+        version: Version,
+        groups: z.array(Group),
+        primitives: z.array(Primitive),
+      })
+      .safeParse(
+        parseYaml(yaml, { schema: "failsafe" }) ?? {
+          version: "1",
+          groups: [],
+          primitives: [],
+        },
+      );
 
-    const ids = parsed.success ? parsed.data.map((p) => p.id) : [];
-    const duplicate = ids.find((id, i) => ids.indexOf(id) !== i);
+    if (!parsed.success) return { error: issues(parsed.error) };
 
-    if (duplicate) return { error: `id ${duplicate} is listed twice` };
+    const { groups, primitives } = parsed.data;
+    const group = twice(groups.map((g) => g.id));
+    const id = twice(primitives.map((p) => p.id));
+    const stray = primitives.find((p) => !groups.some((g) => g.id === p.group));
 
-    return parsed.success
-      ? parsed.data
-      : {
-          error: parsed.error.issues
-            .map((i) => `${i.path.join(".")}: ${i.message}`)
-            .join("\n"),
-        };
+    if (group) return { error: `group ${group} is listed twice` };
+
+    if (id) return { error: `id ${id} is listed twice` };
+
+    if (stray)
+      return { error: `${stray.id}: group ${stray.group} is not in groups` };
+
+    return { groups, primitives };
+  } catch (error) {
+    return { error: (error as Error).message };
+  }
+}
+
+/** The entries of a catalog that parses, else none. */
+export const catalogEntries = (yaml: string): Primitive[] => {
+  const catalog = parsePrimitives(yaml);
+  return "error" in catalog ? [] : catalog.primitives;
+};
+
+/** The retired entries, or what is wrong with the file. An empty file has none. */
+export function parseRetired(
+  yaml: string,
+): RetiredPrimitive[] | { error: string } {
+  try {
+    const parsed = z
+      .object({ version: Version, primitives: z.array(RetiredPrimitive) })
+      .safeParse(
+        parseYaml(yaml, { schema: "failsafe" }) ?? {
+          version: "1",
+          primitives: [],
+        },
+      );
+
+    return parsed.success ? parsed.data.primitives : { error: issues(parsed.error) };
   } catch (error) {
     return { error: (error as Error).message };
   }
@@ -385,11 +478,40 @@ export function parsePrimitives(yaml: string): Primitive[] | { error: string } {
 
 /** What each role is told to do with the catalog. */
 export const PRIMITIVES_USE = {
-  plan: 'Name the primitives this plan uses in the json block\'s usesPrimitives, by id. Propose catalog changes in newPrimitives, each a whole entry in the catalog\'s shape ({"id","name","path","use","not"?,"adrs"?}). If the plan adds a reusable module the rest of the project should use too, propose its entry with a new kebab-case id the catalog does not list; the human confirms it with the outcome if its path is in the change. When the issue, the human\'s answers or an ADR you draft say a new module is meant for reuse, propose it. When the change makes a listed entry wrong (its path moves, its use or not is no longer true), propose the corrected entry under the same id: it replaces that entry. An entry the change deletes outright cannot be removed this way: name it in `Not changed:` for the developer. Most plans change none: then newPrimitives is [].',
+  plan: 'Name the primitives this plan uses in the json block\'s usesPrimitives, by id. Propose catalog changes in newPrimitives; most plans change none: then newPrimitives is []. Change the catalog only to add, retire or materially reshape a primitive, never to reword a summary. Add: when the plan adds a reusable module the rest of the project should use too (or the issue, the human\'s answers or an ADR you draft say it is meant for reuse), a whole entry {"id","group","name","summary","code":[roots, directories preferred],"docs":[],"adrs":[ADR file paths, [] when none],"not"?} with a new kebab-case id that neither the catalog nor the retired list uses; a group the catalog lacks also takes "groupName". The human confirms it with the outcome if its code is in the change. Update: when the change makes a listed entry wrong (its code moves, its summary or not is no longer true), the corrected whole entry under the same id. Retire: when the change deletes a primitive\'s code or makes it obsolete, {"id","retire":{"reason"}}; never an update for code the change deletes. Before adding, check the retired list: if one had the same purpose, say in the plan why it is back.',
   code: "Reuse a listed primitive rather than writing a new one.",
   review:
     "New code that duplicates a listed primitive is a finding naming the primitive to use instead; its severity is your call.",
 };
+
+/** One entry as a compact line: `id` name: summary, then its code, docs, ADRs and when not to use it. */
+const entryLine = (p: Primitive) =>
+  [
+    `- \`${p.id}\` ${p.name}: ${p.summary}`,
+    `Code: ${p.code.join(", ")}.`,
+    p.docs.length && `Docs: ${p.docs.join(", ")}.`,
+    p.adrs.length && `ADRs: ${p.adrs.join(", ")}.`,
+    p.not && `Not for: ${p.not}`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+/** The catalog by group, compact; a catalog that does not parse as written. */
+function catalogText(yaml: string): string {
+  const catalog = parsePrimitives(yaml);
+
+  if ("error" in catalog) return `\`\`\`yaml\n${yaml.trim()}\n\`\`\``;
+
+  return catalog.groups
+    .map((g) => {
+      const entries = catalog.primitives.filter((p) => p.group === g.id);
+      return entries.length
+        ? `### ${g.name} (group \`${g.id}\`)\n${entries.map(entryLine).join("\n")}`
+        : "";
+    })
+    .filter(Boolean)
+    .join("\n\n");
+}
 
 /**
  * The base branch's context.md and primitives catalog as prompt sections, `use` saying what to do with the catalog;
@@ -403,18 +525,29 @@ export function docsSection(
     context.trim() &&
       `## The project's terms (${CONTEXT_PATH} on the base branch)\n${context.trim()}`,
     primitives.trim() &&
-      `## The project's building blocks (${PRIMITIVES_PATH} on the base branch)\n${use}\n\n\`\`\`yaml\n${primitives.trim()}\n\`\`\``,
+      `## The project's building blocks (${PRIMITIVES_PATH} on the base branch)\n${use}\n\n${catalogText(primitives)}`,
   ]
     .filter(Boolean)
     .join("\n\n");
 }
 
+/** The retired entries as a short list for the planner (id, name, why); "" when there are none. */
+export function retiredSection(retired = ""): string {
+  const entries = parseRetired(retired);
+
+  if (!Array.isArray(entries) || !entries.length) return "";
+
+  return `## Retired building blocks (${RETIRED_PATH} on the base branch)\nIds stay taken. Read the file for an entry in full.\n${entries.map((p) => `- \`${p.id}\` ${p.name}: ${p.reason} (${p.retired}, ${p.item})`).join("\n")}`;
+}
+
 /**
- * `flowline check docs`: catalog entries whose path is gone, and catalog ADR links and superseded-by links that do
- * not resolve. [] when all is well.
+ * `flowline check docs`: what no longer resolves in `.factory/docs/`. Each live entry's code, docs and adrs paths
+ * exist, its adrs are ADR files that are not superseded, and ids are unique across live and retired entries (retired
+ * ones only parse: their code is gone on purpose); every superseded-by link names an ADR. [] when all is well.
  */
 export function docsFindings(
   primitives: string,
+  retired: string,
   adrs: AdrFile[],
   exists: (path: string) => boolean,
 ): string[] {
@@ -424,17 +557,48 @@ export function docsFindings(
 
   const resolves = (n: string) => numbers.has(Number(n));
   const catalog = parsePrimitives(primitives);
+  const gone = parseRetired(retired);
 
-  if (!Array.isArray(catalog))
-    return [`${PRIMITIVES_PATH} is invalid: ${catalog.error}`];
+  const adrFinding = (path: string) => {
+    if (!exists(path)) return `${path} does not exist`;
+
+    const adr = adrs.find((a) => path === `${ADR_DIR}/${a.name}`);
+
+    if (!adr) return `${path} is not an ADR in ${ADR_DIR}`;
+
+    const { status } = adrMeta(adr);
+
+    return /^superseded/i.test(status)
+      ? `${path} is ${status}: link the current one`
+      : null;
+  };
 
   return [
-    ...catalog.flatMap((p) => [
-      ...(exists(p.path) ? [] : [`${p.id}: ${p.path} does not exist`]),
-      ...(p.adrs ?? [])
-        .filter((n) => !resolves(n))
-        .map((n) => `${p.id}: ADR ${n} does not exist`),
-    ]),
+    ...("error" in catalog
+      ? [`${PRIMITIVES_PATH} is invalid: ${catalog.error}`]
+      : catalog.primitives.flatMap((p) => [
+          ...[...p.code, ...p.docs]
+            .filter((path) => !exists(path))
+            .map((path) => `${p.id}: ${path} does not exist`),
+          ...p.adrs.flatMap((path) => {
+            const found = adrFinding(path);
+            return found ? [`${p.id}: ${found}`] : [];
+          }),
+        ])),
+    ...(Array.isArray(gone)
+      ? [
+          ...new Set(
+            gone
+              .map((p) => p.id)
+              .filter(
+                (id, i, ids) =>
+                  ids.indexOf(id) !== i ||
+                  ("primitives" in catalog &&
+                    catalog.primitives.some((p) => p.id === id)),
+              ),
+          ),
+        ].map((id) => `${id} is both live and retired, or retired twice: ids stay unique`)
+      : [`${RETIRED_PATH} is invalid: ${gone.error}`]),
     ...adrs.flatMap(({ name, text }) => {
       const to = /superseded by\W*(\d+)/i.exec(
         /^\W*Status:\W*(.+)$/im.exec(text)?.[1] ?? "",
