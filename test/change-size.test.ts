@@ -25,7 +25,7 @@ test('the size count skips the default globs, or only the project\'s list when i
   assert.deepEqual(numstatLines('2\t1\tx\0-\t-\tbin\0'), [{ file: 'x', lines: 3 }, { file: 'bin', lines: 0 }]);
 });
 
-test('the build counts a branch\'s added and removed lines against its base, untracked files too, without what .gitattributes marks generated', async t => {
+test('the build counts a branch\'s added and removed lines against its base, untracked files too, without what the base\'s .gitattributes marks generated', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'size-')); t.after(() => rm(dir, { recursive: true, force: true }));
 
   const git = (...args: string[]) =>
@@ -39,6 +39,7 @@ test('the build counts a branch\'s added and removed lines against its base, unt
     commands: { changedCode: ['**/*'], gates: [['true']] },
   }));
   await writeFile(join(dir, 'a.ts'), 'one\ntwo\n');
+  await writeFile(join(dir, '.gitattributes'), '*.gen.ts linguist-generated\n');
   git('init', '-qb', 'main');
   git('add', '-A'); git('commit', '-qm', 'base');
   git('remote', 'add', 'origin', dir);
@@ -50,7 +51,7 @@ test('the build counts a branch\'s added and removed lines against its base, unt
   await writeFile(join(dir, 'pnpm-lock.yaml'), 'lock\n'.repeat(50)); // default-ignored
   await writeFile(join(dir, 'img.bin'), Buffer.from([0, 1, 2])); // binary: 0
   await writeFile(join(dir, 'api.gen.ts'), 'g\n'.repeat(40));
-  await writeFile(join(dir, '.gitattributes'), '*.gen.ts linguist-generated\n'); // 1
+  await writeFile(join(dir, '.gitattributes'), '*.gen.ts linguist-generated\nb.ts linguist-generated\n'); // 1; the change can't mark its own files generated
   git('add', 'a.ts', '.gitattributes'); git('commit', '-qm', 'work');
 
   process.env.FACTORY_PROJECT = dir;

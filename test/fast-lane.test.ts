@@ -417,6 +417,27 @@ test("past 1.2 × the PR size limit the build stops with the count; Carry on goe
   assert.ok(world.history.some((h) => /^Round \d · 900 changed lines/.test(h)));
 });
 
+test("with pullRequests.split off the build never stops for size; the count is still recorded", async () => {
+  const { ops, world } = fakeWorld();
+  world.gateFailures = 0;
+  world.size = 900;
+  const was = config.pullRequests.split;
+  config.pullRequests.split = "off";
+
+  try {
+    const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+    const fx = () => createFactory(ops, db);
+    const id = runIdFor("41");
+    await start(fx(), "41");
+    await resume(fx(), id, { plan });
+    const v = await resume(fx(), id, { approve: true });
+    assert.equal(v.waiting?.kind, "outcome-approval");
+    assert.ok(world.history.some((h) => /^Round \d · 900 changed lines \(limit 400\)$/.test(h)));
+  } finally {
+    config.pullRequests.split = was;
+  }
+});
+
 test("an item without acceptance criteria stops at intake with a comment naming what is missing", async () => {
   const { ops, calls, world } = fakeWorld();
   world.issueBody = "### Outcome\n\nInquiries answer within a second.\n\n### Acceptance\n\n- \n\n### Lane\n\nfast lane";

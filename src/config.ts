@@ -176,11 +176,11 @@ export const Config = z.strictObject({
     .strictObject({
       /** Added + removed lines one PR should stay within; a build stops past 1.2 times it. */
       maxChangedLines: z.number().int().positive().default(400),
-      /** Over the limit at planning: `auto` splits into a stack, `ask` offers the split, `off` builds whole. */
+      /** Over the limit at planning: `auto` splits into a stack, `ask` offers the split, `off` builds whole with no size stops. */
       split: z.enum(["auto", "ask", "off"]).default("auto"),
       /**
        * Globs the size count skips. Set, it replaces the defaults (lockfiles and snapshots, SIZE_IGNORED). Files
-       * `.gitattributes` marks `linguist-generated` are always skipped.
+       * the base branch's `.gitattributes` marks `linguist-generated` are always skipped.
        */
       ignore: z.array(z.string().min(1)).optional(),
     })

@@ -538,7 +538,8 @@ export async function branchDiff(worktree: string): Promise<string> {
 
 /**
  * The change's size against its base (spec-ready-items.md section 3): added + removed lines, untracked files whole,
- * a binary file 0, without `pullRequests.ignore` (or SIZE_IGNORED) and files `.gitattributes` marks generated.
+ * a binary file 0, without `pullRequests.ignore` (or SIZE_IGNORED) and files the base's `.gitattributes` marks generated
+ * (the base's, so a change can't mark its own files generated).
  */
 async function measureChange(worktree: string) {
   const base = await forkPoint(worktree);
@@ -559,7 +560,7 @@ async function measureChange(worktree: string) {
   );
 
   const files = [...tracked, ...added];
-  const attrs = files.length ? (await git(["check-attr", "-z", "linguist-generated", "--", ...files.map((f) => f.file)])).split("\0") : [];
+  const attrs = files.length ? (await git(["check-attr", "-z", `--source=${base}`, "linguist-generated", "--", ...files.map((f) => f.file)])).split("\0") : [];
   const generated = files.map((f) => f.file).filter((_, i) => ["set", "true"].includes(attrs[i * 3 + 2]));
 
   return changeSize(files, config.pullRequests.ignore ?? SIZE_IGNORED, generated);
