@@ -252,3 +252,20 @@ test("revise_plan lists the ADRs, catalog and glossary changes it carries, and r
   assert.match(read, /- add `toast`: Toast \(new group Interface\) · src\/toast\/: errors\n- update `db`: Database \(data\) · src\/db\/: every query, through the pool\n- retire `orm-v2`: plain SQL\n/, "an entry in an older shape is left out");
   assert.match(read, /### Glossary changes proposed \(approving the plan approves them\)\n- add `order`: Order: a paid basket\n- retire `cart`: it is a basket$/);
 });
+
+test("read_item shows the planner's check of a given plan: its questions, or ready, and minor notes", async () => {
+  using.tracker = trackerClient(async () => JSON.stringify(ITEM));
+  const plan = { summary: "1. src/a.ts: fail fast.", tests: "As the plan says." };
+
+  const waitingWith = (more: object) =>
+    (async () => ({ v: { status: "suspended", waiting: { step: "plan", kind: "plan-approval", message: "m", plan, given: true, ...more } } })) as unknown as typeof using.runOf;
+
+  using.runOf = waitingWith({ blocking: ["Which timeout?"], minor: ["Slack retries."] });
+  const asked = (await call("read_item", { id: "speed" })).result.content[0].text;
+  assert.match(asked, /developer's own, as written/);
+  assert.match(asked, /### The planner's questions \(correct the item or answer them, then send the plan back\)\n- Which timeout\?/);
+  assert.match(asked, /### Minor notes \(not blocking\)\n- Slack retries\./);
+
+  using.runOf = waitingWith({ blocking: [], minor: [] });
+  assert.match((await call("read_item", { id: "speed" })).result.content[0].text, /The planner's check: ready\./);
+});

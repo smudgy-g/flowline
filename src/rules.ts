@@ -92,11 +92,12 @@ export function breakdownPrompt(plan: Plan): string {
 
 /**
  * The planner writes the plan itself from the issue and the code (read-only), so a complete issue needs no chat
- * with the driver. `revise` carries its previous draft and what the human said about it.
+ * with the driver. `revise` carries its previous draft and what the human said about it. With `check`, it checks
+ * that plan instead (the developer's own or its draft) and never rewrites it: the human answers what it finds.
  */
 export function planPrompt(
   issue: Issue,
-  revise?: { draft?: Plan; notes: string; findings?: string },
+  revise?: { draft?: Plan; notes: string; findings?: string; check?: Plan },
   scope?: string,
   knowledge: {
     adrs: string;
@@ -113,9 +114,13 @@ export function planPrompt(
     template: "",
   },
 ): string {
+  const check = revise?.check;
+
   return [
-    `Write the implementation plan for work item ${issue.number}: ${issue.title}`,
-    "Read-only. First read the project's agent and contributor docs where present (AGENTS.md, CLAUDE.md, CONTRIBUTING.md, docs/) and any glossary below, any stack design in .agents/artefacts/stack/, and the code the issue touches; trace the real flow. Then plan the narrowest change that meets the issue.",
+    check
+      ? `Check the implementation plan for work item ${issue.number}: ${issue.title}. Never rewrite it or add to it: the human answers every problem you find.`
+      : `Write the implementation plan for work item ${issue.number}: ${issue.title}`,
+    `Read-only. First read the project's agent and contributor docs where present (AGENTS.md, CLAUDE.md, CONTRIBUTING.md, docs/) and any glossary below, any stack design in .agents/artefacts/stack/, and the code the issue touches; trace the real flow.${check ? "" : " Then plan the narrowest change that meets the issue."}`,
     `## Issue\n${issue.body}`,
     knowledge.adrs &&
       `${knowledge.adrs}\n\nName the ADRs this plan relies on in reliedOn, by number.`,
@@ -124,17 +129,29 @@ export function planPrompt(
       `## This PR is only part of the issue\nThe issue was split into several PRs. Plan only this part; the other parts are separate PRs, so leave them out (name them under \`Not changed:\`).\n${scope}`,
     revise?.draft &&
       `## Your previous draft\n${revise.draft.summary}\n\nTests:\n${revise.draft.tests}`,
+    check && `## The plan to check\n${check.summary}\n\nTests:\n${check.tests}`,
     revise?.notes &&
-      `## What the human said (it overrides your draft and your defaults)\n${revise.notes}`,
+      `## What the human said (it overrides ${check ? "the plan" : "your draft and your defaults"})\n${revise.notes}`,
     revise?.findings &&
       `## What the plan reviewers found\nRevise the draft to close these gaps: add the missing steps, tests and edge cases, split oversized steps, fix wrong claims and order. Apply each finding that fits the issue; skip one that would grow scope or contradict the human, and say which and why in questions. Never split the PR yourself: a proposed PR split is the human's call.\n${revise.findings}`,
-    [
+    check
+      ? [
+          "## What to check",
+          "- Every claim the plan makes about the code, against the source (/skill:goldfish-codebase-details).",
+          "- Each decision it leaves to the coder (/skill:goldfish-implementation-readiness), and each edge case it leaves uncovered.",
+          "- blocking: what would make the coder guess or fail: a wrong claim about the code, a decision left open that changes the result, an edge case the acceptance criteria need that no step covers, no tests for the change. Each as a question to the developer, with the evidence (file:line, or the plan or issue quoted). An empty list when the plan is ready.",
+          "- minor: worth knowing but not worth stopping for, one line each.",
+          estimateText(knowledge.maxChangedLines, scope),
+          "Respect the issue's Out of scope: work beyond it is not a gap. Never answer your own questions.",
+        ]
+          .filter(Boolean)
+          .join("\n")
+      : [
       "## What to write",
       "- summary: one short line on scope, then numbered steps (`1. `, `2. `, …) in dependency order, one coherent piece each, naming the files and exactly what changes there. Finish with a `Not changed:` line for related things you deliberately leave alone.",
       "- tests: the tests to add or change, by spec file, following the project's testing rules, or the existing tests where it states none. Only tests the coder can write; checking the running app in a browser is UAT's job, not a test.",
       "- questions: only decisions the issue leaves open that would change the plan. For each, say the default you planned and why. An empty list when there are none.",
-      knowledge.maxChangedLines &&
-        `- estimate: the PR's changed lines (added + removed, without lockfiles, snapshots and generated files), your judgment from the plan and the code it touches.${scope ? "" : ` When it is over ${knowledge.maxChangedLines}, also give slices: the work as vertical slices in order, each one PR of at most ${knowledge.maxChangedLines} lines that works on its own, with a short title and its share of the issue's acceptance criteria, copied as written (together they cover every criterion). Otherwise slices is [].`}`,
+      estimateText(knowledge.maxChangedLines, scope),
       "Respect the issue's Out of scope. Never grow scope; put extras in `Not changed:`.",
       knowledge.protectedPaths?.length &&
         `- Never plan a step that edits ${knowledge.protectedPaths.map((p) => `\`${p}\``).join(", ")}: a work item can't change them. A catalog add, update or retire goes in newPrimitives, a glossary one in newTerms, an ADR in adrs.`,
@@ -149,12 +166,17 @@ export function planPrompt(
         knowledge.answers.map((a) => `- ${a}`).join("\n"),
         `Template:\n${knowledge.template}`,
       ].join("\n\n"),
-    `End your reply with exactly one \`\`\`json block: {"summary":"...","tests":"...","questions":["..."],"reliedOn":["0001"],"adrs":["# NNNN: ..."]${knowledge.maxChangedLines ? `,"estimate":120${scope ? "" : ',"slices":[{"title":"...","acceptance":["..."]}]'}` : ""}} (reliedOn and adrs empty when there are none).`,
+    `End your reply with exactly one \`\`\`json block: {${check ? '"blocking":["..."],"minor":["..."]' : '"summary":"...","tests":"...","questions":["..."]'},"reliedOn":["0001"],"adrs":["# NNNN: ..."]${knowledge.maxChangedLines ? `,"estimate":120${scope ? "" : ',"slices":[{"title":"...","acceptance":["..."]}]'}` : ""}} (reliedOn and adrs empty when there are none).`,
     FRICTION_ASK,
   ]
     .filter(Boolean)
     .join("\n\n");
 }
+
+/** The plan's size estimate, and its slices over the limit (none for one part of a split). */
+const estimateText = (limit?: number, scope?: string) =>
+  limit &&
+  `- estimate: the PR's changed lines (added + removed, without lockfiles, snapshots and generated files), your judgment from the plan and the code it touches.${scope ? "" : ` When it is over ${limit}, also give slices: the work as vertical slices in order, each one PR of at most ${limit} lines that works on its own, with a short title and its share of the issue's acceptance criteria, copied as written (together they cover every criterion). Otherwise slices is [].`}`;
 
 const EDIT_VERB = /^(?:edit|change|update|modify|delete|remove|add|create|write)$/i;
 
@@ -184,8 +206,46 @@ export function protectedEdit(
 }
 
 /** The plan from the planner's last ```json block, or null when it has none or it is unusable. */
-export function parsePlan(text: string): {
-  plan: Plan;
+export function parsePlan(text: string): (PlanExtras & { plan: Plan }) | null {
+  const o = lastJson(text);
+
+  if (typeof o?.summary !== "string" || !o.summary.trim()) return null;
+
+  if (typeof o.tests !== "string" || !o.tests.trim()) return null;
+
+  return {
+    plan: { summary: o.summary.trim(), tests: o.tests.trim() },
+    ...planExtras(o),
+  };
+}
+
+/** The planner's check of a plan from its last ```json block: its questions, as blocking or minor. Null when unreadable. */
+export function parseCheck(
+  text: string,
+): (PlanExtras & { blocking: string[]; minor: string[] }) | null {
+  const o = lastJson(text);
+
+  if (!o || typeof o !== "object") return null;
+
+  return { blocking: strings(o.blocking), minor: strings(o.minor), ...planExtras(o) };
+}
+
+function lastJson(text: string) {
+  const block = [...text.matchAll(/```json\s*([\s\S]*?)```/g)].at(-1)?.[1];
+
+  try {
+    return JSON.parse(block ?? "");
+  } catch {
+    return null;
+  }
+}
+
+const strings = (list: unknown) =>
+  Array.isArray(list)
+    ? list.filter((q): q is string => typeof q === "string" && !!q.trim())
+    : [];
+
+export type PlanExtras = {
   questions: string[];
   reliedOn: string[];
   adrs: string[];
@@ -196,49 +256,20 @@ export function parsePlan(text: string): {
   estimate?: number;
   /** Over the limit: the work as stack members in order, each with its share of the criteria. */
   slices: StackMember[];
-} | null {
-  const block = [...text.matchAll(/```json\s*([\s\S]*?)```/g)].at(-1)?.[1];
+};
 
-  const strings = (list: unknown) =>
-    Array.isArray(list)
-      ? list.filter((q): q is string => typeof q === "string" && !!q.trim())
-      : [];
-
-  try {
-    const {
-      summary,
-      tests,
-      questions,
-      reliedOn,
-      adrs,
-      usesPrimitives,
-      newPrimitives,
-      newTerms,
-      estimate,
-      slices,
-    } = JSON.parse(block ?? "");
-
-    if (typeof summary !== "string" || !summary.trim()) return null;
-
-    if (typeof tests !== "string" || !tests.trim()) return null;
-
-    return {
-      plan: { summary: summary.trim(), tests: tests.trim() },
-      questions: strings(questions),
-      reliedOn: strings(reliedOn),
-      adrs: strings(adrs)
-        .map((a) => a.trim())
-        .filter((a) => ADR_DRAFT.test(a)),
-      usesPrimitives: strings(usesPrimitives),
-      newPrimitives: validChanges(newPrimitives),
-      newTerms: validChanges(newTerms, TermChange),
-      ...(Number.isInteger(estimate) && estimate > 0 && { estimate }),
-      slices: validSlices(slices),
-    };
-  } catch {
-    return null;
-  }
-}
+const planExtras = (o: any): PlanExtras => ({
+  questions: strings(o.questions),
+  reliedOn: strings(o.reliedOn),
+  adrs: strings(o.adrs)
+    .map((a) => a.trim())
+    .filter((a) => ADR_DRAFT.test(a)),
+  usesPrimitives: strings(o.usesPrimitives),
+  newPrimitives: validChanges(o.newPrimitives),
+  newTerms: validChanges(o.newTerms, TermChange),
+  ...(Number.isInteger(o.estimate) && o.estimate > 0 && { estimate: o.estimate }),
+  slices: validSlices(o.slices),
+});
 
 /**
  * The plan steps the coder's whole-plan call says are not yet in the code, from its last "Unfinished steps:" line
@@ -1290,7 +1321,10 @@ const FINDINGS_FORMAT =
 const PLAN_SEVERITIES =
   "Critical only when the outcome can't be met as planned; high for a gap the outcome needs closed; medium for a likely gap worth closing now; low for follow-ups and anything beyond the issue's Outcome or inside its Out of scope. Never add scope. Each finding: the gap, the evidence (file:line, or the plan or issue quoted), and the exact change to the plan. A plan with no file yet: the file the step names, or file \"issue\", line 0.";
 
-/** One standard-lane reviewer of a drafted plan, before the human sees it. */
+/**
+ * One standard-lane reviewer of a plan, before the human sees it. `earlier`: a follow-up round, which only checks
+ * whether the last round's findings were fixed.
+ */
 export function planReviewPrompt(
   issue: Issue,
   plan: Plan,
@@ -1298,9 +1332,10 @@ export function planReviewPrompt(
   skill: string,
   scope?: string,
   adrs = "",
+  earlier?: string,
 ): string {
   return [
-    `Review the drafted plan for work item ${issue.number}: ${issue.title} with /skill:${skill}, before any code is written.`,
+    `Review the plan for work item ${issue.number}: ${issue.title} with /skill:${skill}, before any code is written.`,
     "Read-only. Read the code the plan touches before judging it.",
     `## Issue\n${issue.body}`,
     scope && `## This PR covers only this part of the issue\n${scope}`,
@@ -1309,7 +1344,9 @@ export function planReviewPrompt(
     questions.length &&
       `## Its open questions (each with the default it chose)\n${questions.map((q) => `- ${q}`).join("\n")}`,
     PLAN_SEVERITIES,
-    "When the work is clearly more than one reviewable PR, don't make that a finding: give the split at the end, under `Proposed PRs:`, one numbered line each, as `N. <outcome>: <scope>`. The first PR is what this plan keeps. Whether to split is the human's call.",
+    earlier
+      ? `## A follow-up review\nThe plan was changed for these findings from the last round. Check only whether each was fixed: report each one still open, as it was, and raise nothing new.\n${earlier}`
+      : "When the work is clearly more than one reviewable PR, don't make that a finding: give the split at the end, under `Proposed PRs:`, one numbered line each, as `N. <outcome>: <scope>`. The first PR is what this plan keeps. Whether to split is the human's call.",
     FINDINGS_FORMAT,
     FRICTION_ASK,
   ]

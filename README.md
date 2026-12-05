@@ -5,7 +5,7 @@ Turn a work item into a reviewed, acceptance-tested change on the branch your te
 ## Principles
 
 - **Small PRs.** Each work item should be one PR of about 400 changed lines. Small PRs are easier to review and quicker to merge than big ones; bigger work becomes several items or a stack, and an item the planner estimates over the limit is split into a stack (`pullRequests.split`).
-- **The developer defines the work.** An item is a small spec: why, outcome, observable acceptance criteria and optionally an implementation plan. The factory builds and judges considered work; it does not invent requirements from a vague request.
+- **The developer defines the work.** An item is a small spec: why, outcome, observable acceptance criteria and optionally an implementation plan, which the planner checks and asks you about but never rewrites. The factory builds and judges considered work; it does not invent requirements from a vague request.
 
 ## Install
 

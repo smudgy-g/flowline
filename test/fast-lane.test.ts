@@ -39,6 +39,8 @@ function fakeWorld() {
     plannerReply: "no json",
     /** Planner replies used first, in order; then plannerReply. */
     plannerReplies: [] as string[],
+    /** The planner's checks of a plan, in order; then ready. */
+    checkReplies: [] as string[],
     /** Answers review calls by prompt when set (parallel reviewers), else reviewReplies in order. */
     reviewer: undefined as undefined | ((prompt: string) => string | undefined),
     issueBody: READY,
@@ -113,7 +115,9 @@ function fakeWorld() {
       );
       return role === "review"
         ? (world.reviewer?.(prompt) ?? world.reviewReplies.shift() ?? clean)
-        : role === "planner"
+        : role === "planner" && prompt.startsWith("Check the implementation plan")
+          ? (world.checkReplies.shift() ?? '```json\n{"blocking":[],"minor":[]}\n```')
+          : role === "planner"
           ? (world.plannerReplies.shift() ?? world.plannerReply)
           : (world.coderReplies.shift() ?? "done");
     },
@@ -876,7 +880,7 @@ test("standard: every plan reviewed, at most two automatic revisions, then it wa
   let architectRounds = 0;
 
   world.reviewer = (prompt) => {
-    if (prompt.includes("drafted plan"))
+    if (prompt.startsWith("Review the plan for"))
       return prompt.includes("/skill:plan-fitness")
         ? `${json([high("no step handles Slack timing out")])}\n\nProposed PRs:\n1. Fail fast: inquiry route\n2. Retry later: queue`
         : json([]);
@@ -899,8 +903,11 @@ test("standard: every plan reviewed, at most two automatic revisions, then it wa
   let v = await start(fx(), "1500");
   assert.equal(v.waiting?.kind, "plan-approval");
   assert.ok(calls.includes("skills 6"));
-  assert.equal(calls.filter((c) => c === "pi planner").length, 3);
+  // Three drafts, then the planner's check of the last one.
+  assert.equal(calls.filter((c) => c === "pi planner").length, 4);
   assert.equal(calls.filter((c) => c === "pi review").length, 12);
+  // Later rounds only check the last round's findings were fixed.
+  assert.equal(world.prompts.filter((p) => p.startsWith("review:") && p.includes("A follow-up review")).length, 8);
   assert.match((v.waiting!.plan as { summary: string }).summary, /Scope 3/);
   assert.deepEqual(
     (v.waiting!.findings as Array<{ description: string }>).map((f) => f.description),
@@ -931,7 +938,7 @@ test("standard: every plan reviewed, at most two automatic revisions, then it wa
   );
   // Two review rounds of four reviewers, plus the unparseable one asked again each round.
   assert.equal(
-    world.prompts.filter((p) => p.startsWith("review:") && !p.includes("drafted plan")).length,
+    world.prompts.filter((p) => p.startsWith("review:") && !p.includes("Review the plan for")).length,
     10,
   );
 });
@@ -1431,4 +1438,112 @@ test("before approval a send-back re-reads a corrected item; after approval the 
   assert.equal(v.waiting?.kind, "plan-approval");
   assert.equal(await copy(), corrected);
   assert.equal(reread().length, 3);
+});
+
+/** READY with the developer's own plan. */
+const GIVEN = READY.replace(
+  "### Lane",
+  "### Implementation plan\n\n1. server/inquiry.ts: answer before posting to Slack.\n2. Test it in inquiry.test.ts.\n\n### Lane",
+);
+
+const checkReply = (blocking: string[], minor: string[] = [], more = {}) =>
+  "```json\n" + JSON.stringify({ blocking, minor, ...more }) + "\n```";
+
+test("a given plan is checked, never drafted: approval shows it verbatim, ready, with the planner's size estimate", async () => {
+  const { ops, calls, world } = fakeWorld();
+  world.issueBody = GIVEN;
+  world.checkReplies = [checkReply([], [], { estimate: 80 })];
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const v = await start(createFactory(ops, db), "1700");
+  assert.equal(v.waiting?.kind, "plan-approval");
+  assert.deepEqual(v.waiting?.plan, {
+    summary: "1. server/inquiry.ts: answer before posting to Slack.\n2. Test it in inquiry.test.ts.",
+    tests: "As the plan says.",
+  });
+  assert.equal(v.waiting?.given, true);
+  assert.deepEqual(v.waiting?.blocking, []);
+  assert.equal(v.waiting?.estimate, 80);
+  assert.equal(calls.filter((c) => c === "pi planner").length, 1);
+  assert.ok(world.prompts.every((p) => !p.startsWith("planner: Write the implementation plan")));
+  assert.ok(world.history.includes("The planner checked your plan: ready"));
+  const prompt = world.prompts.find((p) => p.startsWith("planner: Check the implementation plan"))!;
+  assert.match(prompt, /Never rewrite it[\s\S]*## The plan to check\n1\. server\/inquiry\.ts[\s\S]*goldfish-codebase-details[\s\S]*goldfish-implementation-readiness/);
+  assert.doesNotMatch(prompt, /## What to write/);
+});
+
+test("a given plan with a blocking question waits; the item corrected and sent back, it is checked again and ready", async () => {
+  const { ops, world } = fakeWorld();
+  world.issueBody = GIVEN;
+  world.checkReplies = [checkReply(["Which timeout? server/inquiry.ts:12 has none."], ["Name the test file."])];
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+  const id = runIdFor("1701");
+
+  let v = await start(fx(), "1701");
+  assert.equal(v.waiting?.kind, "plan-approval");
+  assert.deepEqual(v.waiting?.blocking, ["Which timeout? server/inquiry.ts:12 has none."]);
+  assert.deepEqual(v.waiting?.minor, ["Name the test file."]);
+  assert.match(String(v.waiting?.message), /questions about your plan/);
+
+  world.issueBody = GIVEN.replace("answer before posting to Slack.", "answer before posting to Slack, with a 1s timeout.");
+  world.prompts.length = 0;
+  v = await resume(fx(), id, { reject: "timeout added" });
+  assert.equal(v.waiting?.kind, "plan-approval");
+  assert.deepEqual(v.waiting?.blocking, []);
+  assert.match((v.waiting?.plan as { summary: string }).summary, /with a 1s timeout/);
+  assert.match(world.prompts.find((p) => p.startsWith("planner: Check"))!, /timeout added/);
+
+  v = await resume(fx(), id, { approve: true });
+  assert.notEqual(v.waiting?.kind, "plan-approval");
+  assert.match((await laneState(fx(), id))!.plan!.summary, /with a 1s timeout/);
+});
+
+test("minor notes alone don't stop a given plan: they show on the approval", async () => {
+  const { ops, world } = fakeWorld();
+  world.issueBody = GIVEN;
+  world.checkReplies = [checkReply([], ["Slack's client already retries."])];
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const v = await start(createFactory(ops, db), "1702");
+  assert.deepEqual(v.waiting?.blocking, []);
+  assert.deepEqual(v.waiting?.minor, ["Slack's client already retries."]);
+  assert.match(String(v.waiting?.message), /^Human: read the plan/);
+});
+
+test("without a plan the planner drafts it as before, then checks it", async () => {
+  const { ops, calls, world } = fakeWorld();
+  world.plannerReply = planReply(1);
+  world.checkReplies = [checkReply([], ["minor thing"])];
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const v = await start(createFactory(ops, db), "1703");
+  assert.match((v.waiting?.plan as { summary: string }).summary, /Scope 1/);
+  assert.equal(v.waiting?.given, undefined);
+  assert.deepEqual(v.waiting?.minor, ["minor thing"]);
+  assert.deepEqual(calls.filter((c) => c === "pi planner"), ["pi planner", "pi planner"]);
+});
+
+test("standard: a given plan's review findings wait for the developer; the send-back's review only checks them", async () => {
+  const { ops, world } = fakeWorld();
+  world.issueBody = GIVEN.replace("fast lane", "standard");
+  world.reviewer = (prompt) =>
+    prompt.includes("/skill:plan-fitness") && !prompt.includes("A follow-up review")
+      ? json([high("no step handles Slack timing out")])
+      : json([]);
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+  const id = runIdFor("1704");
+
+  let v = await start(fx(), "1704");
+  assert.equal(v.waiting?.kind, "plan-approval");
+  assert.deepEqual(
+    (v.waiting!.findings as Array<{ description: string }>).map((f) => f.description),
+    ["[plan-fitness] no step handles Slack timing out"],
+  );
+  assert.ok(!world.prompts.some((p) => p.includes("What the plan reviewers found")));
+  assert.match((v.waiting?.plan as { summary: string }).summary, /^1\. server\/inquiry\.ts/);
+
+  world.prompts.length = 0;
+  v = await resume(fx(), id, { reject: "Slack timing out is handled by step 1" });
+  assert.deepEqual(v.waiting?.findings, []);
+  const reviews = world.prompts.filter((p) => p.startsWith("review:"));
+  assert.ok(reviews.length && reviews.every((p) => /A follow-up review[\s\S]*no step handles Slack timing out/.test(p)));
 });

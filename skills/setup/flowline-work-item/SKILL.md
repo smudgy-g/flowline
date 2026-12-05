@@ -25,7 +25,7 @@ The item has a title and a Markdown body of `###` sections:
 | Outcome | yes | what is true when it is done; the outcome, not the implementation |
 | Acceptance | yes | observable facts that show it is done, one `- ` line each; a person can check each one |
 | Out of scope | no | what this item leaves alone; bounds the work |
-| Implementation plan | no | numbered steps (`1. `) naming the files and what changes; the planner drafts its plan from it |
+| Implementation plan | no | numbered steps (`1. `) naming the files and what changes, and the tests; the planner checks it and never rewrites it (without one, it drafts the plan) |
 | Lane | yes | `fast lane` or `standard` |
 | Acceptance mode | no | `full`, `build` or `off`; empty for the lane's default |
 
@@ -87,4 +87,4 @@ Write the draft to a scratch file and run `flowline check <file>`: it names each
 
 ## 7. Answering the planner's questions
 
-The planner's questions are decisions the item left open, each with the default it planned. The developer's answer, given when sending the plan back, is recorded as an ADR when it settles a lasting question about the project; approving the plan approves that ADR. So help the developer answer as a decision ("we keep plain SQL; no ORM"), not a one-off tweak, and never answer on their behalf.
+The planner's questions are decisions the item left open, each with the default it planned. With the developer's own plan, its blocking questions are problems it found in that plan (a wrong claim about the code, a decision left to the coder, an uncovered edge case): the developer corrects the item with `update_item` or answers, then sends the plan back to check it again; minor notes need nothing. The developer's answer, given when sending the plan back, is recorded as an ADR when it settles a lasting question about the project; approving the plan approves that ADR. So help the developer answer as a decision ("we keep plain SQL; no ORM"), not a one-off tweak, and never answer on their behalf.
