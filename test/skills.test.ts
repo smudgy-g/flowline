@@ -2,8 +2,9 @@ import "./workflow-profile.ts";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import test from "node:test";
+import { PONYTAIL_SKILLS } from "../src/config.ts";
 import { installSkills } from "../src/skills.ts";
 
 test("skills install writes the work-item skill to .claude/skills, and a re-run replaces Flowline's copy", async () => {
@@ -23,4 +24,9 @@ test("skills install writes the work-item skill to .claude/skills, and a re-run 
   } finally {
     await rm(project, { recursive: true, force: true });
   }
+});
+
+test("upstream ponytail's two skills resolve from the installed package", async () => {
+  for (const skill of PONYTAIL_SKILLS)
+    assert.match(await readFile(join(skill, "SKILL.md"), "utf8"), new RegExp(`^---\\nname: ${basename(skill)}\\n`));
 });

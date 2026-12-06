@@ -17,6 +17,16 @@ export const installRoot = resolve(
   "..",
 );
 
+/** Upstream ponytail's two skills (MIT, @dietrichgebert/ponytail), copied into each task with the core pack. */
+export const PONYTAIL_SKILLS = ["ponytail", "ponytail-review"].map((name) =>
+  fileURLToPath(
+    new URL(
+      `../../skills/${name}`,
+      import.meta.resolve("@dietrichgebert/ponytail"),
+    ),
+  ),
+);
+
 /** The project this factory works on: the nearest ancestor of the working directory holding `.factory/config.json`. */
 export const projectRoot = (() => {
   const asked = process.env.FACTORY_PROJECT;
