@@ -12,7 +12,7 @@ Three directories matter:
 
 ## 1. Prepare a machine for sandboxes (once per host)
 
-Use a machine supported by [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/install/): Ubuntu 24.04+ with KVM, Apple-silicon macOS, or Windows 11. We have only tested Ubuntu ([test notes](sandboxes.md)). Install `sbx` using Docker's instructions for **your** operating system. On Linux, make sure your user can access `/dev/kvm`; if Linux itself runs inside a VM, enable nested virtualization in that VM's settings. You do not need a CPU-specific check for normal setup.
+Use a machine supported by [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/install/): Ubuntu 24.04+ with KVM, Apple-silicon macOS, or Windows 11. We have tested Ubuntu, and use `sbx` on one Linux Docker does not support ([test notes](sandboxes.md)). Install `sbx` using Docker's instructions for **your** operating system. On Linux, make sure your user can access `/dev/kvm`; if Linux itself runs inside a VM, enable nested virtualization in that VM's settings. You do not need a CPU-specific check for normal setup.
 
 Then, on the **host** (not in a work-item sandbox):
 
