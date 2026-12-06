@@ -1,6 +1,7 @@
 // `flowline setup sandbox|acceptance|docs` and `flowline assets`. An agent reads the repository (CI, version files,
 // lockfiles, Dockerfiles) and proposes scripts and settings; Flowline tries them in real sandboxes on the base branch,
 // gives the agent what failed, and writes into .factory/ only when you say so. Docs are only checked, never run.
+import { readFileSync } from "node:fs";
 import {
   cp,
   lstat,
@@ -18,6 +19,7 @@ import {
   projectRoot,
   stateRoot,
 } from "./config.ts";
+import { SHELL_KIT } from "./kit.ts";
 import { sandboxClient } from "./sandbox.ts";
 import { offlineAcceptance, withSetupCheckout } from "./ops.ts";
 import {
@@ -347,6 +349,9 @@ export function changesSummary(
       ...(changes.commands?.env?.PATH
         ? [["PATH", changes.commands.env.PATH] as [string, string]]
         : []),
+      ...(changes.sandbox?.kit
+        ? [["kit", changes.sandbox.kit] as [string, string]]
+        : []),
       ["allowlist", changes.sandbox?.allowlist?.join(", ") || "none"],
       ...(changes.acceptance?.assets
         ? [["assets", changes.acceptance.assets] as [string, string]]
@@ -401,6 +406,8 @@ type Kind = {
   trying?: string;
   /** Fits the step to the checkout before the agent starts. */
   prepare?(dir: string): Promise<Partial<Kind>>;
+  /** The sandbox kit to try and write in place of the project's. */
+  kit?: string;
 };
 
 type Deps = {
@@ -425,7 +432,11 @@ async function propose(
 ) {
   intro(`flowline setup ${kind.name.replace("-setup", "")}`);
   const configFile = join(projectRoot, ".factory/config.json");
-  const profile: Profile = JSON.parse(await readFile(configFile, "utf8"));
+  const committed: Profile = JSON.parse(await readFile(configFile, "utf8"));
+
+  const profile: Profile = kind.kit
+    ? { ...committed, sandbox: { ...committed.sandbox, kit: kind.kit } }
+    : committed;
 
   const skill = await readFile(
     join(installRoot, "skills/setup", kind.name, "SKILL.md"),
@@ -569,10 +580,11 @@ async function propose(
   );
 }
 
-export function setupSandbox(deps?: Deps) {
+export function setupSandbox(deps?: Deps, kit?: string) {
   return propose(
     {
       name: "sandbox-setup",
+      kit,
       files: [SCRIPT, PROPOSAL],
       proposal: PROPOSAL,
       context: "",
@@ -581,7 +593,7 @@ export function setupSandbox(deps?: Deps) {
         tryProposal(dir, profile, untracked, deps?.client),
       trying: "Trying setup, check and gates in a sandbox on the base branch…",
       changes: ({ sandbox, commands }) => ({
-        sandbox: { allowlist: sandbox.allowlist },
+        sandbox: { ...(kit && { kit: sandbox.kit }), allowlist: sandbox.allowlist },
         commands: {
           setup: commands.setup,
           check: commands.check,
@@ -855,4 +867,142 @@ export async function restage() {
   } finally {
     await rm(staged, { recursive: true, force: true });
   }
+}
+
+export type Freshness = {
+  name: "sandbox kit" | "acceptance adapter" | "docs" | "Flowline section";
+  state: "up to date" | "out of date" | "not set up";
+  why: string;
+};
+
+const imageName = (kit: string) => kit.split("@")[0]!.replace(/:[^/]*$/, "");
+
+const firstLine = (text: string) => text.split("\n")[0];
+
+function kitFreshness(kit: string): Freshness {
+  const name = "sandbox kit";
+
+  if (kit === SHELL_KIT) return { name, state: "up to date", why: kit };
+
+  return imageName(kit) === imageName(SHELL_KIT)
+    ? { name, state: "out of date", why: `${kit}; this version pins ${SHELL_KIT}` }
+    : { name, state: "up to date", why: `${kit} is the project's own kit, not compared` };
+}
+
+function adapterFreshness(adapter?: string): Freshness {
+  const name = "acceptance adapter";
+
+  if (adapter === undefined) return { name, state: "not set up", why: `no ${ADAPTER}` };
+
+  return /\bCHECKS\b/.test(adapter)
+    ? { name, state: "up to date", why: `${ADAPTER} runs $CHECKS` }
+    : { name, state: "out of date", why: `${ADAPTER} does not run $CHECKS, the work items' acceptance checks` };
+}
+
+function docsFreshness(primitives?: string, context?: string): Freshness {
+  const name = "docs";
+
+  if (primitives === undefined) return { name, state: "not set up", why: `no ${PRIMITIVES_PATH}` };
+
+  const catalog = parsePrimitives(primitives);
+
+  if ("error" in catalog)
+    return { name, state: "out of date", why: `${PRIMITIVES_PATH}: ${firstLine(catalog.error)}` };
+
+  if (context === undefined) return { name, state: "out of date", why: `no ${CONTEXT_PATH}` };
+
+  const terms = parseTerms(context);
+
+  return Array.isArray(terms)
+    ? { name, state: "up to date", why: "the catalog and glossary parse" }
+    : { name, state: "out of date", why: `${CONTEXT_PATH}: ${firstLine(terms.error)}` };
+}
+
+function sectionFreshness(file?: string, text?: string): Freshness {
+  const name = "Flowline section";
+
+  if (!file || text === undefined) return { name, state: "not set up", why: "no agent instructions file" };
+
+  if (!text.includes(START) && !text.includes(END))
+    return { name, state: "not set up", why: `${file} has no Flowline section` };
+
+  const next = withSection(text);
+
+  if (typeof next !== "string") return { name, state: "out of date", why: `${file}: ${next.error}` };
+
+  return next === text
+    ? { name, state: "up to date", why: `${file} has this version's section` }
+    : { name, state: "out of date", why: `${file}'s section is not this version's` };
+}
+
+export function setupFreshness(
+  kit: string,
+  read: (file: string) => string | undefined,
+  instructions?: string,
+): Freshness[] {
+  return [
+    kitFreshness(kit),
+    adapterFreshness(read(ADAPTER)),
+    docsFreshness(read(PRIMITIVES_PATH), read(CONTEXT_PATH)),
+    sectionFreshness(instructions, instructions && read(instructions)),
+  ];
+}
+
+export async function setupUpdate() {
+  intro("flowline setup update");
+  const instructions = await instructionsFile(projectRoot);
+
+  const read = (file: string) => {
+    try {
+      return readFileSync(join(projectRoot, file), "utf8");
+    } catch {
+      return undefined;
+    }
+  };
+
+  const compare = () =>
+    setupFreshness(
+      JSON.parse(read(".factory/config.json") ?? "{}").sandbox?.kit ?? "",
+      read,
+      instructions,
+    );
+
+  const outOfDate = () => compare().filter((row) => row.state === "out of date");
+  const rows = compare();
+  const stale = rows.filter((row) => row.state === "out of date");
+  note(table(rows.map((row) => [row.name, `${row.state}: ${row.why}`])).join("\n"), "Compared with this version");
+
+  if (!stale.length) return outro("Nothing is out of date.");
+
+  const steps: Record<Freshness["name"], { question?: string; run(): Promise<unknown> }> = {
+    "sandbox kit": {
+      question: `Run \`flowline setup sandbox\` again on ${SHELL_KIT}?`,
+      run: () => setupSandbox(undefined, SHELL_KIT),
+    },
+    "acceptance adapter": {
+      question: "Run `flowline setup acceptance` again?",
+      run: setupAcceptance,
+    },
+    docs: { question: "Run `flowline setup docs` again?", run: setupDocs },
+    "Flowline section": { run: async () => addSection(instructions!) },
+  };
+
+  for (const { name } of stale) {
+    if (!outOfDate().some((row) => row.name === name)) {
+      ok(`${name}: now up to date`);
+      continue;
+    }
+
+    const { question, run } = steps[name];
+
+    if (question && !(await yesNo(question))) {
+      info(`Skipped ${name}.`);
+      continue;
+    }
+
+    await run();
+  }
+
+  const left = outOfDate();
+  outro(left.length ? `Still out of date: ${left.map((row) => row.name).join(", ")}.` : "Up to date.");
 }

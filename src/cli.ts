@@ -7,6 +7,7 @@
 //   flowline setup sandbox                an agent proposes the sandbox setup; tried in a sandbox, written if you agree
 //   flowline setup acceptance             the same for offline acceptance: a staging script and a starter adapter
 //   flowline setup docs                   an agent proposes .factory/docs/primitives.yaml and context.yaml; written if you agree
+//   flowline setup update                 after upgrading: lists what setup wrote that this version would write differently, re-runs those steps
 //   flowline assets                       restage acceptance assets with the committed stage.sh (after a lockfile change)
 //   flowline acceptance --all             run every merged check (.factory/acceptance/checks/) on the base branch's tip
 //   flowline server start [--attach]      serve this repo's board in the background, on its own port;
@@ -101,7 +102,7 @@ async function usage() {
     source
       .split("\n")
       .filter((l) => l.startsWith("//"))
-      .slice(0, 33)
+      .slice(0, 34)
       .join("\n")
       .replaceAll("// ", "")
       .replace(/^\/\//gm, ""),
@@ -141,6 +142,9 @@ async function main() {
 
   if (command === "setup" && issueArg === "docs")
     return (await import("./sandbox-setup.ts")).setupDocs();
+
+  if (command === "setup" && issueArg === "update")
+    return (await import("./sandbox-setup.ts")).setupUpdate();
 
   if (command === "assets")
     return (await import("./sandbox-setup.ts")).restage();

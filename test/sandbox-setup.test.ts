@@ -8,7 +8,7 @@ import test from 'node:test';
 import './workflow-profile.ts';
 import { projectRoot, stateRoot } from '../src/config.ts';
 import { overlayFactory } from '../src/ops.ts';
-import { addSection, blockedHosts, changesSummary, docsSummary, excerpt, FLOWLINE_SECTION, instructionsFile, merge, mergeAcceptance, setupDocs, setupSandbox, stage, tryProposal, withSection } from '../src/sandbox-setup.ts';
+import { addSection, blockedHosts, changesSummary, docsSummary, excerpt, FLOWLINE_SECTION, instructionsFile, merge, mergeAcceptance, setupDocs, setupFreshness, setupSandbox, stage, tryProposal, withSection } from '../src/sandbox-setup.ts';
 
 const profile = {
   base: 'main', paths: { tests: ['test/**'] },
@@ -203,6 +203,39 @@ test("Flowline's section is appended, replaced only between its markers, and ref
 
   assert.match((withSection('# Ours\n<!-- flowline:start -->\n') as { error: string }).error, /damaged/);
   assert.match((withSection('<!-- flowline:end -->\n<!-- flowline:start -->\n') as { error: string }).error, /damaged/);
+});
+
+test('setup update compares the kit pin, the adapter, the docs and the Flowline section with what this version writes', () => {
+  const catalog = 'version: 1\ngroups:\n  - id: core\n    name: Core\nprimitives: []\n';
+
+  const current = {
+    '.factory/acceptance/run.sh': 'for check in "$CHECKS"/*/run; do "$check"; done\n',
+    '.factory/docs/primitives.yaml': catalog,
+    '.factory/docs/context.yaml': 'version: 1\nterms: []\n',
+    'AGENTS.md': `# Ours\n\n${FLOWLINE_SECTION}\n`,
+  } as Record<string, string>;
+
+  const states = (kit: string, files: Record<string, string>, instructions?: string) =>
+    setupFreshness(kit, f => files[f], instructions).map(r => `${r.name}: ${r.state}`);
+
+  assert.deepEqual(states('docker.io/sbx/shell:1.0.3', current, 'AGENTS.md'),
+    ['sandbox kit: up to date', 'acceptance adapter: up to date', 'docs: up to date', 'Flowline section: up to date']);
+
+  const old = {
+    ...current,
+    '.factory/acceptance/run.sh': 'echo \'{"pass": true}\'\n',
+    'AGENTS.md': '# Ours\n\n<!-- flowline:start -->\nold text\n<!-- flowline:end -->\n',
+  };
+
+  delete (old as Record<string, string>)['.factory/docs/context.yaml'];
+  const stale = setupFreshness('docker.io/sbx/shell:1.0.2', f => old[f as keyof typeof old], 'AGENTS.md');
+  assert.deepEqual(stale.map(r => r.state), ['out of date', 'out of date', 'out of date', 'out of date']);
+  assert.match(stale[0]!.why, /this version pins docker\.io\/sbx\/shell:1\.0\.3/);
+  assert.match(stale[2]!.why, /no \.factory\/docs\/context\.yaml/);
+
+  assert.deepEqual(states('ghcr.io/acme/node:24', { 'AGENTS.md': '# Ours\n' }, 'AGENTS.md'),
+    ['sandbox kit: up to date', 'acceptance adapter: not set up', 'docs: not set up', 'Flowline section: not set up'], "a project's own kit is not compared");
+  assert.equal(states('docker.io/sbx/shell:1.0.3', current)[3], 'Flowline section: not set up');
 });
 
 test("Flowline's section is written through a symlinked instructions file to its target, once, and a damaged one is left alone", async (t) => {
