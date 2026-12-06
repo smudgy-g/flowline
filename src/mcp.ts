@@ -92,7 +92,7 @@ async function boardAct(item: string, body: object) {
   let response: Response;
 
   try {
-    response = await fetch(`http://127.0.0.1:${port}/board/act/${encodeURIComponent(item)}`, {
+    response = await fetch(`http://127.0.0.1:${port}/api/act/${encodeURIComponent(item)}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),

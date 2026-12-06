@@ -154,7 +154,7 @@ async function refresh() {
   try {
     const results = await Promise.all(
       factories.map((f) =>
-        fetch(`${f.at}/board/data`)
+        fetch(`${f.at}/api/data`)
           .then((r) => r.json())
           .then((data) => ({
             f,
@@ -637,7 +637,7 @@ function detail(c) {
  ${notes.length ? `<h3>Review notes (medium and low, not blocking: send it back if one matters)</h3><ul>${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
  <h3>Changed files · build round ${c.lane?.cycles ?? "?"}</h3>
  <ul class="files">${files.map((f) => `<li id="stat-${esc(f)}"><span>${esc(f)}</span>${sensitive.includes(f) ? '<span class="tag">sensitive</span>' : isTest(f) ? '<span class="tag test">test</span>' : ""}</li>`).join("")}</ul>
- <div class="open-diff"><a class="btn" href="${esc(c.at)}/board/diff/${esc(c.issue)}/page" target="_blank">Open the diff</a>${EDITOR && !c.at ? `<button class="btn" onclick="openEditor()">Open in editor</button>` : ""}</div>`,
+ <div class="open-diff"><a class="btn" href="${esc(c.at)}/diff/${esc(c.issue)}" target="_blank">Open the diff</a>${EDITOR && !c.at ? `<button class="btn" onclick="openEditor()">Open in editor</button>` : ""}</div>`,
  )}${planBlock(c.lane?.plan)}${historyBlock(c)}${stepsBlock(c)}${coderBlock(c)}`,
       decision(
         "Approve change",
@@ -789,7 +789,7 @@ async function recreateSandbox() {
     )
   ) {
     // Recreate keeps the error wait on purpose; say so, or the old error reads like a new failure.
-    if (await post(`${c.at}/board/recreate/${c.issue}`, { token: c.token }))
+    if (await post(`${c.at}/api/recreate/${c.issue}`, { token: c.token }))
       alert(
         "Sandbox recreated and setup passed. The card still shows the earlier error until you press Retry.",
       );
@@ -798,7 +798,7 @@ async function recreateSandbox() {
 
 async function pauseRun(on) {
   const c = opened();
-  await post(`${c.at}/board/pause/${c.issue}`, { on });
+  await post(`${c.at}/api/pause/${c.issue}`, { on });
 }
 
 // New item and New stack: a form, one field per section. The server writes the sections the lane reads
@@ -889,7 +889,7 @@ async function createItem() {
 
   if (item.items?.some((m) => !m.title)) return fail("Every PR needs a title.");
 
-  const r = await fetch("/board/new", {
+  const r = await fetch("/api/new", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ title, item }),
@@ -911,7 +911,7 @@ async function pauseAll() {
   btn.disabled = true;
   await Promise.all(
     projectWorkers.map((f) =>
-      fetch(`${f.at}/board/pause/all`, {
+      fetch(`${f.at}/api/pause/all`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ on: !allPaused }),
@@ -934,7 +934,7 @@ async function cleanUp(abandon) {
     return;
 
   const c = opened();
-  const done = await post(`${c.at}/board/cleanup/${c.issue}`, { abandon });
+  const done = await post(`${c.at}/api/cleanup/${c.issue}`, { abandon });
 
   if (done?.behind)
     alert(
@@ -1010,7 +1010,7 @@ function openCard(id) {
 async function loadChanged(c) {
   if (!c.lane) return;
 
-  const r = await fetch(`${c.at}/board/changed/${c.issue}`).catch(() => null);
+  const r = await fetch(`${c.at}/api/changed/${c.issue}`).catch(() => null);
   const changed = r?.ok ? (await r.json()).changed : [];
   const el = document.getElementById("item-changed");
 
@@ -1033,7 +1033,7 @@ async function abandonAndRestart() {
 
   const c = opened();
 
-  if (await post(`${c.at}/board/cleanup/${c.issue}`, { abandon: true }))
+  if (await post(`${c.at}/api/cleanup/${c.issue}`, { abandon: true }))
     await startItem(c.at, c.issue);
 }
 
@@ -1043,7 +1043,7 @@ async function loadItem(c) {
 
   if (!el) return;
 
-  const r = await fetch(`${c.at}/board/item/${c.issue}`);
+  const r = await fetch(`${c.at}/api/item/${c.issue}`);
 
   if (r.ok) {
     el.className = "";
@@ -1058,7 +1058,7 @@ async function loadLog() {
 
   if (!el || !c) return;
 
-  const text = await (await fetch(`${c.at}/board/log/${c.issue}`)).text();
+  const text = await (await fetch(`${c.at}/api/log/${c.issue}`)).text();
   const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 20;
   el.innerHTML =
     text
@@ -1147,7 +1147,7 @@ async function frictionView() {
   openId = null;
   frictionOpen = true;
 
-  const { items } = await (await fetch("/board/friction")).json();
+  const { items } = await (await fetch("/api/friction")).json();
   const byKind = new Map();
 
   for (const f of items)
@@ -1171,7 +1171,7 @@ ${groups.map(([kind, list]) => `<h3>${esc(kind)} · ${list.length}</h3><ul class
 
 async function frictionPost(at, item, i, action, body = {}) {
   const r = await fetch(
-    `${at}/board/friction/${encodeURIComponent(item)}/${i}/${action}`,
+    `${at}/api/friction/${encodeURIComponent(item)}/${i}/${action}`,
     {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -1194,7 +1194,7 @@ async function frictionPost(at, item, i, action, body = {}) {
 // The exact issue text first, stripped of project content; you can edit it. Created only on the click below.
 async function issuePreview(at, item, i) {
   const r = await fetch(
-    `${at}/board/friction/${encodeURIComponent(item)}/${i}/issue`,
+    `${at}/api/friction/${encodeURIComponent(item)}/${i}/issue`,
   );
 
   const data = await r.json().catch(() => ({}));
@@ -1219,7 +1219,7 @@ async function issuePreview(at, item, i) {
 
 async function sendIssue(at, item, i) {
   const done = await post(
-    `${at}/board/friction/${encodeURIComponent(item)}/${i}/issue`,
+    `${at}/api/friction/${encodeURIComponent(item)}/${i}/issue`,
     {
       title: document.getElementById("issue-title").value,
       body: document.getElementById("issue-body").value,
@@ -1251,7 +1251,7 @@ document.addEventListener("keydown", (e) => e.key === "Escape" && closeCard());
 const EDITOR = "{{editor}}" === "1";
 
 async function openEditor() {
-  const r = await fetch(`/board/editor/${opened().issue}`, { method: "POST" });
+  const r = await fetch(`/api/editor/${opened().issue}`, { method: "POST" });
 
   if (!r.ok)
     showError((await r.json().catch(() => ({}))).error ?? r.statusText);
@@ -1259,7 +1259,7 @@ async function openEditor() {
 
 // The changed files' +/− counts; the diff itself opens on its own page (diff.html).
 async function loadDiff(c) {
-  const text = await (await fetch(`${c.at}/board/diff/${c.issue}`)).text();
+  const text = await (await fetch(`${c.at}/api/diff/${c.issue}`)).text();
 
   for (const f of text.split(/^(?=diff --git )/m)) {
     const name = (f.match(/^\+\+\+ b\/(.+)$/m) ??
@@ -1308,11 +1308,11 @@ async function act(action) {
         : undefined,
   };
 
-  await post(`${c.at}/board/act/${c.issue}`, body);
+  await post(`${c.at}/api/act/${c.issue}`, body);
 }
 
 async function startItem(at, item) {
-  await post(`${at}/board/start/${encodeURIComponent(item)}`, {});
+  await post(`${at}/api/start/${encodeURIComponent(item)}`, {});
 }
 
 // A card's buttons: its Now box and its footer.
@@ -1328,7 +1328,7 @@ async function openGithubPr() {
 
   try {
     const response = await fetch(
-      `${c.at}/board/github-pr/${encodeURIComponent(c.issue)}`,
+      `${c.at}/api/github-pr/${encodeURIComponent(c.issue)}`,
       { method: "POST" },
     );
 

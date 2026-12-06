@@ -557,13 +557,6 @@ export function boardRoutes(factory: () => Factory) {
   };
 
   return [
-    // The old page URL; `?peers=` carries over.
-    registerApiRoute("/board", {
-      method: "GET",
-      requiresAuth: false,
-      handler: (c) => c.redirect(`/${new URL(c.req.url).search}`),
-    }),
-
     registerApiRoute("/", {
       method: "GET",
       requiresAuth: false,
@@ -575,7 +568,7 @@ export function boardRoutes(factory: () => Factory) {
         ),
     }),
 
-    registerApiRoute("/board/style.css", {
+    registerApiRoute("/style.css", {
       method: "GET",
       requiresAuth: false,
       handler: async (c) =>
@@ -585,7 +578,7 @@ export function boardRoutes(factory: () => Factory) {
     }),
 
     // Logo files in src/board/, served unchanged so a new export is a drop-in replacement.
-    registerApiRoute("/board/icon/:name", {
+    registerApiRoute("/icon/:name", {
       method: "GET",
       requiresAuth: false,
       handler: async (c) => {
@@ -600,7 +593,7 @@ export function boardRoutes(factory: () => Factory) {
       },
     }),
 
-    registerApiRoute("/board/app.js", {
+    registerApiRoute("/app.js", {
       method: "GET",
       requiresAuth: false,
       handler: async (c) =>
@@ -614,7 +607,7 @@ export function boardRoutes(factory: () => Factory) {
         ),
     }),
 
-    registerApiRoute("/board/data", {
+    registerApiRoute("/api/data", {
       method: "GET",
       requiresAuth: false,
       handler: async (c) => {
@@ -702,7 +695,7 @@ export function boardRoutes(factory: () => Factory) {
       },
     }),
 
-    registerApiRoute('/board/github-pr/:issue', {
+    registerApiRoute('/api/github-pr/:issue', {
       method: 'POST',
       requiresAuth: false,
       handler: async c => {
@@ -728,7 +721,7 @@ export function boardRoutes(factory: () => Factory) {
       },
     }),
 
-    registerApiRoute("/board/diff/:issue", {
+    registerApiRoute("/api/diff/:issue", {
       method: "GET",
       requiresAuth: false,
       handler: async (c) => {
@@ -744,7 +737,7 @@ export function boardRoutes(factory: () => Factory) {
     }),
 
     // Open in editor: config.editor, on the machine running this board, in the item's worktree.
-    registerApiRoute("/board/editor/:issue", {
+    registerApiRoute("/api/editor/:issue", {
       method: "POST",
       requiresAuth: false,
       handler: async (c) => {
@@ -769,14 +762,14 @@ export function boardRoutes(factory: () => Factory) {
     }),
 
     // The same diff on its own page (the card links to it): diff.html fetches the route above.
-    registerApiRoute("/board/diff/:issue/page", {
+    registerApiRoute("/diff/:issue", {
       method: "GET",
       requiresAuth: false,
       handler: async (c) => c.html(await readFile(new URL("./board/diff.html", import.meta.url), "utf8")),
     }),
 
     // The work item's body, for a card that has not started yet.
-    registerApiRoute("/board/item/:issue", {
+    registerApiRoute("/api/item/:issue", {
       method: "GET",
       requiresAuth: false,
       handler: async (c) => {
@@ -790,7 +783,7 @@ export function boardRoutes(factory: () => Factory) {
 
     // What a correction changed in the item since its run read it, read through the tracker only when a card is
     // opened, so the poll never reads it. An item's run only: a stack rewrites its own PR list.
-    registerApiRoute("/board/changed/:issue", {
+    registerApiRoute("/api/changed/:issue", {
       method: "GET",
       requiresAuth: false,
       handler: async (c) => {
@@ -807,7 +800,7 @@ export function boardRoutes(factory: () => Factory) {
       },
     }),
 
-    registerApiRoute("/board/log/:issue", {
+    registerApiRoute("/api/log/:issue", {
       method: "GET",
       requiresAuth: false,
       handler: async (c) => {
@@ -837,7 +830,7 @@ export function boardRoutes(factory: () => Factory) {
       },
     }),
 
-    registerApiRoute('/board/recreate/:issue', {
+    registerApiRoute('/api/recreate/:issue', {
       method:'POST', requiresAuth:false,
       handler: async c => {
         const id = runIdFor(itemId(c.req.param('issue')));
@@ -861,14 +854,14 @@ export function boardRoutes(factory: () => Factory) {
 
     // Friction (WORKFLOW.md): every item's still on disk, finished ones included. Nothing
     // here changes anything on its own: each route below is one human click on one entry.
-    registerApiRoute("/board/friction", {
+    registerApiRoute("/api/friction", {
       method: "GET",
       requiresAuth: false,
       handler: async (c) => c.json({ items: (await allFriction()).map(withScopes) }),
     }),
 
     // The human marks an entry as Flowline's or the project's.
-    registerApiRoute("/board/friction/:item/:index/scope", {
+    registerApiRoute("/api/friction/:item/:index/scope", {
       method: "POST",
       requiresAuth: false,
       handler: async (c) => {
@@ -887,7 +880,7 @@ export function boardRoutes(factory: () => Factory) {
     }),
 
     // A work item to fix it, through the tracker like New item: the template with Why filled in.
-    registerApiRoute("/board/friction/:item/:index/item", {
+    registerApiRoute("/api/friction/:item/:index/item", {
       method: "POST",
       requiresAuth: false,
       handler: (c) =>
@@ -905,7 +898,7 @@ export function boardRoutes(factory: () => Factory) {
     }),
 
     // Factory friction as an issue on Flowline's repository: the exact text first, stripped of project content…
-    registerApiRoute("/board/friction/:item/:index/issue", {
+    registerApiRoute("/api/friction/:item/:index/issue", {
       method: "GET",
       requiresAuth: false,
       handler: (c) =>
@@ -917,7 +910,7 @@ export function boardRoutes(factory: () => Factory) {
     }),
 
     // …then, on a click, exactly the text the human reviewed, with their own `gh` login.
-    registerApiRoute("/board/friction/:item/:index/issue", {
+    registerApiRoute("/api/friction/:item/:index/issue", {
       method: "POST",
       requiresAuth: false,
       handler: async (c) => {
@@ -941,7 +934,7 @@ export function boardRoutes(factory: () => Factory) {
     }),
 
     // Items are created through the tracker, so the board needs no GitHub form (or any other tracker's).
-    registerApiRoute("/board/new", {
+    registerApiRoute("/api/new", {
       method: "POST",
       requiresAuth: false,
       handler: async (c) => {
@@ -962,7 +955,7 @@ export function boardRoutes(factory: () => Factory) {
       },
     }),
 
-    registerApiRoute("/board/start/:issue", {
+    registerApiRoute("/api/start/:issue", {
       method: "POST",
       requiresAuth: false,
       handler: async (c) => {
@@ -981,7 +974,7 @@ export function boardRoutes(factory: () => Factory) {
     }),
 
     // Clean up a merged task, or abandon any task that isn't running: remove its worktree and branch, forget the run.
-    registerApiRoute("/board/cleanup/:issue", {
+    registerApiRoute("/api/cleanup/:issue", {
       method: "POST",
       requiresAuth: false,
       handler: async (c) => {
@@ -1047,7 +1040,7 @@ export function boardRoutes(factory: () => Factory) {
     }),
 
     // Pause asks a run (or all) to stop before its next step; resume lifts that and wakes whatever it stopped.
-    registerApiRoute("/board/pause/:target", {
+    registerApiRoute("/api/pause/:target", {
       method: "POST",
       requiresAuth: false,
       handler: async (c) => {
@@ -1070,7 +1063,7 @@ export function boardRoutes(factory: () => Factory) {
       },
     }),
 
-    registerApiRoute("/board/act/:issue", {
+    registerApiRoute("/api/act/:issue", {
       method: "POST",
       requiresAuth: false,
       handler: async (c) => {
