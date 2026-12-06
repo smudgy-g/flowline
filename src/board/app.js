@@ -252,7 +252,25 @@ async function refresh() {
 
 const key = (c) => `${c.kind}|${c.status}|${c.sandbox ?? ""}|${c.token ?? ""}`;
 
-function render(columns) {
+const FILTERS = { all: "All", stacks: "Stacks", items: "Work items" };
+
+let filter = "all",
+  boardColumns = [];
+
+const inStack = (c) =>
+  c.column === "Stacks" ||
+  Boolean(c.stack) ||
+  Boolean(c.lane?.base?.startsWith("stack/"));
+
+const shows = (c, f = filter) => f === "all" || (f === "stacks") === inStack(c);
+
+function setFilter(f) {
+  filter = f;
+  render();
+}
+
+function render(columns = boardColumns) {
+  boardColumns = columns;
   const count = (k) => cards.filter((c) => c.kind === k).length;
 
   const label = {
@@ -267,12 +285,18 @@ function render(columns) {
     .filter(count)
     .map((k) => `<span class="pill ${k}">${count(k)} ${label[k]}</span>`)
     .join(" ");
+  document.getElementById("filters").innerHTML = Object.entries(FILTERS)
+    .map(
+      ([f, name]) =>
+        `<button class="pill filter${f === filter ? " on" : ""}" aria-pressed="${f === filter}" onclick="setFilter('${f}')">${name}<span class="count">${cards.filter((c) => shows(c, f)).length}</span></button>`,
+    )
+    .join("");
   // Five stages on screen; the server's columns stay as they are and each card shows its own.
   document.getElementById("board").innerHTML = BOARD_STAGES.map((st) => {
     const subs = columns.filter((col) => st.columns.includes(col));
 
     const inStage = subs.flatMap((col) =>
-      cards.filter((c) => c.column === col),
+      cards.filter((c) => c.column === col && shows(c)),
     );
 
     return `<section class="stage ${st.cls}"><div class="stage-head"><span class="stage-pill"><span class="dot"></span>${st.name}<span class="count${inStage.some((c) => c.kind === "needs") ? " needs" : ""}">${inStage.length}</span></span><span class="stage-line"></span></div>
@@ -308,6 +332,13 @@ const laneChip = (c) =>
       : ""
     : `<span class="chip">${c.standard ? "Standard" : "Fast"}</span>`;
 
+const TYPES = { feature: "Feature", bug: "Bug", chore: "Chore" };
+
+const typeChip = (c) =>
+  TYPES[c.type]
+    ? `<span class="chip type ${c.type}">${TYPES[c.type]}</span>`
+    : "";
+
 // The title is the card's button; its ::after covers the card, so the tracker link above it still opens on its own.
 const cardHtml = (c) => {
   const since =
@@ -319,7 +350,7 @@ const cardHtml = (c) => {
   <article class="card ${c.kind}">
     <div class="card-top">${c.column === "Stacks" ? STACK_ICON : ""}<span>${esc(c.issue)}</span>${since ? `<span>· ${esc(since)}</span>` : ""}${c.url ? `<span>·</span><a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">tracker</a>` : ""}${c.many && c.column !== "Items" ? `<span>· ${esc(c.factory)}</span>` : ""}<span class="col">${esc(c.column)}</span></div>
     <button class="title" onclick="openCard('${esc(c.id)}')">${esc(c.title)}</button>
-    <div class="card-status">${laneChip(c)}<span class="status">${STATUS_ICON[c.kind] ?? ""}${c.kind === "needs" ? "Needs you: " : ""}${esc(c.status)}${c.sandbox ? ` · Sandbox: ${esc(c.sandbox)}` : ""}</span></div>
+    <div class="card-status">${typeChip(c) || (c.column === "Items" ? laneChip(c) : "")}<span class="status">${STATUS_ICON[c.kind] ?? ""}${c.kind === "needs" ? "Needs you: " : ""}${esc(c.status)}${c.sandbox ? ` · Sandbox: ${esc(c.sandbox)}` : ""}</span></div>
   </article>`;
 };
 
@@ -838,6 +869,7 @@ ${textField("new-why", "Why", "The problem or need behind it.")}
 ${textField("new-outcome", "Outcome", "What is true when it is done.")}
 ${listField("new-acceptance", "Acceptance", stack ? "The observable facts that show the whole feature is done." : "The observable facts that show it is done.", "An observable fact that shows it is done")}
 ${textField("new-out", "Out of scope", "Optional. What this deliberately leaves alone.", 2)}
+<label class="field">Type<select id="new-type"><option value="feature">Feature</option><option value="bug">Bug</option><option value="chore">Chore</option></select></label>
 ${stack ? `<div class="field">PRs in order<span class="hint">One change each, run one after another. A PR uses the stack's Why, Outcome and Out of scope.</span><div id="new-members">${memberBlock()}</div><button type="button" class="btn small" onclick="document.getElementById('new-members').insertAdjacentHTML('beforeend', memberBlock())">+ Add PR</button></div>` : textField("new-plan", "Implementation plan", "Optional. How you would build it; the planner starts from this.", 4)}
 <label class="field">Lane<span class="hint">Standard adds plan review and a wider code review.</span><select id="new-lane"><option value="fast lane">Fast lane</option><option value="standard">Standard</option></select></label>
 <label class="field">Acceptance mode<span class="hint">Empty uses the lane's default. Build runs the project's acceptance adapter; full adds the item's own check, written by a separate tester; off delivers without acceptance testing.</span><select id="new-acceptance-mode"><option value="">Lane default</option><option value="full">Full</option><option value="build">Build</option><option value="off">Off</option></select></label>
@@ -892,7 +924,7 @@ async function createItem() {
   const r = await fetch("/api/new", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ title, item }),
+    body: JSON.stringify({ title, item, type: value("new-type") }),
   });
 
   const data = await r
@@ -981,7 +1013,7 @@ function openCard(id) {
 
   const reported = c.friction?.reported.length;
   document.getElementById("drawer-body").innerHTML = `
-    <div class="top"><div class="head"><div class="meta">${c.column === "Stacks" ? STACK_ICON : ""}<span>${esc(c.issue)}</span>${since ? `<span>· ${esc(since)}</span>` : ""}${c.url ? `<span>·</span><a href="${esc(c.url)}" target="_blank">work item</a>` : ""}${c.many && c.column !== "Items" ? `<span>· on ${esc(c.factory)}</span>` : ""}</div><h2>${esc(c.title)}</h2><div class="chips">${laneChip(c)}${c.lane?.workItem ? `<span class="chip mono">${esc(c.lane.workItem)}</span>` : ""}</div></div>
+    <div class="top"><div class="head"><div class="meta">${c.column === "Stacks" ? STACK_ICON : ""}<span>${esc(c.issue)}</span>${since ? `<span>· ${esc(since)}</span>` : ""}${c.url ? `<span>·</span><a href="${esc(c.url)}" target="_blank">work item</a>` : ""}${c.many && c.column !== "Items" ? `<span>· on ${esc(c.factory)}</span>` : ""}</div><h2>${esc(c.title)}</h2><div class="chips">${typeChip(c)}${laneChip(c)}${c.lane?.workItem ? `<span class="chip mono">${esc(c.lane.workItem)}</span>` : ""}</div></div>
 <button class="close" onclick="closeCard()" aria-label="Close">${ICON("M6 6l12 12M18 6L6 18")}</button></div>
     ${stepsBar(c)}<section class="now-box ${c.kind}">${c.kind === "idle" ? "" : `<div class="now-title">${c.kind === "done" ? TICK : (STATUS_ICON[c.kind] ?? "")}${esc(c.status)}</div>`}<div id="item-changed"></div>${body}<div class="now-actions" id="now-actions">${actions}</div></section>${
       tabs.length

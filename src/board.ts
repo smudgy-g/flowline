@@ -13,7 +13,6 @@ import {
   branchDiff,
   closeIssue,
   localBaseBehind,
-  factoryIssues,
   factoryName,
   installRoot,
   stateRoot,
@@ -54,7 +53,7 @@ import {
   type Lane,
 } from "./rules.ts";
 import { config } from "./config.ts";
-import { ItemId, tracker } from "./tracker.ts";
+import { ItemId, ItemType, tracker } from "./tracker.ts";
 import type { StackState } from "./stack.ts";
 import {
   forget,
@@ -130,6 +129,7 @@ export type Card = {
   issue: string;
   title: string;
   url?: string;
+  type?: ItemType;
   column: Column;
   kind: "needs" | "running" | "stuck" | "done" | "paused";
   /** A pause was asked for this run, or for all: a running one stops before its next step. */
@@ -524,6 +524,18 @@ export function boardRoutes(factory: () => Factory) {
     return state;
   };
 
+  const typeCache = new Map<string, { at: number; type: Promise<ItemType | undefined> }>();
+
+  const cachedType = (id: string) => {
+    const hit = typeCache.get(id);
+
+    if (hit && Date.now() - hit.at < 60_000) return hit.type;
+
+    const type = tracker.read(id).then((i) => i.type, () => undefined);
+    typeCache.set(id, { at: Date.now(), type });
+    return type;
+  };
+
   let issues = {
     at: 0,
     list: [] as Array<{
@@ -531,6 +543,7 @@ export function boardRoutes(factory: () => Factory) {
       title: string;
       url: string;
       stack: boolean;
+      type?: ItemType;
     }>,
     error: "",
   };
@@ -661,11 +674,13 @@ export function boardRoutes(factory: () => Factory) {
           }
 
         if (Date.now() - issues.at > 60_000) {
-          issues = await factoryIssues().then(
-            (list) => ({ at: Date.now(), list, error: "" }),
+          issues = await tracker.list().then(
+            (list) => ({ at: Date.now(), list: list.map((i) => ({ ...i, number: i.id })), error: "" }),
             (e: Error) => ({ at: Date.now(), list: [], error: e.message }),
           );
         }
+
+        await Promise.all(cards.map(async (c) => (c.type = await cachedType(c.issue))));
 
         const waiting = issues.list
           .filter((i) => !cards.some((c) => c.issue === i.number))
@@ -673,6 +688,7 @@ export function boardRoutes(factory: () => Factory) {
             issue: i.number,
             title: i.title,
             url: i.url,
+            type: i.type,
             column: "Items",
             stack: i.stack || undefined,
             kind: busy.has(runIdFor(i.number)) ? "running" : "idle",
@@ -938,9 +954,13 @@ export function boardRoutes(factory: () => Factory) {
       method: "POST",
       requiresAuth: false,
       handler: async (c) => {
-        const { title, item } = await c.req.json<{ title?: string; item?: Parameters<typeof itemBody>[0] }>();
+        const { title, item, type } = await c.req.json<{ title?: string; item?: Parameters<typeof itemBody>[0]; type?: unknown }>();
 
         if (!title?.trim() || !item) return c.json({ error: "A title and the item's sections are required" }, 400);
+
+        const kind = ItemType.optional().safeParse(type);
+
+        if (!kind.success) return c.json({ error: "The type must be feature, bug or chore" }, 400);
 
         const body = itemBody(item);
         const problems = readiness({ title, body });
@@ -948,7 +968,7 @@ export function boardRoutes(factory: () => Factory) {
         if (problems.length) return c.json({ error: problems.join("\n") }, 400);
 
         try {
-          const { id } = await tracker.create("task", { title: title.trim(), body: body.trim() });
+          const { id } = await tracker.create("task", { title: title.trim(), body: body.trim(), type: kind.data });
           issues.at = 0; // show it without waiting for the next poll
           return c.json({ id });
         } catch (err) { return c.json({ error: (err as Error).message }, 500); }

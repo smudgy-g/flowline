@@ -7,6 +7,9 @@ import { config, projectRoot } from "./config.ts";
 /** Safe in a branch name, a path and a run id; the factory only ever echoes it. */
 export const ItemId = z.string().regex(/^[A-Za-z0-9._-]{1,64}$/);
 
+export const ItemType = z.enum(["feature", "bug", "chore"]);
+export type ItemType = z.infer<typeof ItemType>;
+
 const Item = z.strictObject({
   id: ItemId,
   title: z.string().min(1),
@@ -14,6 +17,7 @@ const Item = z.strictObject({
   url: z.string(),
   author: z.string(),
   comments: z.array(z.string()).default([]),
+  type: ItemType.optional(),
 });
 
 const Listed = z.array(
@@ -22,6 +26,7 @@ const Listed = z.array(
     title: z.string().min(1),
     url: z.string(),
     stack: z.boolean().default(false),
+    type: ItemType.optional(),
   }),
 );
 
@@ -93,7 +98,13 @@ export function trackerClient(run: Call = call) {
     comment: (id: string, text: string) => verb(Ok, ["comment", id], text),
     create: (
       kind: "task" | "child",
-      body: { title: string; body: string; parent?: string; after?: string },
+      body: {
+        title: string;
+        body: string;
+        parent?: string;
+        after?: string;
+        type?: ItemType;
+      },
     ) => verb(Created, ["create", kind], JSON.stringify(body)),
     retitle: (id: string, title: string) => verb(Ok, ["retitle", id], title),
     section: (id: string, name: string, text: string) =>

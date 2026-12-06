@@ -33,6 +33,10 @@ const nodeId = n => gh('api', `repos/${repo}/issues/${n}`, '--jq', '.id')
 const prUrl = (branch, target) =>
   gh('pr', 'list', '--repo', repo, '--head', branch, '--base', target, '--state', 'open', '--json', 'url', '--jq', '.[0].url // ""')
 
+const TYPE_LABELS = { bug: 'bug', feature: 'enhancement', chore: 'chore' }
+
+const typeOf = labels => Object.keys(TYPE_LABELS).find(t => labels.some(l => l.name === TYPE_LABELS[t]))
+
 const [verb, ...args] = process.argv.slice(2)
 
 switch (verb) {
@@ -42,7 +46,7 @@ switch (verb) {
 
     // Claimed by a factory: it is that factory's card, not an item anyone can start.
     const free = i => !i.labels.some(l => l.name.startsWith('factory:'))
-    const item = (i, stack) => ({ id: String(i.number), title: i.title, url: i.url, stack })
+    const item = (i, stack) => ({ id: String(i.number), title: i.title, url: i.url, stack, type: typeOf(i.labels) })
     say([...labelled('factory-stack').filter(free).map(i => item(i, true)),
       ...labelled('factory').filter(free).map(i => item(i, false))])
     break
@@ -50,7 +54,7 @@ switch (verb) {
 
   case 'read': {
     const n = id(args[0])
-    const raw = json('issue', 'view', String(n), '--repo', repo, '--json', 'number,title,body,url,state,author,comments')
+    const raw = json('issue', 'view', String(n), '--repo', repo, '--json', 'number,title,body,url,state,author,comments,labels')
 
     if (raw.state !== 'OPEN') throw new Error(`Issue #${n} is ${raw.state}`)
 
@@ -60,7 +64,7 @@ switch (verb) {
       throw new Error(`Issue #${n} is by ${raw.author.login}, who is not a trusted author (${authors.join(', ')})`)
 
     const comments = raw.comments.filter(c => authors.includes(c.author.login)).map(c => c.body)
-    say({ id: String(raw.number), title: raw.title, body: [raw.body, ...comments].join('\n\n---\n\n'), url: raw.url, author: raw.author.login, comments })
+    say({ id: String(raw.number), title: raw.title, body: [raw.body, ...comments].join('\n\n---\n\n'), url: raw.url, author: raw.author.login, comments, type: typeOf(raw.labels) })
     break
   }
 
@@ -100,11 +104,16 @@ switch (verb) {
 
     if (!['task', 'child'].includes(kind)) throw new Error(`Unknown item kind: ${kind}`)
 
-    const { title, body, parent, after } = JSON.parse(stdin())
+    const { title, body, parent, after, type } = JSON.parse(stdin())
+    const typeLabel = Object.hasOwn(TYPE_LABELS, type) ? TYPE_LABELS[type] : undefined
+
+    if (type !== undefined && !typeLabel) throw new Error(`Unknown item type: ${type}`)
+
+    if (type === 'chore') gh('label', 'create', 'chore', '--repo', repo, '--color', 'c5def5', '--description', 'Maintenance with no change in behaviour', '--force')
 
     // A child gets no `factory` label: a stack member must not show up as an item anyone can start.
     const n = numberOf(gh('issue', 'create', '--repo', repo, '--title', title, '--body', body,
-      ...(kind === 'task' ? ['--label', 'factory'] : [])))
+      ...(kind === 'task' ? ['--label', 'factory'] : []), ...(typeLabel ? ['--label', typeLabel] : [])))
 
     if (parent) {
       const sub = nodeId(n)
