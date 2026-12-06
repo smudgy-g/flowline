@@ -27,7 +27,7 @@ test('setup ignores only local assets and claims, without overwriting existing i
   await chmod(join(bin, 'npm'), 0o755);
 
   const setup = (env: Record<string, string> = {}) => execFileSync(process.execPath, [cli, 'setup'], {
-    cwd: root, encoding: 'utf8', env: { ...process.env, HOME: root, PI_MANAGED_INSTALL_ROOT: '', PATH: `${bin}:${process.env.PATH}`, ...env },
+    cwd: root, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C', HOME: root, PI_MANAGED_INSTALL_ROOT: '', PATH: `${bin}:${process.env.PATH}`, ...env },
   });
 
   const output = setup();
