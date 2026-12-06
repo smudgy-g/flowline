@@ -332,7 +332,7 @@ export function coderPrompt(
     .join("\n\n");
 }
 
-/** Where a project keeps its decisions (docs/spec-agent-knowledge.md): `NNNN-short-title.md`, one per ADR. */
+/** Where a project keeps its decisions (docs/setup.md): `NNNN-short-title.md`, one per ADR. */
 export const ADR_DIR = ".factory/docs/adrs";
 
 export type AdrFile = { name: string; text: string };
@@ -361,7 +361,7 @@ export function adrSection(adrs: AdrFile[]): string {
   return `## The project's decisions (ADRs in ${ADR_DIR} on the base branch)\nFollow the accepted ones; a superseded one is listed only to point at its successor.\n\n${entries.join("\n\n")}`;
 }
 
-/** The project's building blocks and its terms (docs/spec-agent-knowledge.md, section 4). */
+/** The project's building blocks and its terms (docs/setup.md). */
 export const PRIMITIVES_PATH = ".factory/docs/primitives.yaml";
 /** Entries a plan retired, moved out of the catalog with when, by which item and why. */
 export const RETIRED_PATH = ".factory/docs/retired/primitives.yaml";
@@ -1088,7 +1088,7 @@ export const checkSummary = (c: ItemCheck, files?: Record<string, string>) =>
     .filter(Boolean)
     .join("\n\n");
 
-/** A stack's final check (spec-ready-items.md section 7): what it ran and found. */
+/** A stack's final check: what it ran and found. */
 export type FinalCheck = {
   commit: string;
   pass: boolean;
@@ -1145,7 +1145,7 @@ export const coversOf = (text = "") =>
 const filled = (message: string) => z.string().trim().min(1, message);
 
 /**
- * A work item (docs/spec-ready-items.md): the sections of its body. One schema for the intake check, `flowline
+ * A work item (docs/config.md): the sections of its body. One schema for the intake check, `flowline
  * check`, the board's New item template and the stack's members.
  */
 export const WorkItem = z.object({
@@ -1626,7 +1626,7 @@ export function splitMembers(parts: string[], slices: StackMember[], parent: Iss
   );
 }
 
-/** What slowed an agent down, as it reports it at the end of its reply (docs/spec-agent-knowledge.md, section 5). */
+/** What slowed an agent down, as it reports it at the end of its reply (WORKFLOW.md). */
 export const FRICTION_KINDS = [
   "missing-doc",
   "wrong-doc",

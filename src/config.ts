@@ -173,7 +173,7 @@ export const Config = z.strictObject({
       runAllWhen: z.array(z.string().min(1)).default([]),
     })
     .prefault({}),
-  /** The size of one PR (docs/spec-ready-items.md section 3). */
+  /** The size of one PR (docs/config.md). */
   pullRequests: z
     .strictObject({
       /** Added + removed lines one PR should stay within; a build stops past 1.2 times it. */

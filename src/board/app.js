@@ -1072,7 +1072,7 @@ async function loadLog() {
   if (atEnd) el.scrollTop = el.scrollHeight;
 }
 
-// Friction (docs/spec-agent-knowledge.md, section 5): what slowed the agents down. Nothing changes on its own; every
+// Friction (WORKFLOW.md): what slowed the agents down. Nothing changes on its own; every
 // button here is one click on one entry.
 let frictionOpen = false;
 
