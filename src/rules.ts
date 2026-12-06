@@ -323,6 +323,7 @@ export function coderPrompt(
     knowledge,
     feedback && `## Fix this first\n${feedback}`,
     `## Issue\n${issue.body}`,
+    "Write no code comments: name things so the code explains itself, and name any deliberate shortcut and its limit in your reply instead. This overrides any skill that asks for comments.",
     step
       ? `## This call: step ${step.index + 1} of ${step.total} only\n${step.text}\n\nEarlier steps are already in the worktree; read them, don't redo them. Part of this step may be there too; finish what is missing. Leave later steps to later calls. Write this step's tests from the list above. You can't run tests; the factory runs them after the last step. Stop when this step is done, or when you are blocked; then say which, and why.`
       : "## When you are done\nThe worktree may already hold part of this plan. Check every numbered plan step and every listed test against the files, and finish whatever is missing before you stop. You can't run tests; the factory runs them afterwards. Stop only when the whole plan is in the code, or when you are blocked; then say which, and why. A step too big to finish here can wait: each step you name as unfinished gets its own call next.\n\nEnd your reply with one line naming the plan steps not fully in the code, such as `Unfinished steps: 3, 6`, or `Unfinished steps: none`.",
@@ -862,7 +863,7 @@ export function reviewPrompt(
     !skill &&
       "Also check completeness: each plan step or listed test that the change does not implement is a high finding naming the step.",
     !skill &&
-      "Also review for over-engineering with /skill:ponytail-review: each thing to cut or simplify is a low finding saying what replaces it, unless it hides a bug.",
+      "Also review with /skill:ponytail-review (correctness, safety, load, tests, speed, leanness), reporting in this prompt's format and severities rather than the skill's: each thing to cut or simplify is a low finding saying what replaces it, unless it hides a bug.",
     !skill &&
       "Also review comments with /skill:no-comments: each comment to delete is a low finding quoting it, and each symbol that needs a rename, extract or type instead of prose is a low finding naming the symbol and the fix.",
     "Judge the change against the plan. Critical and high are for defects in what the plan asks for: it breaks, loses or leaks data, or a step is missing. Anything the plan does not ask for (a new feature, limit, quota, hardening or work in another repository) is at most medium, as a follow-up.",

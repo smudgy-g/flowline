@@ -23,6 +23,7 @@ import {
   config,
   currentModels,
   installRoot,
+  PONYTAIL_SKILLS,
   projectRoot,
   stateRoot,
 } from "./config.ts";
@@ -331,8 +332,8 @@ const forkPoint = async (worktree: string) =>
  * only what is not yet committed.
  */
 /**
- * Copies every skill pack (factory.config.json) into `dir`'s .agents/skills, beside any skills the project has, and
- * keeps what the factory adds out of git (the repo's info/exclude, shared by its worktrees): a task never commits it.
+ * Copies every skill pack (factory.config.json), and upstream ponytail's two skills with the core pack, into `dir`'s
+ * .agents/skills, beside any skills the project has, and keeps what the factory adds out of git (the repo's info/exclude, shared by its worktrees): a task never commits it.
  */
 async function addSkills(dir: string, extra: string[] = []): Promise<void> {
   const names: string[] = [];
@@ -344,6 +345,15 @@ async function addSkills(dir: string, extra: string[] = []): Promise<void> {
     });
     names.push(...(await readdir(pack)));
   }
+
+  if (config.skills.packs.includes(join(installRoot, "skills", "core")))
+    for (const skill of PONYTAIL_SKILLS) {
+      await cp(skill, `${dir}/.agents/skills/${basename(skill)}`, {
+        recursive: true,
+        dereference: true,
+      });
+      names.push(basename(skill));
+    }
 
   const exclude = `${await run(dir, "git", ["rev-parse", "--path-format=absolute", "--git-common-dir"])}/info/exclude`;
   const current = await readFile(exclude, "utf8").catch(() => "");

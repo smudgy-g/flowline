@@ -30,6 +30,7 @@
   },
   "dependencies": {
     "@clack/prompts": "1.9.0",
+    "@dietrichgebert/ponytail": "5.3.3",
     "@hono/node-server": "2.1.11",
     "@mastra/core": "1.83.0",
     "@mastra/libsql": "1.30.0",
