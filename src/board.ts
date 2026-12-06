@@ -859,7 +859,7 @@ export function boardRoutes(factory: () => Factory) {
       },
     }),
 
-    // Friction (docs/spec-agent-knowledge.md, section 5): every item's still on disk, finished ones included. Nothing
+    // Friction (WORKFLOW.md): every item's still on disk, finished ones included. Nothing
     // here changes anything on its own: each route below is one human click on one entry.
     registerApiRoute("/board/friction", {
       method: "GET",

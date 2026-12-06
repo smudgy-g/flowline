@@ -184,7 +184,7 @@ export const checksLog = (worktree: string) =>
   `${historyDir(worktree)}/checks.log`;
 
 /**
- * The item's acceptance check (spec-ready-items.md section 5): beside its records, not in them, since agents may read
+ * The item's acceptance check: beside its records, not in them, since agents may read
  * those; no agent of the item ever reads it.
  */
 export const checkDir = (workItem: string) =>
@@ -243,7 +243,7 @@ async function addEntry(dir: string, title: string, body = ""): Promise<void> {
 const record = (worktree: string, title: string, body?: string) =>
   addEntry(historyDir(worktree), title, body);
 
-/** What slowed a work item down (docs/spec-agent-knowledge.md, section 5); it outlives the worktree, like history. */
+/** What slowed a work item down (WORKFLOW.md); it outlives the worktree, like history. */
 export const frictionFile = (workItem: string) =>
   `${historyDir(workItem)}/friction.json`;
 
@@ -582,7 +582,7 @@ export async function branchDiff(worktree: string): Promise<string> {
 }
 
 /**
- * The change's size against its base (spec-ready-items.md section 3): added + removed lines, untracked files whole,
+ * The change's size against its base (docs/config.md): added + removed lines, untracked files whole,
  * a binary file 0, without `pullRequests.ignore` (or SIZE_IGNORED) and files the base's `.gitattributes` marks generated
  * (the base's, so a change can't mark its own files generated).
  */
@@ -1191,7 +1191,7 @@ async function factoryCommit(
   }
 }
 
-/** The regression suite at `commit` (spec-ready-items.md section 6): each merged check's files, by item. */
+/** The regression suite at `commit`: each merged check's files, by item. */
 async function mergedChecks(commit: string) {
   const paths = (
     await run(projectRoot, "git", ["ls-tree", "-r", "-z", "--name-only", commit, "--", `${CHECKS_PATH}/`], {}, true)

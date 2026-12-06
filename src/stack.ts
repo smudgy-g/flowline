@@ -6,7 +6,7 @@
 // "done". The members step waits while a member runs; cleaning up the member's merged card continues it (board.ts).
 // Every step is idempotent, so a retry or a resume re-runs it from the saved state.
 //
-// After the last member, the final check (spec-ready-items.md section 7) runs the stack's acceptance on the finished
+// After the last member, the final check (README.md, The acceptance adapter) runs the stack's acceptance on the finished
 // stack branch: the adapter, every merged check and, at `full`, the stack's own check of the whole's criteria (written
 // by the tester and approved with the design). A failure waits for the human: Add a fix PR appends a member scoped to it.
 //

@@ -1,6 +1,6 @@
 // `flowline mcp`: an MCP server over stdio (newline-delimited JSON-RPC 2.0, MCP 2025-06-18) for the developer's own
 // agent: it reads the project's knowledge, checks a draft work item and files a ready one through the tracker, and
-// proposes a revised plan to the running board (docs/spec-agent-knowledge.md, section 6; docs/mcp.md). stdout carries
+// proposes a revised plan to the running board (docs/mcp.md). stdout carries
 // only protocol messages; anything else goes to stderr.
 import { existsSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
