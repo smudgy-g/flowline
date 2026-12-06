@@ -863,6 +863,8 @@ export function reviewPrompt(
       "Also check completeness: each plan step or listed test that the change does not implement is a high finding naming the step.",
     !skill &&
       "Also review for over-engineering with /skill:ponytail-review: each thing to cut or simplify is a low finding saying what replaces it, unless it hides a bug.",
+    !skill &&
+      "Also review comments with /skill:no-comments: each comment to delete is a low finding quoting it, and each symbol that needs a rename, extract or type instead of prose is a low finding naming the symbol and the fix.",
     "Judge the change against the plan. Critical and high are for defects in what the plan asks for: it breaks, loses or leaks data, or a step is missing. Anything the plan does not ask for (a new feature, limit, quota, hardening or work in another repository) is at most medium, as a follow-up.",
     "The coder cannot run commands. Black-box acceptance checks run after review, so a check only a running app can do is never a finding.",
     'End your reply with exactly one ```json block: {"findings":[{"severity":"critical|high|medium|low|conflict","file":"path","line":1,"description":"..."}]} (an empty array when there are none).',
