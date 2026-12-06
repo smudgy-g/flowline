@@ -68,7 +68,7 @@ Print one JSON object on stdout, for example `{"commit":"<the tested SHA>","pass
 
 ## Requirements
 
-A machine Docker Sandboxes supports (Ubuntu 24.04+ with KVM, Apple-silicon macOS, or Windows 11; only Ubuntu is exercised here — see [docs/sandboxes.md](docs/sandboxes.md)), with `sbx` signed in and `sbx policy init deny-all` run; Node 22.18+; git; and a Pi installation with model credentials. The board is unauthenticated: keep it on loopback, and reach a remote one through an SSH tunnel.
+A machine Docker Sandboxes supports (Ubuntu 24.04+ with KVM, Apple-silicon macOS, or Windows 11; tested on Ubuntu, and in use on one Linux Docker does not support — see [docs/sandboxes.md](docs/sandboxes.md)), with `sbx` signed in and `sbx policy init deny-all` run; Node 22.18+; git; and a Pi installation with model credentials. The board is unauthenticated: keep it on loopback, and reach a remote one through an SSH tunnel.
 
 ## Development
 
