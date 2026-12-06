@@ -315,7 +315,10 @@ export function coderPrompt(
   decisions: string[] = [],
   step?: { index: number; total: number; text: string },
   knowledge = "",
+  prTemplate = "",
 ): string {
+  const prSections = coderSections(prTemplate).map((p) => p.text.trim());
+
   return [
     `Implement the approved plan for work item ${issue.number}: ${issue.title}`,
     `## Plan\n${plan.summary}\n\n## Tests to add or change\n${plan.tests}`,
@@ -327,6 +330,9 @@ export function coderPrompt(
     step
       ? `## This call: step ${step.index + 1} of ${step.total} only\n${step.text}\n\nEarlier steps are already in the worktree; read them, don't redo them. Part of this step may be there too; finish what is missing. Leave later steps to later calls. Write this step's tests from the list above. You can't run tests; the factory runs them after the last step. Stop when this step is done, or when you are blocked; then say which, and why.`
       : "## When you are done\nThe worktree may already hold part of this plan. Check every numbered plan step and every listed test against the files, and finish whatever is missing before you stop. You can't run tests; the factory runs them afterwards. Stop only when the whole plan is in the code, or when you are blocked; then say which, and why. A step too big to finish here can wait: each step you name as unfinished gets its own call next.\n\nEnd your reply with one line naming the plan steps not fully in the code, such as `Unfinished steps: 3, 6`, or `Unfinished steps: none`.",
+    !step &&
+      prSections.length &&
+      `## The pull request\nBefore that line, write these sections of the pull request for the whole change, each under its own \`## \` heading as below, in place of the guidance under it:\n\n${prSections.join("\n\n")}`,
     FRICTION_ASK,
   ]
     .filter(Boolean)
@@ -915,27 +921,106 @@ export const describeFindings = (findings: Finding[]) =>
     .map((f) => `- ${f.severity} ${f.file}:${f.line}: ${f.description}`)
     .join("\n");
 
-export function draftPrBody(args: {
-  issue: Issue;
-  plan: Plan;
-  /** None at the `off` level: nothing ran. */
-  report?: UatReport;
-  uatRun: string;
-  lowNotes: string[];
-  level: AcceptanceLevel;
-}): string {
-  const { report, level } = args;
-  return [
-    `## Summary\n${args.plan.summary}`,
-    `## Why\nRefs ${args.issue.number}: ${args.issue.title}`,
-    `## Verification\n${
+const templateParts = (template: string) =>
+  template.split(/^(?=## )/m).map((text) => ({
+    text,
+    heading: /^## +(.+?)\s*$/m.exec(text)?.[1] ?? "",
+  }));
+
+const FACT = /\{\{(\w+)\}\}/g;
+
+export const coderSections = (template: string) =>
+  templateParts(template).filter((p) => p.heading && !p.text.match(FACT));
+
+export function parsePrSections(reply: string, headings: string[]): Record<string, string> {
+  const found: Record<string, string> = {};
+  let current: string | undefined;
+
+  for (const line of reply.split("\n")) {
+    const heading = /^#{1,2}\s+(.+?)\s*$/.exec(line)?.[1];
+
+    if (heading !== undefined || /^\W*(Unfinished steps|Friction):/i.test(line)) {
+      current = headings.find((h) => h.toLowerCase() === heading?.toLowerCase());
+
+      if (current) found[current] = "";
+    } else if (current) found[current] += `${line}\n`;
+  }
+
+  return Object.fromEntries(
+    Object.entries(found)
+      .map(([h, text]) => [h, text.trim()])
+      .filter(([, text]) => text),
+  );
+}
+
+const PR_PART_MAX = 6000;
+
+const clip = (text: string) =>
+  text.length > PR_PART_MAX ? `${text.slice(0, PR_PART_MAX)}\n\n(cut to fit)` : text;
+
+const own = (record: Record<string, string> | undefined, key: string) =>
+  record && Object.hasOwn(record, key) ? record[key] : "";
+
+const bullets = (lines: string[]) => lines.map((l) => `- ${l}`).join("\n") || "None";
+
+export function prBody(
+  template: string,
+  args: {
+    issue: Issue;
+    plan: Plan;
+    /** None at the `off` level: nothing ran. */
+    report?: UatReport;
+    uatRun: string;
+    lowNotes: string[];
+    level: AcceptanceLevel;
+    written?: Record<string, string>;
+    sensitive?: string[];
+    reliedOn?: string[];
+    adrs?: string[];
+    friction?: Friction | null;
+  },
+): string {
+  const { report, level, issue, friction } = args;
+
+  const facts: Record<string, string> = {
+    issue: `Refs ${issue.number}: ${issue.title}`,
+    acceptance:
       level === "off" || !report
         ? "- Not acceptance-tested: acceptance is off for this item."
-        : `- Acceptance: ${report.pass ? "pass" : "fail"} (run ${args.uatRun}, commit ${report.commit})${level === "full" ? `\n- ${ACCEPTANCE_NOTES.full}` : ""}\n${report.detail}`
-    }`,
-    `## Low review notes\n${args.lowNotes.join("\n") || "None"}`,
-    "Human review required; no auto-merge.",
-  ].join("\n\n");
+        : `- Acceptance: ${report.pass ? "pass" : "fail"} (run ${args.uatRun}, commit ${report.commit})${level === "full" ? `\n- ${ACCEPTANCE_NOTES.full}` : ""}\n${report.detail}`,
+    sensitive: bullets(args.sensitive ?? []),
+    lowNotes: args.lowNotes.join("\n") || "None",
+    adrs: bullets(
+      [
+        args.reliedOn?.length && `Relied on: ${args.reliedOn.join(", ")}`,
+        args.adrs?.length &&
+          `Added: ${args.adrs.map((a) => /^#\s+NNNN:\s*(.+)$/m.exec(a)?.[1].trim() ?? a).join("; ")}`,
+      ].filter((l): l is string => !!l),
+    ),
+    friction: bullets(
+      friction
+        ? [
+            ...measuredLines(friction.measured),
+            ...friction.reported.map((e) => `${e.role}, ${e.kind}: ${e.text}`),
+          ]
+        : [],
+    ),
+  };
+
+  const fallback: Record<string, string> = {
+    intent: formSection(issue.body, SECTIONS.outcome),
+    why: formSection(issue.body, SECTIONS.why),
+    summary: args.plan.summary,
+  };
+
+  return templateParts(template)
+    .map(({ text, heading }) =>
+      !heading || text.match(FACT)
+        ? text.replace(FACT, (raw, fact: string) => (Object.hasOwn(facts, fact) ? clip(facts[fact]) : raw))
+        : `## ${heading}\n\n${clip(own(args.written, heading) || own(fallback, heading.toLowerCase()) || "Not written.")}\n\n`,
+    )
+    .join("")
+    .trim();
 }
 
 /** What the PR size count leaves out unless `pullRequests.ignore` replaces it: lockfiles and snapshots. */

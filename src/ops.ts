@@ -1470,6 +1470,7 @@ export const realOps: Ops = {
   record,
   friction: (worktree, delta) =>
     updateFriction(basename(worktree), (f) => addFriction(f, delta)),
+  frictionOf: (worktree) => readFriction(basename(worktree)),
 
   async knowledge(at) {
     const show = (path: string) =>
@@ -1497,6 +1498,9 @@ export const realOps: Ops = {
       ),
       adrTemplate: await show(".factory/templates/adr.md").catch(() =>
         readFile(`${installRoot}/templates/adr.md`, "utf8"),
+      ),
+      prTemplate: await show(".factory/templates/pr.md").catch(() =>
+        readFile(`${installRoot}/templates/pr.md`, "utf8"),
       ),
       primitives: await show(PRIMITIVES_PATH).catch(() => ""),
       retired: await show(RETIRED_PATH).catch(() => ""),
