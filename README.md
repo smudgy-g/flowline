@@ -28,7 +28,7 @@ flowline skills install  # adds the work-item skill to .claude/skills, so your a
 
 Each work item runs in **its own Docker Sandbox** (`sbx`): a microVM with its own kernel and Docker engine. The factory itself — board, run database, git, credentials and the Pi agents — stays on your machine. Every command that executes project code (install, fixes, checks, tests, preview, acceptance) runs inside the item's sandbox, so agent-written code never runs on your host and one work item cannot touch another.
 
-Start with [the config and first-work-item guide](docs/config.md); [the full setup walkthrough](docs/setup.md) covers the machine, acceptance adapter and troubleshooting; [MCP for your own agent](docs/mcp.md) lets the agent you already use read the project's docs, file work items, and read or correct them while they run. [What's planned](docs/future.md).
+Start with [the config and first-work-item guide](docs/config.md); [the full setup walkthrough](docs/setup.md) covers the machine, acceptance adapter and troubleshooting; [MCP for your own agent](docs/mcp.md) lets the agent you already use read the project's docs, file work items, and read or correct them while they run. [What's planned](docs/future.md); [known limits](docs/limits.md).
 
 ## What lives where
 
@@ -45,7 +45,7 @@ Start with [the config and first-work-item guide](docs/config.md); [the full set
 - `base` is the branch work starts from and changes are aimed at; task worktrees default to the per-project machine-state directory (not `.factory/`). `worktrees` overrides their location.
 - `commands` are what the factory runs in a work item's sandbox: `setup` prepares a fresh worktree, `autofix` runs formatters, `check` is the coder's fast feedback, and `gates` are the required checks including the full suite. Each is a **list of commands**, each command an executable plus literal arguments, never a shell string. `{changedCode}` expands to changed files matching `changedCode` globs.
 - `sandbox.kit` is an image carrying your toolchain and GNU `timeout`; `allowlist` is the exact hosts a build sandbox may reach, normally only package registries. Start `maxConcurrent` at 1 on a small machine. Never bake credentials into a kit.
-- `paths.tests` limits where the tester role may write, `paths.protected` blocks changes (keep `.factory/**` there), `paths.sensitive` flags them for you at the approval gate.
+- `paths.tests` is required but unused by the lane (its tester writes only the item's check, under `.flowline-check/` in its own checkout), `paths.protected` blocks changes (keep `.factory/**` there), `paths.sensitive` flags them for you at the approval gate.
 - `tracker` names where work items come from: `local` (the default) keeps them as Markdown in your repo under `.factory/items/<id>.md` and needs no account or network; `github` uses issues and draft PRs. Write your own rather than changing factory code — [the contract](docs/tracker.md) is twelve verbs.
 - `skills.packs` are copied into each worktree; a bare name is one of the factory's, a path is yours ([guide](skills/README.md)).
 - `models` selects planner/coder/review/tester models. Change one during a paused run with `flowline model planner provider/model`, then press **Retry**; only model choices hot-reload, so the board need not restart ([guide](docs/setup.md#switching-model-accounts-while-a-run-waits)).
