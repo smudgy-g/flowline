@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import {
   coversOf,
@@ -180,7 +181,7 @@ test("a work item's sections parse into the schema; readiness names exactly what
 });
 
 test("acceptance level: the item's Acceptance mode, else the lane's default; a stack member's own, else the stack's", async () => {
-  const { acceptanceLevel, readiness, memberIssue, draftPrBody } = await import("../src/rules.ts");
+  const { acceptanceLevel, readiness, memberIssue, prBody } = await import("../src/rules.ts");
   const defaults = { fast: "off", standard: "build" } as const;
   const body = (mode: string) => `### Why\n\nW\n\n### Outcome\n\nO\n\n### Acceptance\n\n- A\n\n### Lane\n\nfast lane\n\n### Acceptance mode\n\n${mode}`;
 
@@ -198,11 +199,53 @@ test("acceptance level: the item's Acceptance mode, else the lane's default; a s
   assert.equal(acceptanceLevel(defaults, "fast", member()), "build");
   assert.equal(acceptanceLevel(defaults, "fast", member({ acceptanceMode: "off" })), "off");
 
+  const template = await readFile(new URL("../templates/pr.md", import.meta.url), "utf8");
   const pr = { issue: parent, plan: { summary: "S", tests: "T" }, uatRun: "", lowNotes: [] };
-  assert.match(draftPrBody({ ...pr, level: "off" }), /## Verification\n- Not acceptance-tested: acceptance is off for this item\./);
+  assert.match(prBody(template, { ...pr, level: "off" }), /## Verification\n\n- Not acceptance-tested: acceptance is off for this item\./);
   const report = { ref: "b", commit: "c", pass: true, detail: "Passed" };
-  assert.match(draftPrBody({ ...pr, report, uatRun: "r", level: "full" }), /- Acceptance: pass \(run r, commit c\)\n- Acceptance level full: the project's acceptance adapter runs the change and the item's own check/);
-  assert.doesNotMatch(draftPrBody({ ...pr, report, uatRun: "r", level: "build" }), /level full/);
+  assert.match(prBody(template, { ...pr, report, uatRun: "r", level: "full" }), /- Acceptance: pass \(run r, commit c\)\n- Acceptance level full: the project's acceptance adapter runs the change and the item's own check/);
+  assert.doesNotMatch(prBody(template, { ...pr, report, uatRun: "r", level: "build" }), /level full/);
+});
+
+test("PR body: the coder writes the template's sections without facts, Flowline fills the facts, a project's template replaces the package's", async () => {
+  const { prBody, coderSections, parsePrSections, coderPrompt, addFriction } = await import("../src/rules.ts");
+  const template = await readFile(new URL("../templates/pr.md", import.meta.url), "utf8");
+  const issue = { number: "7", title: "Fail fast", body: "### Why\n\nInquiries hang\n\n### Outcome\n\nA reply in a second", url: "", author: "", comments: [] };
+  const plan = { summary: "1. Time out the Slack call", tests: "T" };
+  const headings = coderSections(template).map((s) => s.heading);
+  assert.deepEqual(headings, ["Intent", "Why", "Summary"]);
+  assert.match(coderPrompt(issue, plan, "", [], undefined, "", template), /## The pull request\n[\s\S]*## Intent\n\nWhat the change does/, "the whole-plan call asks for them");
+  assert.doesNotMatch(coderPrompt(issue, plan, "", [], { index: 0, total: 2, text: "s" }, "", template), /## The pull request/, "a step call does not");
+
+  const reply = "Done.\n\n## Intent\n\nInquiries answer while Slack is down.\n\n## Summary\n\nA timeout in the Slack client.\n### Files\n- slack.ts\n\nUnfinished steps: none\n\nFriction: none";
+  const written = parsePrSections(reply, headings);
+  assert.deepEqual(written, { Intent: "Inquiries answer while Slack is down.", Summary: "A timeout in the Slack client.\n### Files\n- slack.ts" });
+
+  const friction = addFriction(null, { sendBacks: 1, reported: [{ role: "coder", kind: "missing-doc", text: "no doc on timeouts" }] });
+
+  const body = prBody(template, {
+    issue, plan, uatRun: "", lowNotes: ["- low a.ts:1: n"], level: "off", written,
+    sensitive: ["src/auth.ts"], reliedOn: ["0002"], adrs: ["# NNNN: Time out every call\n\n- **Status:** accepted"], friction,
+  });
+
+  assert.match(body, /^## Intent\n\nInquiries answer while Slack is down\.\n\n## Why\n\nInquiries hang\n\n## Summary\n\nA timeout in the Slack client\./, "the coder's, else the item's Why");
+  assert.match(body, /## Sensitive files\n\n- src\/auth\.ts/);
+  assert.match(body, /## Low review notes\n\n- low a\.ts:1: n/);
+  assert.match(body, /## ADRs\n\n- Relied on: 0002\n- Added: Time out every call/);
+  assert.match(body, /## Friction\n\n- 1 send-back\n- coder, missing-doc: no doc on timeouts/);
+  assert.match(body, /Refs 7: Fail fast\n\nHuman review required; no auto-merge\.$/);
+  assert.doesNotMatch(body, /\{\{|Door|Cleanup/);
+
+  const none = prBody(template, { issue, plan, uatRun: "", lowNotes: [], level: "off" });
+  assert.match(none, /## Intent\n\nA reply in a second\n\n## Why\n\nInquiries hang\n\n## Summary\n\n1\. Time out the Slack call/, "nothing written: the item's Outcome and Why, and the plan");
+  assert.match(none, /## Sensitive files\n\nNone/);
+
+  const own = "## What\n\nOne line.\n\n## Checks\n\n{{acceptance}}\n\n{{issue}} {{unknown}}";
+  assert.deepEqual(coderSections(own).map((s) => s.heading), ["What"]);
+  assert.equal(
+    prBody(own, { issue, plan, uatRun: "", lowNotes: [], level: "off", written: { What: "Mine." } }),
+    "## What\n\nMine.\n\n## Checks\n\n- Not acceptance-tested: acceptance is off for this item.\n\nRefs 7: Fail fast {{unknown}}",
+  );
 });
 
 test("stacks: each member is a work item under its own heading; readiness names a member without criteria", async () => {

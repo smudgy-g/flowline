@@ -48,6 +48,8 @@ test("ADRs are read from the base branch and committed alone, numbered on from t
   await adr(base, "0001-use-cron.md", ADR("0001: Use cron"));
   await adr(base, "0002-no-queue.md", ADR("0002: No queue", "superseded by 0003"));
   await adr(base, "0003-a-queue.md", ADR("0003: A queue"));
+  await mkdir(join(base, ".factory/templates"));
+  await writeFile(join(base, ".factory/templates/pr.md"), "## What\n\n{{acceptance}}\n");
   git(base, "add", ".");
   git(base, "commit", "-qm", "base");
   git(base, "push", "-q", "origin", "main");
@@ -79,9 +81,11 @@ test("ADRs are read from the base branch and committed alone, numbered on from t
     "the pinned commit's ADRs, not the base branch's later one",
   );
   assert.match(known.adrTemplate, /^# NNNN: Short title/, "no project template: the package's");
+  assert.equal(known.prTemplate, "## What\n\n{{acceptance}}", "the project's PR template replaces the package's");
   assert.match(known.primitives ?? "", /name: job queue/);
   assert.match(known.context ?? "", /id: basket/);
   const none = await realOps.knowledge(bare);
+  assert.match(none.prTemplate, /^## Intent/, "no project template: the package's");
   assert.deepEqual([none.adrs, none.primitives, none.retired, none.context, none.retiredTerms], [[], "", "", "", ""], "missing files: nothing");
 
   const slack = { id: "slack-client", group: "msg", groupName: "Messaging", name: "slack client", summary: "every Slack call", code: ["src/slack/"], docs: [], adrs: [".factory/docs/adrs/0005-retry-slack-by-hand.md"] };

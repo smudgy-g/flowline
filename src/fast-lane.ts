@@ -29,7 +29,9 @@ import {
   parseFriction,
   planSteps,
   describeFindings,
-  draftPrBody,
+  prBody,
+  coderSections,
+  parsePrSections,
   acceptanceLevel,
   ACCEPTANCE_NOTES,
   parseFindings,
@@ -62,6 +64,7 @@ import {
   markUpdates,
   PRIMITIVES_USE,
   type AdrFile,
+  type Friction,
   type FrictionDelta,
   type Lane,
   type Finding,
@@ -175,13 +178,14 @@ export type Ops = {
   /** A stack member split into more PRs: the stack inserts `parts` after it when it finishes. */
   recordSplit(base: string, member: string, parts: StackMember[]): Promise<void>;
   /**
-   * The project's ADRs, ADR template, primitives catalog and glossary (each with its retired file) at a base-branch
+   * The project's ADRs, ADR and PR templates, primitives catalog and glossary (each with its retired file) at a base-branch
    * commit, pinned like the
    * acceptance inputs: a task can't change the knowledge it is judged by. A missing file or folder: "" or none.
    */
   knowledge(at: string): Promise<{
     adrs: AdrFile[];
     adrTemplate: string;
+    prTemplate: string;
     primitives?: string;
     retired?: string;
     context?: string;
@@ -204,6 +208,7 @@ export type Ops = {
   record(worktree: string, title: string, body?: string): Promise<void>;
   /** Adds measured or reported friction to the work item's records (`friction.json`). */
   friction(worktree: string, delta: FrictionDelta): Promise<void>;
+  frictionOf(worktree: string): Promise<Friction | null>;
 };
 
 export const MAX_BUILD_CYCLES = 6;
@@ -307,6 +312,9 @@ export const LaneState = z.object({
   terms: z.array(z.unknown()).optional(),
   /** The commit that added them, once pushed. */
   adrCommit: z.string().optional(),
+  reliedOn: z.array(z.string()).optional(),
+  prSections: z.record(z.string(), z.string()).optional(),
+  sensitive: z.array(z.string()).optional(),
   /** The coder's last reply: why it stopped, what it skipped. Shown on the card. */
   coderReply: z.string().optional(),
   /** The approved plan's steps, one coder call each: its own numbered ones, or the planner's split of it. */
@@ -574,12 +582,8 @@ export function createFastLane(ops: Ops) {
   };
 
   /** The base branch's ADRs, terms and catalog as prompt sections, `use` saying what to do with the catalog. */
-  const knowledgeText = async (at: string, use: string) => {
-    const known = await ops.knowledge(at);
-    return [adrSection(known.adrs), docsSection(known, use)]
-      .filter(Boolean)
-      .join("\n\n");
-  };
+  const knowledgeText = (known: Awaited<ReturnType<Ops["knowledge"]>>, use: string) =>
+    [adrSection(known.adrs), docsSection(known, use)].filter(Boolean).join("\n\n");
 
   /** One agent call; what the agent says slowed it down goes into the item's friction. */
   const ask = async (
@@ -853,6 +857,7 @@ export function createFastLane(ops: Ops) {
           ...(levelOf(state) === "full" &&
             state.check && { check: { ...state.check, approved: true } }),
           plan: suspendData.plan as Plan,
+          reliedOn: (suspendData.reliedOn as string[] | undefined) ?? [],
           steps: undefined,
           stepsDone: 0,
           answers: [],
@@ -1418,8 +1423,10 @@ export function createFastLane(ops: Ops) {
       }
 
       // The approved check's assumptions are requirements, in words; the coder never sees the check.
+      const known = await ops.knowledge(state.baseline);
+
       const knowledge = [
-        await knowledgeText(state.baseline, PRIMITIVES_USE.code),
+        knowledgeText(known, PRIMITIVES_USE.code),
         levelOf(state) === "full" && state.check?.approved
           ? assumptionsSection(state.check.assumptions)
           : "",
@@ -1508,10 +1515,17 @@ export function createFastLane(ops: Ops) {
             state.decisions,
             undefined,
             knowledge,
+            known.prTemplate,
           ),
         );
 
         replies.push(reply);
+
+        const written = parsePrSections(
+          reply,
+          coderSections(known.prTemplate).map((p) => p.heading),
+        );
+
         const { files } = await ops.inspect(state.worktree);
         const rerun = parseUnfinished(reply, steps.length);
 
@@ -1533,6 +1547,7 @@ export function createFastLane(ops: Ops) {
           stepsDone: steps.length,
           rerun,
           coderReply: replies.join("\n\n").slice(-6000),
+          prSections: { ...state.prSections, ...written },
         };
         await setState(state);
       }
@@ -1653,7 +1668,7 @@ export function createFastLane(ops: Ops) {
       const call = (prompt: string) => ask(state, "review", prompt);
 
       const knowledge = [
-        await knowledgeText(state.baseline, PRIMITIVES_USE.review),
+        knowledgeText(await ops.knowledge(state.baseline), PRIMITIVES_USE.review),
         diffSection(await ops.diff(state.worktree)),
       ]
         .filter(Boolean)
@@ -1832,6 +1847,7 @@ export function createFastLane(ops: Ops) {
           await setState({
             ...state,
             approvedDigest: digest,
+            sensitive,
             proposedPrimitives: [],
             primitives: [
               ...(state.primitives ?? []),
@@ -2113,13 +2129,18 @@ export function createFastLane(ops: Ops) {
           );
       }
 
-      const body = draftPrBody({
+      const body = prBody((await ops.knowledge(state.baseline)).prTemplate, {
         issue: state.issue!,
         plan: state.plan!,
         report: state.uatReport,
         uatRun: state.uatRun,
         lowNotes: state.lowNotes,
         level: levelOf(state),
+        written: state.prSections,
+        sensitive: state.sensitive,
+        reliedOn: state.reliedOn,
+        adrs: state.adrs,
+        friction: await ops.frictionOf(state.worktree).catch(() => null),
       });
 
       const prUrl =

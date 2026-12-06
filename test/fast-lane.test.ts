@@ -2,7 +2,7 @@
 // A new factory (Mastra instance) per command, sharing one database file, mirrors one `fx` process per command.
 import "./workflow-profile.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -12,6 +12,8 @@ import { card } from "../src/board.ts";
 import { createFactory, laneState, resume, runIdFor, stackState, start, view } from "../src/runs.ts";
 import type { StackOps } from "../src/stack.ts";
 import { config } from "../src/config.ts";
+
+const PR_TEMPLATE = readFileSync(new URL("../templates/pr.md", import.meta.url), "utf8");
 
 /** Where the board shows a run. */
 const pick = (c: { column: string; kind: string; status: string } | null) =>
@@ -211,6 +213,7 @@ function fakeWorld() {
     friction: async (_worktree, delta) => {
       world.friction = addFriction(world.friction, delta);
     },
+    frictionOf: async () => world.friction,
     checkSkills: async (_wt, skills) => {
       calls.push(`skills ${skills.length}`);
     },
@@ -221,7 +224,7 @@ function fakeWorld() {
     removeWorktree: async (worktree) => {
       calls.push(`remove ${worktree}`);
     },
-    knowledge: async () => ({ adrs: world.adrs, adrTemplate: "# NNNN: Short title", primitives: world.primitives, retired: world.retired, context: world.context, retiredTerms: world.retiredTerms }),
+    knowledge: async () => ({ adrs: world.adrs, adrTemplate: "# NNNN: Short title", prTemplate: PR_TEMPLATE, primitives: world.primitives, retired: world.retired, context: world.context, retiredTerms: world.retiredTerms }),
     commitAdrs: async (_wt, drafts, primitives, terms, item) => {
       calls.push("adrs");
       world.committedFor.push(item);
@@ -357,7 +360,7 @@ test("acceptance off: no UAT; the change is delivered after its approval and the
   assert.deepEqual(world.uatRegression, []);
   assert.ok(calls.includes("push"));
   assert.ok(world.history.includes("UAT skipped"));
-  assert.match(prBody, /## Verification\n- Not acceptance-tested: acceptance is off for this item\./);
+  assert.match(prBody, /## Verification\n\n- Not acceptance-tested: acceptance is off for this item\./);
   assert.equal((await card(fx(), id))!.lane!.acceptance!.level, "off");
 });
 
