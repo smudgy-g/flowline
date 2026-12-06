@@ -77,7 +77,7 @@ test("friction on the board: scopes default from the kind, the human re-marks on
       body: JSON.stringify(body),
     });
 
-  const all = await (await app.request("/board/friction")).json();
+  const all = await (await app.request("/api/friction")).json();
   assert.deepEqual(
     all.items.map((i: any) => i.item),
     ["12-orders"],
@@ -89,12 +89,12 @@ test("friction on the board: scopes default from the kind, the human re-marks on
 
   // Only Flowline's friction is offered to Flowline, and its text carries no project paths.
   assert.equal(
-    (await app.request("/board/friction/12-orders/0/issue")).status,
+    (await app.request("/api/friction/12-orders/0/issue")).status,
     409,
   );
 
   const preview = await (
-    await app.request("/board/friction/12-orders/1/issue")
+    await app.request("/api/friction/12-orders/1/issue")
   ).json();
 
   assert.equal(preview.title, "Friction: tooling reported by the reviewer");
@@ -102,16 +102,16 @@ test("friction on the board: scopes default from the kind, the human re-marks on
   assert.match(preview.body, /2 check rounds/);
 
   assert.equal(
-    (await post("/board/friction/12-orders/1/scope", { scope: "project" }))
+    (await post("/api/friction/12-orders/1/scope", { scope: "project" }))
       .status,
     200,
   );
   assert.equal(
-    (await app.request("/board/friction/12-orders/1/issue")).status,
+    (await app.request("/api/friction/12-orders/1/issue")).status,
     409,
   );
 
-  const created = await post("/board/friction/12-orders/0/item");
+  const created = await post("/api/friction/12-orders/0/item");
   assert.deepEqual(await created.json(), { id: "77" });
   const call = JSON.parse(readFileSync(asked, "utf8"));
   assert.deepEqual(call.argv, ["create", "task"]);
@@ -124,10 +124,10 @@ test("friction on the board: scopes default from the kind, the human re-marks on
   assert.equal(saved.reported[0].workItem, "77");
   assert.equal(saved.reported[1].scope, "project");
   assert.equal(
-    (await post("/board/friction/12-orders/0/item")).status,
+    (await post("/api/friction/12-orders/0/item")).status,
     409,
     "an entry makes one item",
   );
-  assert.equal((await post("/board/friction/12-orders/5/item")).status, 404);
-  assert.equal((await post("/board/friction/..%2Fx/0/item")).status, 404);
+  assert.equal((await post("/api/friction/12-orders/5/item")).status, 404);
+  assert.equal((await post("/api/friction/..%2Fx/0/item")).status, 404);
 });

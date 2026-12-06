@@ -45,7 +45,7 @@ test('an attached server records its port like a background one, and forgets it 
 
   const saved = JSON.parse(await readFile(record, 'utf8'));
   assert.equal(saved.port, port);
-  assert.deepEqual(await (await fetch(`http://127.0.0.1:${port}/board/_identity`)).json(), { identity: saved.identity, pid: child.pid });
+  assert.deepEqual(await (await fetch(`http://127.0.0.1:${port}/api/_identity`)).json(), { identity: saved.identity, pid: child.pid });
   const exited = new Promise(resolve => child.once('exit', resolve));
   child.kill('SIGINT');
   await exited;
@@ -78,12 +78,10 @@ test('background boards are per-project; stopping one never stops another or an 
   const firstPort = Number(first.match(/localhost:(\d+)\//)?.[1]);
   const secondPort = Number(second.match(/localhost:(\d+)\//)?.[1]);
   assert.ok(firstPort && secondPort && firstPort !== secondPort, `${first}\n${second}`);
-  const board = `http://127.0.0.1:${firstPort}/board`;
+  const board = `http://127.0.0.1:${firstPort}`;
   const html = await (await fetch(`http://127.0.0.1:${firstPort}/`)).text();
-  const old = await fetch(`${board}?peers=w2:4112`, { redirect: 'manual' });
-  assert.equal(old.headers.get('location'), '/?peers=w2:4112');
-  assert.match(html, /href="\/board\/style\.css"/);
-  assert.match(html, /src="\/board\/app\.js"/);
+  assert.match(html, /href="\/style\.css"/);
+  assert.match(html, /src="\/app\.js"/);
   const css = await fetch(`${board}/style.css`);
   assert.match(css.headers.get('content-type') ?? '', /^text\/css/);
   assert.match(await css.text(), /--bg:/);
@@ -92,18 +90,18 @@ test('background boards are per-project; stopping one never stops another or an 
   const script = await js.text();
   assert.ok(script.includes(`data.repo === "${a.split('/').at(-1)}"`));
   assert.ok(!script.includes('{{repo}}') && !script.includes('{{base}}') && !script.includes('{{templates}}'));
-  const diffPage = await fetch(`${board}/diff/1/page`);
+  const diffPage = await fetch(`${board}/diff/1`);
   assert.match(diffPage.headers.get('content-type') ?? '', /^text\/html/);
   assert.match(await diffPage.text(), /fetch\(source\)/);
-  assert.match(await (await fetch(`http://127.0.0.1:${secondPort}/board/app.js`)).text(),
+  assert.match(await (await fetch(`http://127.0.0.1:${secondPort}/app.js`)).text(),
     new RegExp(`data.repo === "${b.split('/').at(-1)}"`));
   assert.match(await run(a, 'start'), /Already running/);
   await run(a, 'stop');
-  assert.equal((await fetch(`http://127.0.0.1:${secondPort}/board/_identity`)).status, 200);
+  assert.equal((await fetch(`http://127.0.0.1:${secondPort}/api/_identity`)).status, 200);
   // A stale/forged record cannot signal a PID it doesn't own.
   const record = join(a, 'state/board.json');
   const owner = JSON.parse(await readFile(join(b, 'state/board.json'), 'utf8'));
   await writeFile(record, JSON.stringify({ ...owner, identity: 'not-the-board-token' }));
   assert.match(await run(a, 'stop'), /No server running/);
-  assert.equal((await fetch(`http://127.0.0.1:${secondPort}/board/_identity`)).status, 200);
+  assert.equal((await fetch(`http://127.0.0.1:${secondPort}/api/_identity`)).status, 200);
 });

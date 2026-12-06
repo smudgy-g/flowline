@@ -19,7 +19,7 @@ export async function owned(): Promise<Record | null> {
   if (!record || !Number.isInteger(record.port) || !Number.isInteger(record.pid) || !record.identity) return null;
 
   try {
-    const response = await fetch(`http://127.0.0.1:${record.port}/board/_identity`, { signal: AbortSignal.timeout(1500) });
+    const response = await fetch(`http://127.0.0.1:${record.port}/api/_identity`, { signal: AbortSignal.timeout(1500) });
     const actual = await response.json() as { identity: string; pid: number };
     return actual.identity === record.identity && actual.pid === record.pid ? record : null;
   } catch { return null; }

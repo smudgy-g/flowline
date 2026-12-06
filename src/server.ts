@@ -28,7 +28,7 @@ export async function startBoard(
   app.use("*", cors({ origin: BOARD_ORIGINS }));
 
   if (identity)
-    app.get("/board/_identity", (c) => c.json({ identity, pid: process.pid }));
+    app.get("/api/_identity", (c) => c.json({ identity, pid: process.pid }));
 
   // Mastra's ApiRoute union hides `handler` from the type, but a registered route always carries one.
   for (const route of (factory.getServer()?.apiRoutes ?? []) as Array<{
