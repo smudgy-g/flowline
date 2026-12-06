@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Local tracker: work items are Markdown files in the target repo, no account and no network (docs/tracker.md).
 //
-//   .factory/items/<id>.md        the item: ### Why, ### Outcome, ### Acceptance, ### Lane (a stack: ### PRs in order), then ## comment sections
+//   .factory/items/<id>.md        the item: ### Why, ### Outcome, ### Acceptance, ### Lane (a stack: ### PRs in order), ### Type, then ## comment sections
 //   .factory/items/<id>.closed    closed, with the closing note
 //   .factory/claims/<id>          the factory that holds it
 //   .factory/delivered/<id>.md    what a finished change proposes
@@ -46,6 +46,13 @@ const parts = text => {
   return { body: body.trim(), comments: comments.map(c => c.trim()).filter(Boolean) }
 }
 
+const TYPES = ['feature', 'bug', 'chore']
+
+const typeOf = text => {
+  const t = parts(text).body.match(/^###\s+Type\s*\n\s*(\w+)/m)?.[1].toLowerCase()
+  return TYPES.includes(t) ? t : undefined
+}
+
 const stdin = () => { try { return readFileSync(0, 'utf8') } catch { return '' } }
 
 const say = value => process.stdout.write(JSON.stringify(value))
@@ -64,7 +71,7 @@ switch (verb) {
       .sort()
       .map(n => {
         const text = read(n)
-        return { id: n, title: title(text), url: url(n), stack: /^###\s+PRs in order\s*$/m.test(text) }
+        return { id: n, title: title(text), url: url(n), stack: /^###\s+PRs in order\s*$/m.test(text), type: typeOf(text) }
       }))
     break
   }
@@ -77,7 +84,7 @@ switch (verb) {
     const text = read(n)
     const { body, comments } = parts(text)
     // Local files have one author by construction: whoever can write the repo.
-    say({ id: n, title: title(text), body: [body, ...comments].join('\n\n---\n\n'), url: url(n), author: 'local', comments })
+    say({ id: n, title: title(text), body: [body, ...comments].join('\n\n---\n\n'), url: url(n), author: 'local', comments, type: typeOf(text) })
     break
   }
 
@@ -118,13 +125,16 @@ switch (verb) {
 
     if (!['task', 'child'].includes(kind)) throw new Error(`Unknown item kind: ${kind}`)
 
-    const { title: heading, body, parent } = JSON.parse(stdin())
+    const { title: heading, body, parent, type } = JSON.parse(stdin())
+
+    if (type !== undefined && !TYPES.includes(type)) throw new Error(`Unknown item type: ${type}`)
+
     const taken = new Set(readdirSync(dir('items')).map(f => basename(f, '.md')))
     const stem = slug(heading)
     let n = stem
     for (let i = 2; taken.has(n); i++) n = `${stem}-${i}`
     // A child is not startable on its own: its stack hands it to the lane.
-    writeFileSync(itemFile(n), `# ${heading}\n\n${parent ? `Parent: ${parent}\n\n` : ''}${body.trim()}\n`)
+    writeFileSync(itemFile(n), `# ${heading}\n\n${parent ? `Parent: ${parent}\n\n` : ''}${body.trim()}\n${type ? `\n### Type\n\n${type[0].toUpperCase()}${type.slice(1)}\n` : ''}`)
 
     if (parent) writeFileSync(join(dir('claims'), n), `stack-${parent}`)
 

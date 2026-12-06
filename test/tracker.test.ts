@@ -17,6 +17,46 @@ test('the client rejects a reply the lane could not trust', async () => {
   assert.deepEqual(await t('{"state":"accepted"}').delivered('u'), { state: 'accepted' });
 });
 
+test('an item type is optional and only feature, bug or chore', async () => {
+  const t = (out: string) => trackerClient(async () => out);
+  const item = '"id":"7","title":"x","body":"","url":"","author":"a"';
+  assert.equal((await t(`{${item},"type":"bug"}`).read('7')).type, 'bug');
+  assert.equal((await t(`{${item}}`).read('7')).type, undefined);
+  await assert.rejects(t(`{${item},"type":"epic"}`).read('7'), /unusable/);
+  assert.equal((await t('[{"id":"7","title":"x","url":"","type":"chore"}]').list())[0].type, 'chore');
+});
+
+test('GitHub types are labels: bug wins, then feature, and create adds the label', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'tracker-github-type-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const fake = join(root, 'gh');
+  await writeFile(fake, `#!/usr/bin/env node
+const fs = require('node:fs');
+const [verb, action] = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(join(root, 'calls'))}, process.argv.slice(2).join(' ') + '\\n');
+const labels = [{name:'enhancement'},{name:'bug'},{name:'factory'}];
+if (verb === 'issue' && action === 'create') console.log('https://github.com/team/repo/issues/42');
+else if (verb === 'issue' && action === 'list') console.log(JSON.stringify(process.argv.includes('factory-stack') ? [] : [{number:42,title:'Theme',url:'u',labels}]));
+else if (verb === 'issue' && action === 'view') console.log(JSON.stringify({number:42,title:'Theme',body:'b',url:'u',state:'OPEN',author:{login:'tester'},comments:[],labels:[{name:'enhancement'}]}));
+else if (verb === 'api' && action === 'user') console.log('tester');
+else if (verb === 'label' && action === 'create') {}
+else process.exit(1);
+`);
+  await chmod(fake, 0o755);
+  const adapter = join(import.meta.dirname, '../trackers/github.mjs');
+
+  const github = trackerClient(async (argv, stdin) => execFileSync('node', [adapter, ...argv], {
+    input: stdin, encoding: 'utf8', env: { ...process.env, PATH: `${root}:${process.env.PATH}`, FACTORY_REPO: 'team/repo', FACTORY_BASE: 'main' },
+  }));
+
+  assert.equal((await github.list())[0].type, 'bug');
+  assert.equal((await github.read('42')).type, 'feature');
+  await github.create('task', { title: 'Tidy', body: 'b', type: 'chore' });
+  const calls = await readFile(join(root, 'calls'), 'utf8');
+  assert.match(calls, /^label create chore .*--force$/m);
+  assert.match(calls, /^issue create .*--label factory --label chore$/m);
+});
+
 test('GitHub issue numbers cross the tracker boundary as string ids', async t => {
   const root = await mkdtemp(join(tmpdir(), 'tracker-github-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -25,7 +65,7 @@ test('GitHub issue numbers cross the tracker boundary as string ids', async t =>
 const [verb, action] = process.argv.slice(2);
 if (verb === 'issue' && action === 'create') console.log('https://github.com/team/repo/issues/42');
 else if (verb === 'issue' && action === 'list') console.log(JSON.stringify(process.argv.includes('factory-stack') ? [] : [{number:42,title:'Theme',url:'https://github.com/team/repo/issues/42',labels:[]}]));
-else if (verb === 'issue' && action === 'view') console.log(JSON.stringify({number:42,title:'Theme',body:'Theme follows system',url:'https://github.com/team/repo/issues/42',state:'OPEN',author:{login:'tester'},comments:[]}));
+else if (verb === 'issue' && action === 'view') console.log(JSON.stringify({number:42,title:'Theme',body:'Theme follows system',url:'https://github.com/team/repo/issues/42',state:'OPEN',author:{login:'tester'},comments:[],labels:[]}));
 else if (verb === 'api' && action === 'user') console.log('tester');
 else process.exit(1);
 `);
@@ -75,6 +115,13 @@ test('the local adapter keeps items in the repo, claims exclusively and accepts 
   const child = await local.create('child', { title: 'Member one', body: 'First PR.', parent: 'health' });
   assert.equal(child.id, 'member-one');
   assert.deepEqual((await local.list()).map(i => i.id), ['health'], 'a stack member is not startable on its own');
+
+  const typed = await local.create('task', { title: 'Fix the footer', body: '### Why\n\nIt overlaps.', type: 'bug' });
+  assert.match(await readFile(join(root, `.factory/items/${typed.id}.md`), 'utf8'), /### Why\n\nIt overlaps\.\n\n### Type\n\nBug\n$/);
+  assert.equal((await local.list()).find(i => i.id === typed.id)?.type, 'bug');
+  await local.section(typed.id, 'Type', 'Chore');
+  assert.equal((await local.read(typed.id)).type, 'chore', 'a changed type is read live');
+  assert.equal((await local.read('health')).type, undefined);
 
   const { url } = await local.deliver('health-endpoint', 'main', 'Add /healthz', 'The change.');
   assert.deepEqual(await local.delivered(url), { state: 'open' });
