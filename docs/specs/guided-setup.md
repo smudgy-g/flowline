@@ -11,10 +11,10 @@ A first real setup (a pnpm client plus a uv server) took a sandbox script, PATH,
 Decided 2026-12-03:
 
 - `flowline setup` runs every step in order and stops only where it needs you; each step is also its own command, and the same steps are offered over MCP.
-- You can choose several coding agents; each role (planner, coder, review, tester) gets a model from the chosen agents' models.
+- Replaced on 2026-12-07 by "Pi is the only agent": ~~You can choose several coding agents; each role (planner, coder, review, tester) gets a model from the chosen agents' models.~~ Roles still each get a model, now from the signed-in providers' models.
 - `.factory/config.json` holds the team default and each machine can override it.
 - The prompts use `@clack/prompts`.
-- Each agent signs in with an API key or a subscription, Claude Code's subscription taking one extra `/login` step.
+- Replaced on 2026-12-07 by "Pi is the only agent": ~~Each agent signs in with an API key or a subscription, Claude Code's subscription taking one extra `/login` step.~~
 
 Decided 2026-12-07:
 

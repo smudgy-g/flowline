@@ -37,6 +37,20 @@ These go to [limits.md](../limits.md) once built.
 
 From the [spike](../sandboxes.md#sandbox-templates): about 11 s to start a sandbox from the template, against about 47 s cold; about 65 s to build a template once; about 880 MB of disk per template.
 
+## Build order
+
+Proposed by the assistant, to be confirmed by the developer before building. Each slice is its own commit and ends with `pnpm run check` passing.
+
+1. Pin Pi and build the project template (decisions 5, 6): the template built in sandbox setup, rebuild triggers, pruning, a non-interactive save, and the check that the kit has Node.
+2. The runner inside the item's sandbox (decisions 3, 10, 11, 12, 15): read-only mounts (install, readable, history, the project's `.git`), settings passed as environment variables instead of importing `config`, `check` running commands directly, the 64,000 output cap, and the remote-URL token check.
+3. Credentials through sandbox-scoped sbx secrets (decision 7).
+4. Bash for all roles and the extended host `inspect` (decision 8).
+5. Gates in a fresh sandbox, removing `checked-tree` (decision 13).
+6. The tester's own sandbox (decision 14).
+7. Sandbox and project setup at the start of the run, before the planner (decision 9).
+
+Trying a real run end to end needs a working model. The projects' configured models may be empty, so ask the developer which model and credentials to use before any end-to-end try; never pick a stored login yourself.
+
 ## Open
 
 No design points are open. In implementation: a non-interactive `sbx template save` (decision 5).
