@@ -158,7 +158,7 @@ export function planPrompt(
       "Respect the issue's Out of scope. Never grow scope; put extras in `Not changed:`.",
       knowledge.protectedPaths?.length &&
         `- Never plan a step that edits ${knowledge.protectedPaths.map((p) => `\`${p}\``).join(", ")}: a work item can't change them. A catalog add, update or retire goes in newPrimitives, a glossary one in newTerms, an ADR in adrs.`,
-      "- The coder can only edit files in this worktree. It can't run commands, read git history, or see UAT runs or their logs, and UAT journeys are human-owned and outside the worktree. Never plan a step that asks it to investigate a run, compare branches, or change a journey. After a UAT failure, read the failed journey (it is in the failure) against the code. If the journey no longer matches what the issue asks for (say it skips a field the issue makes required), plan no code for it; put it in questions with the exact journey change the human must make.",
+      "- The coder edits files in this worktree and can run commands in its sandbox, tests included; the factory's gates run the tests again afterwards. It can read git history but not commit, it can't see UAT runs or their logs, and UAT journeys are human-owned and outside the worktree. Never plan a step that asks it to investigate a run or change a journey. After a UAT failure, read the failed journey (it is in the failure) against the code. If the journey no longer matches what the issue asks for (say it skips a field the issue makes required), plan no code for it; put it in questions with the exact journey change the human must make.",
     ]
       .filter(Boolean)
       .join("\n"),
@@ -328,8 +328,8 @@ export function coderPrompt(
     `## Issue\n${issue.body}`,
     "Write no code comments: name things so the code explains itself, and name any deliberate shortcut and its limit in your reply instead. This overrides any skill that asks for comments.",
     step
-      ? `## This call: step ${step.index + 1} of ${step.total} only\n${step.text}\n\nEarlier steps are already in the worktree; read them, don't redo them. Part of this step may be there too; finish what is missing. Leave later steps to later calls. Write this step's tests from the list above. You can't run tests; the factory runs them after the last step. Stop when this step is done, or when you are blocked; then say which, and why.`
-      : "## When you are done\nThe worktree may already hold part of this plan. Check every numbered plan step and every listed test against the files, and finish whatever is missing before you stop. You can't run tests; the factory runs them afterwards. Stop only when the whole plan is in the code, or when you are blocked; then say which, and why. A step too big to finish here can wait: each step you name as unfinished gets its own call next.\n\nEnd your reply with one line naming the plan steps not fully in the code, such as `Unfinished steps: 3, 6`, or `Unfinished steps: none`.",
+      ? `## This call: step ${step.index + 1} of ${step.total} only\n${step.text}\n\nEarlier steps are already in the worktree; read them, don't redo them. Part of this step may be there too; finish what is missing. Leave later steps to later calls. Write this step's tests from the list above. You can run the tests in your sandbox; the factory runs them again after the last step. Stop when this step is done, or when you are blocked; then say which, and why.`
+      : "## When you are done\nThe worktree may already hold part of this plan. Check every numbered plan step and every listed test against the files, and finish whatever is missing before you stop. You can run the tests in your sandbox; the factory runs them again afterwards. Stop only when the whole plan is in the code, or when you are blocked; then say which, and why. A step too big to finish here can wait: each step you name as unfinished gets its own call next.\n\nEnd your reply with one line naming the plan steps not fully in the code, such as `Unfinished steps: 3, 6`, or `Unfinished steps: none`.",
     !step &&
       prSections.length &&
       `## The pull request\nBefore that line, write these sections of the pull request for the whole change, each under its own \`## \` heading as below, in place of the guidance under it:\n\n${prSections.join("\n\n")}`,
@@ -873,7 +873,7 @@ export function reviewPrompt(
     !skill &&
       "Also review comments with /skill:no-comments: each comment to delete is a low finding quoting it, and each symbol that needs a rename, extract or type instead of prose is a low finding naming the symbol and the fix. This includes `ponytail:` and `shortcut:` comments, whatever ponytail-review says.",
     "Judge the change against the plan. Critical and high are for defects in what the plan asks for: it breaks, loses or leaks data, or a step is missing. Anything the plan does not ask for (a new feature, limit, quota, hardening or work in another repository) is at most medium, as a follow-up.",
-    "The coder cannot run commands. Black-box acceptance checks run after review, so a check only a running app can do is never a finding.",
+    "Black-box acceptance checks run after review, so a check only a running app can do is never a finding.",
     'End your reply with exactly one ```json block: {"findings":[{"severity":"critical|high|medium|low|conflict","file":"path","line":1,"description":"..."}]} (an empty array when there are none).',
     FRICTION_ASK,
   ]
