@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import './workflow-profile.ts';
-import { sandboxClient } from '../src/sandbox.ts';
+import { admit, itemSandbox, sandboxClient } from '../src/sandbox.ts';
 import { templateTag } from '../src/kit.ts';
 
 test('offline lifecycle; preserve argv and status; invalid ids, absent VMs and full workers fail closed', async t => {
@@ -47,18 +47,20 @@ test('offline lifecycle; preserve argv and status; invalid ids, absent VMs and f
   assert.throws(()=>s.publish('../escape',5173),/Invalid/);
 });
 
-test('the template tag follows the kit, setup and lockfiles only; pruning keeps the current template', async () => {
+test('the template tag follows the kit, setup, env and lockfiles only; pruning keeps the current template', async () => {
   const tree = (lock: string, script: string, other: string) =>
     [`100644 blob ${lock}\tweb/pnpm-lock.yaml`, `100644 blob ${script}\t.factory/sandbox-setup.sh`, `100644 blob ${other}\tsrc/a.ts`, ''].join('\0');
 
   const setup = [['bash', './.factory/sandbox-setup.sh']];
-  const tag = templateTag('k:1', setup, tree('a', 'b', 'c'));
+  const env = { CI: 'true' };
+  const tag = templateTag('k:1', setup, env, tree('a', 'b', 'c'));
   assert.match(tag, /^[0-9a-f]{16}$/);
-  assert.equal(templateTag('k:1', setup, tree('a', 'b', 'z')), tag);
-  assert.notEqual(templateTag('k:1', setup, tree('x', 'b', 'c')), tag);
-  assert.notEqual(templateTag('k:1', setup, tree('a', 'x', 'c')), tag);
-  assert.notEqual(templateTag('k:2', setup, tree('a', 'b', 'c')), tag);
-  assert.notEqual(templateTag('k:1', [['bash', 'other.sh']], tree('a', 'b', 'c')), tag);
+  assert.equal(templateTag('k:1', setup, env, tree('a', 'b', 'z')), tag);
+  assert.notEqual(templateTag('k:1', setup, env, tree('x', 'b', 'c')), tag);
+  assert.notEqual(templateTag('k:1', setup, env, tree('a', 'x', 'c')), tag);
+  assert.notEqual(templateTag('k:1', setup, { CI: 'false' }, tree('a', 'b', 'c')), tag);
+  assert.notEqual(templateTag('k:2', setup, env, tree('a', 'b', 'c')), tag);
+  assert.notEqual(templateTag('k:1', [['bash', 'other.sh']], env, tree('a', 'b', 'c')), tag);
 
   const calls: string[][] = [];
 
@@ -79,4 +81,32 @@ test('the template tag follows the kit, setup and lockfiles only; pruning keeps 
     ['docker.io/library/flowline-p:aaa', 'docker.io/library/sandbox-kit-assembled:1']);
   await s.saveTemplate('template-bbb', 'flowline-p:bbb');
   assert.deepEqual(calls.slice(-2), [['stop', 'fx-template-bbb'], ['template', 'save', 'fx-template-bbb', 'flowline-p:bbb']]);
+});
+
+test('cleanup reads item sandboxes, never template builds', () => {
+  assert.deepEqual([...itemSandbox('fx-42-test')!].slice(1), [undefined, '42-test']);
+  assert.deepEqual([...itemSandbox('fx-uat-42-test')!].slice(1), ['uat-', '42-test']);
+  assert.equal(itemSandbox('fx-template-0123456789abcdef'), null);
+  assert.equal(itemSandbox('other'), null);
+});
+
+test('the template tag follows every common lockfile, anywhere in the tree', () => {
+  const tree = (path: string, blob: string) => `100644 blob ${blob}\t${path}\0`;
+  for (const path of ['package-lock.json', 'api/Cargo.lock', 'a/b/uv.lock', 'requirements-dev.txt', 'ios/Podfile.lock', 'flake.lock'])
+    assert.notEqual(templateTag('k', [], {}, tree(path, 'a')), templateTag('k', [], {}, tree(path, 'b')), path);
+  for (const path of ['src/a.lock', 'notes.txt', 'package.json'])
+    assert.equal(templateTag('k', [], {}, tree(path, 'a')), templateTag('k', [], {}, tree(path, 'b')), path);
+});
+
+test('a second template build waits for the first, then reuses it', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'factory-lock-')); t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, 'template.lock');
+  let built = 0;
+
+  const build = () => admit(file, async () => { if (!built) { await new Promise(r => setTimeout(r, 100)); built++; }
+
+ return built; }, 10);
+
+  assert.deepEqual(await Promise.all([build(), build()]), [1, 1]);
+  assert.equal(built, 1);
 });

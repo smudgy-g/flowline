@@ -13,21 +13,51 @@ export const pinned = (kit: string) =>
   /@sha256:[0-9a-f]{64}$/.test(kit) ||
   /:(?!latest$)[\w][\w.-]*$/.test(kit.split("/").pop() ?? "");
 
-export const templateTag = (kit: string, setup: string[][], tree: string) => {
+const LOCKFILES = [
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+  "bun.lock",
+  "bun.lockb",
+  "deno.lock",
+  "Cargo.lock",
+  "go.sum",
+  "Gemfile.lock",
+  "poetry.lock",
+  "uv.lock",
+  "Pipfile.lock",
+  "pdm.lock",
+  "composer.lock",
+  "mix.lock",
+  "pubspec.lock",
+  "Podfile.lock",
+  "Package.resolved",
+  "packages.lock.json",
+  "gradle.lockfile",
+  "flake.lock",
+];
+
+const lockfile = (path: string) => {
+  const name = path.split("/").pop() ?? "";
+  return LOCKFILES.includes(name) || /^requirements.*\.txt$/.test(name);
+};
+
+export const templateTag = (
+  kit: string,
+  setup: string[][],
+  env: Record<string, string>,
+  tree: string,
+) => {
   const scripts = setup.flat().map((arg) => normalize(arg));
 
-  const inputs = tree
-    .split("\0")
-    .filter((entry) => {
-      const path = entry.split("\t")[1] ?? "";
-      return (
-        scripts.includes(path) ||
-        /(?:^|\/)(?:[^/]+\.lockb?|[^/]+-lock\.[a-z]+|go\.sum|packages\.lock\.json)$/.test(path)
-      );
-    });
+  const inputs = tree.split("\0").filter((entry) => {
+    const path = entry.split("\t")[1] ?? "";
+    return scripts.includes(path) || lockfile(path);
+  });
 
   return createHash("sha256")
-    .update(JSON.stringify([kit, setup, inputs]))
+    .update(JSON.stringify([kit, setup, env, inputs]))
     .digest("hex")
     .slice(0, 16);
 };
