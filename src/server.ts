@@ -2,13 +2,12 @@
 // loopback. `flowline server start` runs this.
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
-import { cors } from "hono/cors";
 import { mkdir } from "node:fs/promises";
 import { boardRoutes } from "./board.ts";
 import { config, projectRoot, stateRoot } from "./config.ts";
 import { databaseUrl } from "./database.ts";
 import { realOps, realStackOps, removeAgentCheckouts } from "./ops.ts";
-import { BOARD_ORIGINS, createFactory, laneState, list } from "./runs.ts";
+import { createFactory, laneState, list } from "./runs.ts";
 import { sandbox, staleSandbox } from "./sandbox.ts";
 
 export async function startBoard(
@@ -25,7 +24,6 @@ export async function startBoard(
   );
 
   const app = new Hono();
-  app.use("*", cors({ origin: BOARD_ORIGINS }));
 
   if (identity)
     app.get("/api/_identity", (c) => c.json({ identity, pid: process.pid }));

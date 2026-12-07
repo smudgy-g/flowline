@@ -120,121 +120,30 @@ const overdue = (c) =>
 
 const isTest = (f) => /(?:^|\/)[^/]+\.(?:spec|test)\.[cm]?[jt]sx?$/.test(f);
 
-// Factories this board shows: its own, plus any others tunnelled to the laptop (`?peers=worker2:4112`, remembered;
-// `?peers=` forgets them).
-// Each card keeps where it came from (`at`), so its buttons go back to that factory.
-const peers = (() => {
-  const asked = new URLSearchParams(location.search).get("peers");
-
-  try {
-    if (asked !== null) localStorage.setItem("peers", asked);
-
-    return asked ?? localStorage.getItem("peers") ?? "";
-  } catch {
-    return asked ?? "";
-  }
-})();
-
-const factories = [
-  { at: "" },
-  ...peers
-    .split(",")
-    .map((p) => /^([a-z0-9-]+):(\d+)$/.exec(p.trim()))
-    .filter(Boolean)
-    .map(([, name, port]) => ({ at: `http://localhost:${port}`, name })),
-];
-
-let projectWorkers = [],
-  cards = [],
+let cards = [],
   openId = null,
   allPaused = false,
   shown = "";
 
 async function refresh() {
   try {
-    const results = await Promise.all(
-      factories.map((f) =>
-        fetch(`${f.at}/api/data`)
-          .then((r) => r.json())
-          .then((data) => ({
-            f,
-            data:
-              data.repo === "{{repo}}" && data.base === "{{base}}"
-                ? data
-                : null,
-          }))
-          .catch(() => ({ f, data: null })),
-      ),
-    );
+    const data = await (await fetch("/api/data")).json();
 
-    const up = results.filter((r) => r.data);
-    projectWorkers = up.map(({ f }) => f);
+    if (data.repo !== "{{repo}}" || data.base !== "{{base}}")
+      throw new Error("it serves another project");
 
-    if (!up.length) throw new Error("no factory answered");
+    for (const c of data.cards) c.id = c.issue;
 
-    const many = factories.length > 1;
-
-    const runs = [],
-      issues = new Map();
-
-    for (const { f, data } of up)
-      for (const c of data.cards) {
-        Object.assign(c, {
-          at: f.at,
-          factory: data.factory,
-          id: `${f.at}|${c.issue}`,
-          many,
-        });
-
-        if (c.column !== "Items") runs.push(c);
-        else {
-          const seen = issues.get(c.issue) ?? { ...c, startAt: [] };
-          seen.startAt.push({ at: f.at, factory: data.factory });
-          issues.set(c.issue, seen);
-        }
-      }
-
-    // An issue any factory has a card for isn't one to start.
-    cards = [
-      ...[...issues.values()].filter(
-        (i) => !runs.some((c) => c.issue === i.issue),
-      ),
-      ...runs,
-    ];
-    const data = up[0].data;
-    allPaused = up.every((r) => r.data.allPaused);
+    cards = data.cards;
+    allPaused = data.allPaused;
     const pauseBtn = document.getElementById("pause-all");
     pauseBtn.textContent = allPaused ? "Resume all" : "Pause all";
     pauseBtn.title = allPaused
       ? "Everything is paused: runs stop before their next step."
       : "Runs finish the step they're on, then wait.";
-    // Strike through unavailable peers or peers targeting a different project.
-    document.getElementById("factories").innerHTML = results
-      .map((r) =>
-        r.data
-          ? `the ${esc(r.data.factory)}`
-          : `<s title="not answering">the ${esc(r.f.name ?? "factory")}</s>`,
-      )
-      .join(" · ");
-
-    const down = results
-      .filter((r) => !r.data)
-      .map((r) => r.f.name ?? "this factory");
-
-    document.getElementById("notice").innerHTML = [
-      ...up
-        .filter((r) => r.data.issuesError)
-        .map(
-          (r) =>
-            `Couldn't list work items (${esc(r.data.factory)}): ${esc(r.data.issuesError)}`,
-        ),
-      ...down.map(
-        (n) =>
-          `Can't reach the ${esc(n)} factory: check its tunnel and project configuration.`,
-      ),
-    ]
-      .map((m) => `<div class="notice">${m}</div>`)
-      .join("");
+    document.getElementById("notice").innerHTML = data.issuesError
+      ? `<div class="notice">Couldn't list work items: ${esc(data.issuesError)}</div>`
+      : "";
     render(data.columns);
     document.getElementById("updated").textContent =
       `Updated ${new Date().toLocaleTimeString()}`;
@@ -348,7 +257,7 @@ const cardHtml = (c) => {
 
   return `
   <article class="card ${c.kind}">
-    <div class="card-top">${c.column === "Stacks" ? STACK_ICON : ""}<span>${esc(c.issue)}</span>${since ? `<span>· ${esc(since)}</span>` : ""}${c.url ? `<span>·</span><a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">tracker</a>` : ""}${c.many && c.column !== "Items" ? `<span>· ${esc(c.factory)}</span>` : ""}<span class="col">${esc(c.column)}</span></div>
+    <div class="card-top">${c.column === "Stacks" ? STACK_ICON : ""}<span>${esc(c.issue)}</span>${since ? `<span>· ${esc(since)}</span>` : ""}${c.url ? `<span>·</span><a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">tracker</a>` : ""}<span class="col">${esc(c.column)}</span></div>
     <button class="title" onclick="openCard('${esc(c.id)}')">${esc(c.title)}</button>
     <div class="card-status">${typeChip(c) || (c.column === "Items" ? laneChip(c) : "")}<span class="status">${STATUS_ICON[c.kind] ?? ""}${c.kind === "needs" ? "Needs you: " : ""}${esc(c.status)}${c.sandbox ? ` · Sandbox: ${esc(c.sandbox)}` : ""}</span></div>
   </article>`;
@@ -668,7 +577,7 @@ function detail(c) {
  ${notes.length ? `<h3>Review notes (medium and low, not blocking: send it back if one matters)</h3><ul>${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
  <h3>Changed files · build round ${c.lane?.cycles ?? "?"}</h3>
  <ul class="files">${files.map((f) => `<li id="stat-${esc(f)}"><span>${esc(f)}</span>${sensitive.includes(f) ? '<span class="tag">sensitive</span>' : isTest(f) ? '<span class="tag test">test</span>' : ""}</li>`).join("")}</ul>
- <div class="open-diff"><a class="btn" href="${esc(c.at)}/diff/${esc(c.issue)}" target="_blank">Open the diff</a>${EDITOR && !c.at ? `<button class="btn" onclick="openEditor()">Open in editor</button>` : ""}</div>`,
+ <div class="open-diff"><a class="btn" href="/diff/${esc(c.issue)}" target="_blank">Open the diff</a>${EDITOR ? `<button class="btn" onclick="openEditor()">Open in editor</button>` : ""}</div>`,
  )}${planBlock(c.lane?.plan)}${historyBlock(c)}${stepsBlock(c)}${coderBlock(c)}`,
       decision(
         "Approve change",
@@ -770,14 +679,8 @@ const acceptanceBlock = (c) =>
     ? `<p class="muted">${esc(c.lane.acceptance.note)}</p>`
     : "";
 
-// One button per factory that lists the work item; the first is the default.
 const startButtons = (c, label) =>
-  c.startAt
-    .map(
-      (s, i) =>
-        `<button class="btn${i ? "" : " primary"}" onclick="startItem('${esc(s.at)}', '${esc(c.issue)}')">${label}${c.many ? ` on ${esc(s.factory)}` : ""}</button>`,
-    )
-    .join("");
+  `<button class="btn primary" onclick="startItem('${esc(c.issue)}')">${label}</button>`;
 
 // A run keeps the UAT journeys it started with; when the factory's changed since, approving can move it onto them.
 // One button: empty note approves, a note sends it back. Approve buttons never silently drop typed text.
@@ -820,7 +723,7 @@ async function recreateSandbox() {
     )
   ) {
     // Recreate keeps the error wait on purpose; say so, or the old error reads like a new failure.
-    if (await post(`${c.at}/api/recreate/${c.issue}`, { token: c.token }))
+    if (await post(`/api/recreate/${c.issue}`, { token: c.token }))
       alert(
         "Sandbox recreated and setup passed. The card still shows the earlier error until you press Retry.",
       );
@@ -829,7 +732,7 @@ async function recreateSandbox() {
 
 async function pauseRun(on) {
   const c = opened();
-  await post(`${c.at}/api/pause/${c.issue}`, { on });
+  await post(`/api/pause/${c.issue}`, { on });
 }
 
 // New item and New stack: a form, one field per section. The server writes the sections the lane reads
@@ -941,15 +844,11 @@ async function createItem() {
 async function pauseAll() {
   const btn = document.getElementById("pause-all");
   btn.disabled = true;
-  await Promise.all(
-    projectWorkers.map((f) =>
-      fetch(`${f.at}/api/pause/all`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ on: !allPaused }),
-      }).catch(() => {}),
-    ),
-  );
+  await fetch("/api/pause/all", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ on: !allPaused }),
+  }).catch(() => {});
   btn.disabled = false;
   refresh();
 }
@@ -966,7 +865,7 @@ async function cleanUp(abandon) {
     return;
 
   const c = opened();
-  const done = await post(`${c.at}/api/cleanup/${c.issue}`, { abandon });
+  const done = await post(`/api/cleanup/${c.issue}`, { abandon });
 
   if (done?.behind)
     alert(
@@ -1013,7 +912,7 @@ function openCard(id) {
 
   const reported = c.friction?.reported.length;
   document.getElementById("drawer-body").innerHTML = `
-    <div class="top"><div class="head"><div class="meta">${c.column === "Stacks" ? STACK_ICON : ""}<span>${esc(c.issue)}</span>${since ? `<span>· ${esc(since)}</span>` : ""}${c.url ? `<span>·</span><a href="${esc(c.url)}" target="_blank">work item</a>` : ""}${c.many && c.column !== "Items" ? `<span>· on ${esc(c.factory)}</span>` : ""}</div><h2>${esc(c.title)}</h2><div class="chips">${typeChip(c)}${laneChip(c)}${c.lane?.workItem ? `<span class="chip mono">${esc(c.lane.workItem)}</span>` : ""}</div></div>
+    <div class="top"><div class="head"><div class="meta">${c.column === "Stacks" ? STACK_ICON : ""}<span>${esc(c.issue)}</span>${since ? `<span>· ${esc(since)}</span>` : ""}${c.url ? `<span>·</span><a href="${esc(c.url)}" target="_blank">work item</a>` : ""}</div><h2>${esc(c.title)}</h2><div class="chips">${typeChip(c)}${laneChip(c)}${c.lane?.workItem ? `<span class="chip mono">${esc(c.lane.workItem)}</span>` : ""}</div></div>
 <button class="close" onclick="closeCard()" aria-label="Close">${ICON("M6 6l12 12M18 6L6 18")}</button></div>
     ${stepsBar(c)}<section class="now-box ${c.kind}">${c.kind === "idle" ? "" : `<div class="now-title">${c.kind === "done" ? TICK : (STATUS_ICON[c.kind] ?? "")}${esc(c.status)}</div>`}<div id="item-changed"></div>${body}<div class="now-actions" id="now-actions">${actions}</div></section>${
       tabs.length
@@ -1042,7 +941,7 @@ function openCard(id) {
 async function loadChanged(c) {
   if (!c.lane) return;
 
-  const r = await fetch(`${c.at}/api/changed/${c.issue}`).catch(() => null);
+  const r = await fetch(`/api/changed/${c.issue}`).catch(() => null);
   const changed = r?.ok ? (await r.json()).changed : [];
   const el = document.getElementById("item-changed");
 
@@ -1065,8 +964,8 @@ async function abandonAndRestart() {
 
   const c = opened();
 
-  if (await post(`${c.at}/api/cleanup/${c.issue}`, { abandon: true }))
-    await startItem(c.at, c.issue);
+  if (await post(`/api/cleanup/${c.issue}`, { abandon: true }))
+    await startItem(c.issue);
 }
 
 // A card not yet started shows the work item itself, read through the tracker when opened.
@@ -1075,7 +974,7 @@ async function loadItem(c) {
 
   if (!el) return;
 
-  const r = await fetch(`${c.at}/api/item/${c.issue}`);
+  const r = await fetch(`/api/item/${c.issue}`);
 
   if (r.ok) {
     el.className = "";
@@ -1090,7 +989,7 @@ async function loadLog() {
 
   if (!el || !c) return;
 
-  const text = await (await fetch(`${c.at}/api/log/${c.issue}`)).text();
+  const text = await (await fetch(`/api/log/${c.issue}`)).text();
   const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 20;
   el.innerHTML =
     text
@@ -1123,8 +1022,8 @@ const collapsed = (reported) => {
   return [...first.values()];
 };
 
-function frictionEntry(at, item, e, i, showItem) {
-  const scope = `<select onchange="frictionPost('${esc(at)}', '${esc(item)}', ${i}, 'scope', { scope: this.value })">${Object.entries(
+function frictionEntry(item, e, i, showItem) {
+  const scope = `<select onchange="frictionPost('${esc(item)}', ${i}, 'scope', { scope: this.value })">${Object.entries(
     FRICTION_SCOPES,
   )
     .map(
@@ -1135,14 +1034,14 @@ function frictionEntry(at, item, e, i, showItem) {
 
   const fix = e.workItem
     ? `<span class="muted">work item ${esc(e.workItem)}</span>`
-    : `<button class="btn" onclick="frictionPost('${esc(at)}', '${esc(item)}', ${i}, 'item')">New item</button>`;
+    : `<button class="btn" onclick="frictionPost('${esc(item)}', ${i}, 'item')">New item</button>`;
 
   const send =
     e.scope !== "factory"
       ? ""
       : e.issue
         ? `<a href="${esc(e.issue)}" target="_blank" rel="noopener noreferrer">sent to Flowline</a>`
-        : `<button class="btn" onclick="issuePreview('${esc(at)}', '${esc(item)}', ${i})">Send to Flowline…</button>`;
+        : `<button class="btn" onclick="issuePreview('${esc(item)}', ${i})">Send to Flowline…</button>`;
 
   return `<li><b>${esc(e.kind)}</b> · ${esc(e.role)}${showItem ? ` on ${esc(item)}` : ""}: ${esc(e.text)}<div class="friction-actions">${scope}${fix}${send}</div></li>`;
 }
@@ -1163,7 +1062,6 @@ function frictionBlock(c) {
     )
       .map(([e, i, n]) =>
         frictionEntry(
-          c.at,
           f.item,
           n > 1 ? { ...e, text: `${e.text} (reported ${n} times)` } : e,
           i,
@@ -1195,15 +1093,15 @@ async function frictionView() {
 <button class="close" onclick="closeCard()" aria-label="Close">${ICON("M6 6l12 12M18 6L6 18")}</button></div>
     <div class="content">
 <div class="why">Reported by the agents, grouped by kind. A report is a lead, not a fact; each item's card has Flowline's own measurements. Nothing is fixed until you click.</div>
-${groups.map(([kind, list]) => `<h3>${esc(kind)} · ${list.length}</h3><ul class="friction">${list.map(({ f, e, i }) => frictionEntry("", f.item, e, i, true)).join("")}</ul>`).join("") || '<p class="muted">Nothing reported yet.</p>'}
+${groups.map(([kind, list]) => `<h3>${esc(kind)} · ${list.length}</h3><ul class="friction">${list.map(({ f, e, i }) => frictionEntry(f.item, e, i, true)).join("")}</ul>`).join("") || '<p class="muted">Nothing reported yet.</p>'}
     </div>`;
   document.getElementById("actions").innerHTML = "";
   document.getElementById("overlay").className = "open";
 }
 
-async function frictionPost(at, item, i, action, body = {}) {
+async function frictionPost(item, i, action, body = {}) {
   const r = await fetch(
-    `${at}/api/friction/${encodeURIComponent(item)}/${i}/${action}`,
+    `/api/friction/${encodeURIComponent(item)}/${i}/${action}`,
     {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -1224,10 +1122,8 @@ async function frictionPost(at, item, i, action, body = {}) {
 }
 
 // The exact issue text first, stripped of project content; you can edit it. Created only on the click below.
-async function issuePreview(at, item, i) {
-  const r = await fetch(
-    `${at}/api/friction/${encodeURIComponent(item)}/${i}/issue`,
-  );
+async function issuePreview(item, i) {
+  const r = await fetch(`/api/friction/${encodeURIComponent(item)}/${i}/issue`);
 
   const data = await r.json().catch(() => ({}));
 
@@ -1245,13 +1141,13 @@ async function issuePreview(at, item, i) {
 <label class="field">Body<textarea id="issue-body" rows="16">${esc(data.body)}</textarea></label>
     </div>`;
   document.getElementById("actions").innerHTML =
-    `<button class="btn outline" onclick="closeCard()">Cancel</button><button class="btn primary" onclick="sendIssue('${esc(at)}', '${esc(item)}', ${i})">Create issue</button>`;
+    `<button class="btn outline" onclick="closeCard()">Cancel</button><button class="btn primary" onclick="sendIssue('${esc(item)}', ${i})">Create issue</button>`;
   document.getElementById("overlay").className = "open";
 }
 
-async function sendIssue(at, item, i) {
+async function sendIssue(item, i) {
   const done = await post(
-    `${at}/api/friction/${encodeURIComponent(item)}/${i}/issue`,
+    `/api/friction/${encodeURIComponent(item)}/${i}/issue`,
     {
       title: document.getElementById("issue-title").value,
       body: document.getElementById("issue-body").value,
@@ -1279,7 +1175,6 @@ function closeCard() {
 
 document.addEventListener("keydown", (e) => e.key === "Escape" && closeCard());
 
-// Only this board's own cards: a tunnelled peer's worktree is on another machine.
 const EDITOR = "{{editor}}" === "1";
 
 async function openEditor() {
@@ -1291,7 +1186,7 @@ async function openEditor() {
 
 // The changed files' +/− counts; the diff itself opens on its own page (diff.html).
 async function loadDiff(c) {
-  const text = await (await fetch(`${c.at}/api/diff/${c.issue}`)).text();
+  const text = await (await fetch(`/api/diff/${c.issue}`)).text();
 
   for (const f of text.split(/^(?=diff --git )/m)) {
     const name = (f.match(/^\+\+\+ b\/(.+)$/m) ??
@@ -1340,11 +1235,11 @@ async function act(action) {
         : undefined,
   };
 
-  await post(`${c.at}/api/act/${c.issue}`, body);
+  await post(`/api/act/${c.issue}`, body);
 }
 
-async function startItem(at, item) {
-  await post(`${at}/api/start/${encodeURIComponent(item)}`, {});
+async function startItem(item) {
+  await post(`/api/start/${encodeURIComponent(item)}`, {});
 }
 
 // A card's buttons: its Now box and its footer.
@@ -1360,7 +1255,7 @@ async function openGithubPr() {
 
   try {
     const response = await fetch(
-      `${c.at}/api/github-pr/${encodeURIComponent(c.issue)}`,
+      `/api/github-pr/${encodeURIComponent(c.issue)}`,
       { method: "POST" },
     );
 

@@ -13,7 +13,6 @@ import {
   branchDiff,
   closeIssue,
   localBaseBehind,
-  factoryName,
   installRoot,
   stateRoot,
   newerUatInputs,
@@ -715,7 +714,6 @@ export function boardRoutes(factory: () => Factory) {
           }));
 
         return c.json({
-          factory: factoryName,
           repo: config.repo,
           base: config.base,
           columns: COLUMNS,
