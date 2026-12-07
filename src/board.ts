@@ -536,6 +536,18 @@ export function boardRoutes(factory: () => Factory) {
     return type;
   };
 
+  let allTypes = { at: 0, map: undefined as Map<string, ItemType> | undefined };
+
+  const cachedTypes = async () => {
+    if (Date.now() - allTypes.at > 60_000)
+      allTypes = await tracker.types().then(
+        (list) => ({ at: Date.now(), map: new Map(list.map((i) => [i.id, i.type])) }),
+        () => ({ at: Date.now(), map: undefined }),
+      );
+
+    return allTypes.map;
+  };
+
   let issues = {
     at: 0,
     list: [] as Array<{
@@ -680,7 +692,10 @@ export function boardRoutes(factory: () => Factory) {
           );
         }
 
-        await Promise.all(cards.map(async (c) => (c.type = await cachedType(c.issue))));
+        const types = await cachedTypes();
+        await Promise.all(
+          cards.map(async (c) => (c.type = types ? types.get(c.issue) : await cachedType(c.issue))),
+        );
 
         const waiting = issues.list
           .filter((i) => !cards.some((c) => c.issue === i.number))

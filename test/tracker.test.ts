@@ -24,6 +24,8 @@ test('an item type is optional and only feature, bug or chore', async () => {
   assert.equal((await t(`{${item}}`).read('7')).type, undefined);
   await assert.rejects(t(`{${item},"type":"epic"}`).read('7'), /unusable/);
   assert.equal((await t('[{"id":"7","title":"x","url":"","type":"chore"}]').list())[0].type, 'chore');
+  assert.deepEqual(await t('[{"id":"7","type":"bug"}]').types(), [{ id: '7', type: 'bug' }]);
+  await assert.rejects(t('[{"id":"7"}]').types(), /unusable/);
 });
 
 test('GitHub types are labels: bug wins, then feature, and create adds the label', async t => {
@@ -36,6 +38,7 @@ const [verb, action] = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(join(root, 'calls'))}, process.argv.slice(2).join(' ') + '\\n');
 const labels = [{name:'enhancement'},{name:'bug'},{name:'factory'}];
 if (verb === 'issue' && action === 'create') console.log('https://github.com/team/repo/issues/42');
+else if (verb === 'issue' && action === 'list' && process.argv.includes('--search')) console.log(JSON.stringify([{number:42,labels},{number:43,labels:[{name:'chore'},{name:'enhancement'}]},{number:44,labels:[{name:'chore'}]},{number:45,labels:[]}]));
 else if (verb === 'issue' && action === 'list') console.log(JSON.stringify(process.argv.includes('factory-stack') ? [] : [{number:42,title:'Theme',url:'u',labels}]));
 else if (verb === 'issue' && action === 'view') console.log(JSON.stringify({number:42,title:'Theme',body:'b',url:'u',state:'OPEN',author:{login:'tester'},comments:[],labels:[{name:'enhancement'}]}));
 else if (verb === 'api' && action === 'user') console.log('tester');
@@ -52,6 +55,10 @@ else process.exit(1);
 
   assert.equal((await github.list())[0].type, 'bug');
   assert.equal((await github.read('42')).type, 'feature');
+  await writeFile(join(root, 'calls'), '');
+  assert.deepEqual(await github.types(), [{ id: '42', type: 'bug' }, { id: '43', type: 'feature' }, { id: '44', type: 'chore' }]);
+  assert.equal(await readFile(join(root, 'calls'), 'utf8'),
+    'issue list --repo team/repo --state open --search label:bug,enhancement,chore --limit 1000 --json number,labels\n', 'types is one gh call');
   await github.create('task', { title: 'Tidy', body: 'b', type: 'chore' });
   let calls = await readFile(join(root, 'calls'), 'utf8');
   assert.match(calls, /^label create chore --repo team\/repo --color c5def5 --description .*behaviour$/m);
@@ -129,6 +136,9 @@ test('the local adapter keeps items in the repo, claims exclusively and accepts 
   await local.section(typed.id, 'Type', 'Chore');
   assert.equal((await local.read(typed.id)).type, 'chore', 'a changed type is read live');
   assert.equal((await local.read('health')).type, undefined);
+  await local.create('task', { title: 'Old chore', body: 'Done.', type: 'chore' });
+  await local.close('old-chore', 'Done.');
+  assert.deepEqual(await local.types(), [{ id: typed.id, type: 'chore' }], 'closed and untyped items are left out');
 
   const { url } = await local.deliver('health-endpoint', 'main', 'Add /healthz', 'The change.');
   assert.deepEqual(await local.delivered(url), { state: 'open' });

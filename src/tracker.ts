@@ -93,6 +93,8 @@ export function trackerClient(run: Call = call) {
   return {
     list: () => verb(Listed, ["list"]),
     read: (id: string) => verb(Item, ["read", id]),
+    types: () =>
+      verb(z.array(z.strictObject({ id: ItemId, type: ItemType })), ["types"]),
     claim: (id: string, owner: string) => verb(Ok, ["claim", id, owner]),
     release: (id: string) => verb(Ok, ["release", id]),
     comment: (id: string, text: string) => verb(Ok, ["comment", id], text),

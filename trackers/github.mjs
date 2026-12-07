@@ -68,6 +68,12 @@ switch (verb) {
     break
   }
 
+  case 'types':
+    say(json('issue', 'list', '--repo', repo, '--state', 'open', '--search', `label:${Object.values(TYPE_LABELS).join(',')}`,
+      '--limit', '1000', '--json', 'number,labels')
+      .map(i => ({ id: String(i.number), type: typeOf(i.labels) })).filter(i => i.type))
+    break
+
   case 'claim': {
     const [n, owner] = [id(args[0]), args[1] ?? 'factory']
     const label = `factory:${owner}`
