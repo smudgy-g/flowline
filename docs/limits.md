@@ -45,3 +45,4 @@ What the built features don't do yet, or do with a known corner. [What's not bui
 ## Agents in sandboxes
 
 - Running Flowline from a development checkout (including `npm install --global .`, which links to it) mounts the whole checkout read-only into agent sandboxes, its `.git` and any `.env` included. Use an installed copy instead, for example to build Flowline with Flowline: `npm pack` and install the packed file.
+- A global sbx secret (one `sbx secret ls` shows with scope `(global)`, the default for `sbx secret set` and `set-custom` without `--sandbox`) is shared by sbx with every sandbox, the gates' and other projects' included, outside Flowline's per-sandbox scoping. Flowline sets only sandbox-scoped secrets; remove a global one you don't want agents to use.

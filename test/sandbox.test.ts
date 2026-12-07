@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import './workflow-profile.ts';
-import { admit, itemSandbox, piAuth, placeholder, readOnlyMounts, sandboxClient, secretArgs } from '../src/sandbox.ts';
+import { admit, itemSandbox, piAuth, placeholder, readOnlyMounts, sandboxClient, secretArgs, signedIn } from '../src/sandbox.ts';
 import { homedir } from 'node:os';
 import { templateTag } from '../src/kit.ts';
 
@@ -122,7 +122,7 @@ test('read-only mounts cover Flowline and its Pi however they were installed, wi
   assert.throws(() => readOnlyMounts(`${homedir()}/a/flowline`, `${homedir()}/b/pi`, []), /share no folder/);
 });
 
-test('model credentials: token-shaped placeholders per sandbox, a host command secret for a login, stdin for an API key', () => {
+test('model credentials: token-shaped placeholders per sandbox, host command secrets for logins and API keys, a missing login refused', () => {
   const claude = { provider: 'anthropic', kind: 'oauth' as const, hosts: ['api.anthropic.com'] };
   const codex = { provider: 'openai-codex', kind: 'oauth' as const, hosts: ['chatgpt.com'], accountId: 'acct-1' };
   const router = { provider: 'openrouter', kind: 'api_key' as const, hosts: ['openrouter.ai'] };
@@ -136,7 +136,10 @@ test('model credentials: token-shaped placeholders per sandbox, a host command s
   assert.deepEqual(secretArgs('fx-a', claude, flowline), ['secret', 'set-custom', '--sandbox', 'fx-a', '--host', 'api.anthropic.com',
     '--placeholder', placeholder('fx-a', claude), '--command',
     "'/usr/bin/node' '/opt/flowline/dist/cli.js' pi auth print-bearer-token --provider anthropic --min-expiry 30m", '--refresh', '15m']);
-  assert.deepEqual(secretArgs('fx-a', router, flowline).slice(-3), ['--placeholder', placeholder('fx-a', router), '--value-stdin']);
+  assert.deepEqual(secretArgs('fx-a', router, flowline).slice(-6), ['--placeholder', placeholder('fx-a', router), '--command',
+    "'/usr/bin/node' '/opt/flowline/dist/cli.js' pi auth print-api-key --provider openrouter", '--refresh', '15m']);
+  assert.deepEqual(signedIn([claude, router]), [claude, router]);
+  assert.throws(() => signedIn([claude, { provider: 'openai' }, { provider: 'xai' }]), /use openai, xai, which Pi has no login for\. Run `flowline pi auth login`/);
   assert.throws(() => secretArgs('fx-a', { ...claude, provider: 'a;rm' }, flowline), /Invalid/);
   assert.throws(() => secretArgs('fx-a', claude, ["/it's/node"]), /Invalid/);
   assert.deepEqual(piAuth('fx-a', [codex, router]), {

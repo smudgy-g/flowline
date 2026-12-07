@@ -9,9 +9,9 @@ import { z } from "zod";
 import { config, stateRoot } from "./config.ts";
 
 type Result = { code: number; output: string; stdout?: string };
-type Cli = (argv: string[], stdin?: string) => Promise<Result>;
+type Cli = (argv: string[]) => Promise<Result>;
 
-const cli: Cli = (argv, stdin) =>
+const cli: Cli = (argv) =>
   new Promise((done, fail) => {
     execFile(
       "sbx",
@@ -22,7 +22,7 @@ const cli: Cli = (argv, stdin) =>
 
         done({ code: Number(err?.code ?? 0), output: stdout + stderr, stdout });
       },
-    ).stdin?.end(stdin);
+    );
   });
 
 const rows = z.array(
@@ -94,6 +94,15 @@ export type Access = {
   accountId?: string;
 };
 
+export function signedIn(access: (Access | { provider: string; kind?: undefined })[]) {
+  const missing = access.filter((a) => !a.kind).map((a) => a.provider);
+
+  if (missing.length)
+    throw Error(`The configured models use ${missing.join(", ")}, which Pi has no login for. Run \`flowline pi auth login\` for each, then retry.`);
+
+  return access as Access[];
+}
+
 export function placeholder(name: string, a: Access) {
   const id = createHash("sha256").update(`${name}/${a.provider}`).digest("hex").slice(0, 40);
 
@@ -127,14 +136,15 @@ export function secretArgs(name: string, a: Access, flowline: string[]) {
     ...a.hosts.flatMap((h) => ["--host", h]),
     "--placeholder",
     placeholder(name, a),
-    ...(a.kind === "api_key"
-      ? ["--value-stdin"]
-      : [
-          "--command",
-          [...flowline.map((p) => `'${p}'`), "pi auth print-bearer-token --provider", a.provider, "--min-expiry 30m"].join(" "),
-          "--refresh",
-          "15m",
-        ]),
+    "--command",
+    [
+      ...flowline.map((p) => `'${p}'`),
+      a.kind === "api_key" ? "pi auth print-api-key --provider" : "pi auth print-bearer-token --provider",
+      a.provider,
+      ...(a.kind === "api_key" ? [] : ["--min-expiry 30m"]),
+    ].join(" "),
+    "--refresh",
+    "15m",
   ];
 }
 
@@ -162,8 +172,8 @@ export function sandboxClient(
   settings = config.sandbox,
   lock = `${stateRoot}/sandbox-admission.sqlite`,
 ) {
-  const must = async (args: string[], stdin?: string) => {
-    const r = await call(args, stdin);
+  const must = async (args: string[]) => {
+    const r = await call(args);
 
     if (r.code)
       throw Error(`sbx ${args[0]} (${r.code}): ${r.output.slice(-3000)}`);
@@ -190,7 +200,7 @@ export function sandboxClient(
   return {
     list,
     templates,
-    secret: (args: string[], stdin?: string) => must(args, stdin),
+    secret: must,
     async placeholders(item: string) {
       return z
         .object({ custom_secrets: z.array(z.object({ placeholder: z.string() })) })
