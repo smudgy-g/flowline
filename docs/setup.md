@@ -33,7 +33,7 @@ npm install --global flowline
 flowline --help
 ```
 
-Until `flowline` is published to npm, run `pnpm install && pnpm run build && npm install --global .` from a Flowline checkout instead (rebuild after pulling; the global install links to `dist/`). Pi runs the planner, coder, tester and reviewers on the host. Sign in interactively with `pi`, then use `pi --list-models` to see your available models. Model calls use the credentials you signed in with; don't paste credentials into project files.
+Until `flowline` is published to npm, run `pnpm install && pnpm run build && npm install --global .` from a Flowline checkout instead (rebuild after pulling; the global install links to `dist/`). Pi runs the planner, coder, tester and reviewers on the host. Sign in interactively with `flowline pi`, then use `flowline pi --list-models` to see your available models. Model calls use the credentials you signed in with; don't paste credentials into project files.
 
 Pi is a dependency of Flowline, pinned to the version Flowline is tested with, and comes with Flowline whichever package manager installed it; an update to Pi comes only with a Flowline update. Flowline provides default models, so you can skip model configuration initially. To choose others later, use `flowline model <role> <provider/model>` in your project (see below).
 
@@ -46,7 +46,7 @@ A provider returning `429 rate_limit_error` means it is refusing requests _now_;
 To switch the model for one role **while the board is still running**:
 
 ```sh
-pi --list-models                                 # choose a model your account can use
+flowline pi --list-models                        # choose a model your account can use
 flowline model planner openai-codex/gpt-6.2-sol
 # The project now has "models": { "planner": "openai-codex/gpt-6.2-sol" } in .factory/config.json.
 # Return to the board and press Retry on the paused card. No board restart or new run.
@@ -55,12 +55,12 @@ flowline model planner openai-codex/gpt-6.2-sol
 Use `coder`, `review`, or `tester` in place of `planner` at their respective steps. Only the `models` section is re-read at each agent call; other config changes still need a board restart. Models are ordinary project config, not credentials: choose a provider you have already signed into. An uncommitted change here affects the host's next agent call without changing the pinned acceptance inputs. Commit the config later if the new model should be the team's default.
 
 ```sh
-pi auth check --provider anthropic       # checks credentials, not remaining quota
-pi auth logout anthropic                  # only if you want to switch accounts
-pi auth login anthropic                   # interactive, stored only on the host
+flowline pi auth check --provider anthropic  # checks credentials, not remaining quota
+flowline pi auth logout anthropic            # only if you want to switch accounts
+flowline pi auth login anthropic             # interactive, stored only on the host
 ```
 
-To use a different provider, sign in via `pi auth login <provider>` and set the role with `flowline model`. The planner defaults to `anthropic/claude-opus-5-5`; coder, review and tester each have separate defaults. `FACTORY_MODEL_<ROLE>` environment variables are still available as primary-model defaults, but changing one requires a board restart; a model set in `.factory/config.json` takes precedence. [Configure ordered fallbacks per role](config.md#choose-models-and-fallbacks) for usage limits, rate limits, and provider outages. Logging into another account for the _same_ provider is read afresh at the next Pi call. Neither change requires clearing run state.
+To use a different provider, sign in via `flowline pi auth login <provider>` and set the role with `flowline model`. The planner defaults to `anthropic/claude-opus-5-5`; coder, review and tester each have separate defaults. `FACTORY_MODEL_<ROLE>` environment variables are still available as primary-model defaults, but changing one requires a board restart; a model set in `.factory/config.json` takes precedence. [Configure ordered fallbacks per role](config.md#choose-models-and-fallbacks) for usage limits, rate limits, and provider outages. Logging into another account for the _same_ provider is read afresh at the next Pi call. Neither change requires clearing run state.
 
 ### Git over SSH from the board
 
@@ -266,7 +266,7 @@ Every one of these came up during a real setup.
 | `Acceptance inputs must be on <base>` | The baseline commit is not on the base branch | Push the fix to `base` first |
 | `UAT tested <sha>, expected <sha>` | The adapter reported a commit other than `$COMMIT` | Echo `$COMMIT` in the verdict |
 | `Sandbox: missing` on a card | The sandbox was removed under a running item | **Recreate sandbox** on the card, then **Retry** |
-| `plan failed … 429 rate_limit_error` | The selected provider is throttling the account, not necessarily an expired login | Wait, change accounts with `pi auth login`, or `flowline model planner provider/model`; then **Retry** |
+| `plan failed … 429 rate_limit_error` | The selected provider is throttling the account, not necessarily an expired login | Wait, change accounts with `flowline pi auth login`, or `flowline model planner provider/model`; then **Retry** |
 | SSH key passphrase prompts, or `Permission denied (publickey)` from a board run | The board process has no unlocked key in its SSH agent | `ssh-add` before `flowline server start`; test `git ls-remote origin HEAD` in the same shell |
 | `Permission denied (publickey)` from `flowline setup` or a step, with "Flowline runs git without a terminal" | Flowline's git never prompts, so a key with a passphrase (or an ssh config alias using one) is refused when the ssh-agent does not hold it | `ssh-add ~/.ssh/<key>` in that shell, then run it again ([Git over SSH](#git-over-ssh-from-the-board)) |
 | `Host key verification failed` from `flowline setup` | The server's SSH host key is not in `known_hosts`, and Flowline cannot ask you to accept it | Run `git ls-remote origin` once in a terminal and accept it |
