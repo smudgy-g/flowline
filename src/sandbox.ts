@@ -97,11 +97,13 @@ export type Access = {
   source?: string;
 };
 
-export function signedIn(access: (Access | { provider: string; kind?: undefined })[]) {
-  const missing = access.filter((a) => !a.kind).map((a) => a.provider);
+export function signedIn(access: (Access | { provider: string; kind?: undefined; models?: string[] })[]) {
+  const missing = access.flatMap((a) => (a.kind ? [] : [a.models?.length ? `${a.provider} (${a.models.join(", ")})` : a.provider]));
 
   if (missing.length)
-    throw Error(`The configured models use ${missing.join(", ")}, which Pi has no login for. Run \`flowline pi auth login\` for each, then retry.`);
+    throw Error(
+      `The configured models use ${missing.join(", ")}, which Pi has no login for. Run \`flowline pi auth login\` for each, or choose another model with \`flowline model <role> <provider/model>\`, then retry.`,
+    );
 
   const outside = (access as Access[]).filter((a) => a.kind === "api_key" && a.source !== "stored credential");
 
