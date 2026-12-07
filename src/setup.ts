@@ -349,19 +349,6 @@ function checks(root: string): Array<[string, () => boolean]> {
     }
   };
 
-  const globalPi = () => {
-    try {
-      return existsSync(
-        join(
-          quiet("npm", ["root", "-g"], root),
-          "@earendil-works/pi-coding-agent/dist/index.js",
-        ),
-      );
-    } catch {
-      return false;
-    }
-  };
-
   return [
     [
       "sbx is installed (every project command runs in a sandbox)",
@@ -384,18 +371,6 @@ function checks(root: string): Array<[string, () => boolean]> {
           return false;
         }
       },
-    ],
-    [
-      "pi is installed (the agents run on it)",
-      () =>
-        (!process.env.PI_MANAGED_INSTALL_ROOT && globalPi()) ||
-        existsSync(
-          join(
-            process.env.PI_MANAGED_INSTALL_ROOT ||
-              join(process.env.HOME ?? "", ".pi/agent/install"),
-            "current-version",
-          ),
-        ),
     ],
   ];
 }

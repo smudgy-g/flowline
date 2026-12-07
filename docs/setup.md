@@ -24,18 +24,18 @@ sbx policy init deny-all  # required network default for Flowline
 
 Flowline checks the deny-all policy when starting sandboxes. Use a machine or VM whose `sbx` policy you control; changing its global policy for other projects can break Flowline runs. No `sbx` commands are needed for each work item.
 
-## 2. Install Node, Flowline and Pi (once per host)
+## 2. Install Node and Flowline (once per host)
 
 Install [Node.js 22.18 or newer](https://nodejs.org/en/download) for your operating system, then check `node --version`. Node runs Flowline **on the host**; your project's Node (if it needs one) belongs in its sandbox kit or `commands.setup`, not in this installation.
 
 ```sh
-npm install --global flowline @earendil-works/pi-coding-agent
+npm install --global flowline
 flowline --help
 ```
 
 Until `flowline` is published to npm, run `pnpm install && pnpm run build && npm install --global .` from a Flowline checkout instead (rebuild after pulling; the global install links to `dist/`). Pi runs the planner, coder, tester and reviewers on the host. Sign in interactively with `pi`, then use `pi --list-models` to see your available models. Model calls use the credentials you signed in with; don't paste credentials into project files.
 
-`flowline setup` checks for Pi. A normal global npm install works; existing Pi managed installations also work. `PI_MANAGED_INSTALL_ROOT` selects a managed installation explicitly if needed. Flowline provides default models, so you can skip model configuration initially. To choose others later, use `flowline model <role> <provider/model>` in your project (see below).
+Pi is a dependency of Flowline, pinned to the version Flowline is tested with, and comes with Flowline whichever package manager installed it; an update to Pi comes only with a Flowline update. Flowline provides default models, so you can skip model configuration initially. To choose others later, use `flowline model <role> <provider/model>` in your project (see below).
 
 To bill Claude to a separate API key instead of Pi's stored login, put the key in `~/.config/factory/anthropic-api-key`; it is used for that process only and never written to `auth.json`. **That file takes precedence over a newly signed-in Anthropic account**: remove or move it first if switching accounts. Never paste keys or the contents of `auth.json` into a work item.
 
@@ -253,7 +253,7 @@ Every one of these came up during a real setup.
 | `Not inside a git repository` | `setup` needs a checkout with an `origin` remote | `git init` and add `origin` |
 | `provision failed: Invalid task branch` | The branch name has characters the factory refuses | Check the item id: `[A-Za-z0-9._-]`, no `..` |
 | `Invalid sandbox work item` | Same, for the sandbox name | Same |
-| `Pi SDK not found` | Flowline cannot find Pi in the active npm global install or the managed-install directory | Install Pi with `npm install --global @earendil-works/pi-coding-agent` on the host, or check `PI_MANAGED_INSTALL_ROOT` |
+| `Cannot find package '@earendil-works/pi-coding-agent'` | Flowline's install is missing its Pi dependency | Reinstall Flowline |
 | `Worker needs an exclusive deny-all network policy` | `sbx policy init deny-all` was never run, or another project widened it | Re-run it; give the machine its own daemon |
 | `node: command not found` inside a sandbox | The kit has no Node | Step 4: install it in `setup`, or publish an image that has it |
 | `tar … xz: Cannot exec` inside a sandbox | The kit has no `xz` | Fetch the `.tar.gz` build |

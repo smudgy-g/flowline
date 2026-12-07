@@ -47,7 +47,7 @@ test('offline lifecycle; preserve argv and status; invalid ids, absent VMs and f
   assert.throws(()=>s.publish('../escape',5173),/Invalid/);
 });
 
-test('the template tag follows the kit, Pi, setup and lockfiles only; pruning keeps the current template', async () => {
+test('the template tag follows the kit, setup and lockfiles only; pruning keeps the current template', async () => {
   const tree = (lock: string, script: string, other: string) =>
     [`100644 blob ${lock}\tweb/pnpm-lock.yaml`, `100644 blob ${script}\t.factory/sandbox-setup.sh`, `100644 blob ${other}\tsrc/a.ts`, ''].join('\0');
 

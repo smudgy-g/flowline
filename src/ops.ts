@@ -27,8 +27,8 @@ import {
   projectRoot,
   stateRoot,
 } from "./config.ts";
-import { PI, SHELL_KIT, templateTag } from "./kit.ts";
-import { sandbox, sandboxClient } from "./sandbox.ts";
+import { SHELL_KIT, templateTag } from "./kit.ts";
+import { sandbox } from "./sandbox.ts";
 import { projectCommands } from "./project-commands.ts";
 import { gitHint, promptlessGit, taskGitEnv } from "./worktree-git.ts";
 import { tracker } from "./tracker.ts";
@@ -734,38 +734,25 @@ async function projectTemplate() {
   const item = `template-${tag}`;
   const dir = `${worktrees}${item}`;
 
-  const builder = sandboxClient(undefined, {
-    ...config.sandbox,
-    allowlist: [...config.sandbox.allowlist, "registry.npmjs.org"],
-  });
-
   await run(client, "git", ["-c", "core.hooksPath=/dev/null", "worktree", "add", "--detach", dir, ref]);
 
   try {
-    await builder.remove(item);
-    await builder.create(item, dir);
+    await sandbox.remove(item);
+    await sandbox.create(item, dir);
 
-    if ((await builder.exec(item, ["node", "--version"], { timeoutMinutes: 1 })).code)
+    if ((await sandbox.exec(item, ["node", "--version"], { timeoutMinutes: 1 })).code)
       throw Error(
         `The sandbox kit ${config.sandbox.kit} has no Node, which Flowline needs to run Pi in the sandbox. Use a kit with Node, for example ${SHELL_KIT}.`,
       );
-
-    const pi = await builder.exec(
-      item,
-      ["sh", "-c", `npm install --global --prefix "$HOME/.npm-global" ${PI}`],
-      { timeoutMinutes: 10 },
-    );
-
-    if (pi.code) throw Error(`Installing Pi in the sandbox failed:\n${pi.output.slice(-3000)}`);
 
     const setup = await projectCommands(dir, config.commands.setup);
 
     if (!setup.ok) throw Error(`${setup.gate}: ${setup.output}`);
 
-    await builder.saveTemplate(item, name);
-    await builder.pruneTemplates(name);
+    await sandbox.saveTemplate(item, name);
+    await sandbox.pruneTemplates(name);
   } finally {
-    await builder.remove(item);
+    await sandbox.remove(item);
     await run(client, "git", ["worktree", "remove", "--force", dir]);
   }
 

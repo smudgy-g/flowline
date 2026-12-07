@@ -9,7 +9,7 @@ Turn a work item into a reviewed, acceptance-tested change on the branch your te
 
 ## Install
 
-Install it once on a host with Docker Sandboxes, Node and Pi ([host setup](docs/setup.md#1-prepare-a-machine-for-sandboxes-once-per-host)); then run it in a repository you have checked out. Until the package is published, run `pnpm install && pnpm run build && npm install --global .` from a Flowline checkout instead (rebuild after pulling; the global install links to `dist/`).
+Install it once on a host with Docker Sandboxes and Node ([host setup](docs/setup.md#1-prepare-a-machine-for-sandboxes-once-per-host)); Flowline brings its own Pi. Then run it in a repository you have checked out. Until the package is published, run `pnpm install && pnpm run build && npm install --global .` from a Flowline checkout instead (rebuild after pulling; the global install links to `dist/`).
 
 ```sh
 npm i -g flowline
@@ -69,7 +69,7 @@ Print one JSON object on stdout, for example `{"commit":"<the tested SHA>","pass
 
 ## Requirements
 
-A machine Docker Sandboxes supports (Ubuntu 24.04+ with KVM, Apple-silicon macOS, or Windows 11; tested on Ubuntu, and in use on one Linux Docker does not support — see [docs/sandboxes.md](docs/sandboxes.md)), with `sbx` signed in and `sbx policy init deny-all` run; Node 22.18+; git; and a Pi installation with model credentials. The board is unauthenticated: keep it on loopback, and reach a remote one through an SSH tunnel.
+A machine Docker Sandboxes supports (Ubuntu 24.04+ with KVM, Apple-silicon macOS, or Windows 11; tested on Ubuntu, and in use on one Linux Docker does not support — see [docs/sandboxes.md](docs/sandboxes.md)), with `sbx` signed in and `sbx policy init deny-all` run; Node 22.18+; git; and model credentials signed in with Pi. The board is unauthenticated: keep it on loopback, and reach a remote one through an SSH tunnel.
 
 ## Development
 

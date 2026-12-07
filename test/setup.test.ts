@@ -20,14 +20,9 @@ test('setup ignores only local assets and claims, without overwriting existing i
   await mkdir(bin);
   await writeFile(join(bin, 'sbx'), '#!/bin/sh\nexit 1\n');
   await chmod(join(bin, 'sbx'), 0o755);
-  const global = join(root, 'global');
-  await mkdir(join(global, '@earendil-works/pi-coding-agent/dist'), { recursive: true });
-  await writeFile(join(global, '@earendil-works/pi-coding-agent/dist/index.js'), '');
-  await writeFile(join(bin, 'npm'), `#!/bin/sh\necho '${global}'\n`);
-  await chmod(join(bin, 'npm'), 0o755);
 
   const setup = (env: Record<string, string> = {}) => execFileSync(process.execPath, [cli, 'setup'], {
-    cwd: root, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C', HOME: root, PI_MANAGED_INSTALL_ROOT: '', PATH: `${bin}:${process.env.PATH}`, ...env },
+    cwd: root, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C', HOME: root, PATH: `${bin}:${process.env.PATH}`, ...env },
   });
 
   const output = setup();
@@ -37,7 +32,6 @@ test('setup ignores only local assets and claims, without overwriting existing i
   assert.match(output, /Guide: https:\/\/github\.com\/smudgy-g\/flowline\/blob\/main\/docs\/config\.md/);
   assert.match(output, /Installed guide: .*docs\/config\.md/);
   assert.deepEqual(JSON.parse(await readFile(join(root, '.factory/config.json'), 'utf8')).tracker, { command: ['local'] });
-  assert.match(output, /✓ pi is installed \(the agents run on it\)/);
   const ignore = join(root, '.factory/.gitignore');
   const original = await readFile(ignore, 'utf8');
   assert.match(original, /^assets\/$/m);
