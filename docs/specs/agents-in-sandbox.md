@@ -39,7 +39,7 @@ From the [spike](../sandboxes.md#sandbox-templates): about 11 s to start a sandb
 
 ## Build order
 
-Proposed by the assistant, to be confirmed by the developer before building. Each slice is its own commit and ends with `pnpm run check` passing.
+Confirmed by the developer 2026-12-07. Each slice is its own commit and ends with `pnpm run check` passing.
 
 1. Pin Pi and build the project template (decisions 5, 6): the template built in sandbox setup, rebuild triggers, pruning, a non-interactive save, and the check that the kit has Node.
 2. The runner inside the item's sandbox (decisions 3, 10, 11, 12, 15): read-only mounts (install, readable, history, the project's `.git`), settings passed as environment variables instead of importing `config`, `check` running commands directly, the 64,000 output cap, and the remote-URL token check.
