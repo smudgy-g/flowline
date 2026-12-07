@@ -213,13 +213,13 @@ test("PR body: the coder writes the template's sections without facts, Flowline 
   const issue = { number: "7", title: "Fail fast", body: "### Why\n\nInquiries hang\n\n### Outcome\n\nA reply in a second", url: "", author: "", comments: [] };
   const plan = { summary: "1. Time out the Slack call", tests: "T" };
   const headings = coderSections(template).map((s) => s.heading);
-  assert.deepEqual(headings, ["Intent", "Why", "Summary"]);
-  assert.match(coderPrompt(issue, plan, "", [], undefined, "", template), /## The pull request\n[\s\S]*## Intent\n\nWhat the change does/, "the whole-plan call asks for them");
+  assert.deepEqual(headings, ["Summary"]);
+  assert.match(coderPrompt(issue, plan, "", [], undefined, "", template), /## The pull request\n[\s\S]*## Summary\n\nWhat changed, by area/, "the whole-plan call asks for them");
   assert.doesNotMatch(coderPrompt(issue, plan, "", [], { index: 0, total: 2, text: "s" }, "", template), /## The pull request/, "a step call does not");
 
-  const reply = "Done.\n\n## Intent\n\nInquiries answer while Slack is down.\n\n## Summary\n\nA timeout in the Slack client.\n### Files\n- slack.ts\n\nUnfinished steps: none\n\nFriction: none";
+  const reply = "Done.\n\n## Summary\n\nA timeout in the Slack client.\n### Files\n- slack.ts\n\nUnfinished steps: none\n\nFriction: none";
   const written = parsePrSections(reply, headings);
-  assert.deepEqual(written, { Intent: "Inquiries answer while Slack is down.", Summary: "A timeout in the Slack client.\n### Files\n- slack.ts" });
+  assert.deepEqual(written, { Summary: "A timeout in the Slack client.\n### Files\n- slack.ts" });
 
   const friction = addFriction(null, { sendBacks: 1, reported: [{ role: "coder", kind: "missing-doc", text: "no doc on timeouts" }] });
 
@@ -228,7 +228,7 @@ test("PR body: the coder writes the template's sections without facts, Flowline 
     sensitive: ["src/auth.ts"], reliedOn: ["0002"], adrs: ["# NNNN: Time out every call\n\n- **Status:** accepted"], friction,
   });
 
-  assert.match(body, /^## Intent\n\nInquiries answer while Slack is down\.\n\n## Why\n\nInquiries hang\n\n## Summary\n\nA timeout in the Slack client\./, "the coder's, else the item's Why");
+  assert.match(body, /^## Intent\n\nA reply in a second\n\n## Why\n\nInquiries hang\n\n## Summary\n\nA timeout in the Slack client\./, "the item's Outcome and Why, the coder's Summary");
   assert.match(body, /## Sensitive files\n\n- src\/auth\.ts/);
   assert.match(body, /## Low review notes\n\n- low a\.ts:1: n/);
   assert.match(body, /## ADRs\n\n- Relied on: 0002\n- Added: Time out every call/);
@@ -237,7 +237,8 @@ test("PR body: the coder writes the template's sections without facts, Flowline 
   assert.doesNotMatch(body, /\{\{|Door|Cleanup/);
 
   const none = prBody(template, { issue, plan, uatRun: "", lowNotes: [], level: "off" });
-  assert.match(none, /## Intent\n\nA reply in a second\n\n## Why\n\nInquiries hang\n\n## Summary\n\n1\. Time out the Slack call/, "nothing written: the item's Outcome and Why, and the plan");
+  assert.match(none, /## Intent\n\nA reply in a second\n\n## Why\n\nInquiries hang\n\n## Summary\n\n1\. Time out the Slack call/, "nothing written: the plan");
+  assert.match(prBody(template, { issue: { ...issue, body: "### Outcome\n\nO" }, plan, uatRun: "", lowNotes: [], level: "off" }), /## Why\n\nNot given\./, "no Why on the item");
   assert.match(none, /## Sensitive files\n\nNone/);
 
   const own = "## What\n\nOne line.\n\n## Checks\n\n{{acceptance}}\n\n{{issue}} {{unknown}}";

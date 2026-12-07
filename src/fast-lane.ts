@@ -178,7 +178,7 @@ export type Ops = {
   /** A stack member split into more PRs: the stack inserts `parts` after it when it finishes. */
   recordSplit(base: string, member: string, parts: StackMember[]): Promise<void>;
   /**
-   * The project's ADRs, ADR and PR templates, primitives catalog and glossary (each with its retired file) at a base-branch
+   * The project's ADRs, ADR template, primitives catalog and glossary (each with its retired file) at a base-branch
    * commit, pinned like the
    * acceptance inputs: a task can't change the knowledge it is judged by. A missing file or folder: "" or none.
    */
