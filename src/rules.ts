@@ -955,67 +955,124 @@ export function parsePrSections(reply: string, headings: string[]): Record<strin
 
 const PR_PART_MAX = 6000;
 
-const clip = (text: string) =>
-  text.length > PR_PART_MAX ? `${text.slice(0, PR_PART_MAX)}\n\n(cut to fit)` : text;
+const PR_MEMBERS_MAX = 20_000;
+
+const clip = (text: string, max = PR_PART_MAX) =>
+  text.length > max ? `${text.slice(0, max)}\n\n(cut to fit)` : text;
 
 const own = (record: Record<string, string> | undefined, key: string) =>
   record && Object.hasOwn(record, key) ? record[key] : "";
 
 const bullets = (lines: string[]) => lines.map((l) => `- ${l}`).join("\n") || "None";
 
+type PrFacts = {
+  written?: Record<string, string>;
+  sensitive?: string[];
+  lowNotes?: string[];
+  reliedOn?: string[];
+  adrs?: string[];
+  friction?: Friction | null;
+};
+
+export type MemberPr = PrFacts & {
+  number?: string;
+  title: string;
+  byHand?: boolean;
+  url?: string;
+  summary?: string;
+};
+
+const itemFacts = (args: PrFacts) => ({
+  sensitive: bullets(args.sensitive ?? []),
+  lowNotes: args.lowNotes?.join("\n") || "None",
+  adrs: bullets(
+    [
+      args.reliedOn?.length && `Relied on: ${args.reliedOn.join(", ")}`,
+      args.adrs?.length &&
+        `Added: ${args.adrs.map((a) => /^#\s+NNNN:\s*(.+)$/m.exec(a)?.[1].trim() ?? a).join("; ")}`,
+    ].filter((l): l is string => !!l),
+  ),
+  friction: bullets(
+    args.friction
+      ? [
+          ...measuredLines(args.friction.measured),
+          ...args.friction.reported.map((e) => `${e.role}, ${e.kind}: ${e.text}`),
+        ]
+      : [],
+  ),
+});
+
+const coderText = (args: { written?: Record<string, string>; summary?: string }, heading: string) =>
+  own(args.written, heading) || (heading.toLowerCase() === "summary" ? (args.summary ?? "") : "");
+
 export function prBody(
   template: string,
-  args: {
+  args: PrFacts & {
     issue: Issue;
-    plan: Plan;
+    plan?: Plan;
     report?: UatReport;
-    uatRun: string;
-    lowNotes: string[];
-    level: AcceptanceLevel;
-    written?: Record<string, string>;
-    sensitive?: string[];
-    reliedOn?: string[];
-    adrs?: string[];
-    friction?: Friction | null;
+    uatRun?: string;
+    level?: AcceptanceLevel;
+    stack?: { members: MemberPr[]; acceptance: string };
   },
 ): string {
-  const { report, level, issue, friction } = args;
+  const { report, level, issue, stack } = args;
+  const sections = coderSections(template).map((p) => p.heading!);
+  const per = Math.floor(PR_MEMBERS_MAX / Math.max(sections.length, 1));
+  const label = (m: MemberPr) => `#${m.number} ${m.title}`;
+
+  const listed = (heading: string) =>
+    clip(
+      stack!.members
+        .map((m, i) =>
+          clip(
+            [`### ${i + 1}. ${label(m)}${m.byHand ? " (by hand)" : ""}`, m.url, coderText(m, heading)]
+              .filter(Boolean)
+              .join("\n\n"),
+            Math.max(Math.floor(per / stack!.members.length) - 16, 0),
+          ),
+        )
+        .join("\n\n"),
+      per,
+    );
+
+  const each = stack?.members.map((m) => [m, itemFacts(m)] as const);
+
+  const combined = (key: keyof ReturnType<typeof itemFacts>) =>
+    each!
+      .filter(([, f]) => f[key] !== "None")
+      .map(([m, f]) => `**${label(m)}**\n\n${f[key]}`)
+      .join("\n\n") || "None.";
 
   const facts: Record<string, string> = {
-    issue: `Refs ${issue.number}: ${issue.title}`,
+    issue: stack ? `Closes #${issue.number}` : `Refs ${issue.number}: ${issue.title}`,
     intent: formSection(issue.body, SECTIONS.outcome) || "Not given.",
     why: formSection(issue.body, SECTIONS.why) || "Not given.",
     acceptance:
-      level === "off" || !report
+      stack?.acceptance ??
+      (level === "off" || !report
         ? "- Not acceptance-tested: acceptance is off for this item."
-        : `- Acceptance: ${report.pass ? "pass" : "fail"} (run ${args.uatRun}, commit ${report.commit})${level === "full" ? `\n- ${ACCEPTANCE_NOTES.full}` : ""}\n${report.detail}`,
-    sensitive: bullets(args.sensitive ?? []),
-    lowNotes: args.lowNotes.join("\n") || "None",
-    adrs: bullets(
-      [
-        args.reliedOn?.length && `Relied on: ${args.reliedOn.join(", ")}`,
-        args.adrs?.length &&
-          `Added: ${args.adrs.map((a) => /^#\s+NNNN:\s*(.+)$/m.exec(a)?.[1].trim() ?? a).join("; ")}`,
-      ].filter((l): l is string => !!l),
-    ),
-    friction: bullets(
-      friction
-        ? [
-            ...measuredLines(friction.measured),
-            ...friction.reported.map((e) => `${e.role}, ${e.kind}: ${e.text}`),
-          ]
-        : [],
-    ),
+        : `- Acceptance: ${report.pass ? "pass" : "fail"} (run ${args.uatRun}, commit ${report.commit})${level === "full" ? `\n- ${ACCEPTANCE_NOTES.full}` : ""}\n${report.detail}`),
+    ...(stack
+      ? {
+          sensitive: combined("sensitive"),
+          lowNotes: combined("lowNotes"),
+          adrs: combined("adrs"),
+          friction: combined("friction"),
+        }
+      : itemFacts(args)),
   };
 
-  return templateParts(template)
+  const body = templateParts(template)
     .map(({ text, heading }) =>
       !heading || text.match(FACT)
         ? text.replace(FACT, (raw, fact: string) => (Object.hasOwn(facts, fact) ? clip(facts[fact]) : raw))
-        : `## ${heading}\n\n${clip(own(args.written, heading) || (heading.toLowerCase() === "summary" ? args.plan.summary : "") || "Not written.")}\n\n`,
+        : `## ${heading}\n\n${stack ? listed(heading) : clip(coderText({ written: args.written, summary: args.plan?.summary }, heading) || "Not written.")}\n\n`,
     )
     .join("")
     .trim();
+
+  return stack && !sections.length ? `${body}\n\n## PRs\n\n${listed("PRs")}` : body;
 }
 
 /** What the PR size count leaves out unless `pullRequests.ignore` replaces it: lockfiles and snapshots. */

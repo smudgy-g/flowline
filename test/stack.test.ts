@@ -1,7 +1,7 @@
 // Drives a whole stack with fake GitHub: design gate, sub-issues, a by-hand member, fast-lane members, the stack PR.
 import './workflow-profile.ts'
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -22,6 +22,7 @@ function fakes() {
   const splits = new Map<string, string[]>()
   let reviewReply = (_prompt: string) => '```json\n{"findings":[]}\n```'
   const finals: UatReport[] = []
+  const bodies: string[] = []
 
   const stackOps: StackOps = {
     paused: async () => false,
@@ -36,7 +37,9 @@ function fakes() {
     splitOf: async (_branch, member) => splits.get(member) ?? [],
     issueOpen: async n => open.has(n),
     closeIssue: async (n, comment) => { open.delete(n); calls.push(`close #${n}: ${comment}`) },
-    openStackPr: async branch => { calls.push(`stack pr ${branch}`); return 'https://github.com/x/pull/9' },
+    memberPr: async (_branch, member) => member === '1425' ? { url: 'https://github.com/x/pull/5', written: { Summary: 'Reads offers.' }, sensitive: ['src/pdf.ts'] } : null,
+    prTemplate: async () => readFileSync(new URL('../templates/pr.md', import.meta.url), 'utf8'),
+    openStackPr: async (branch, _title, body) => { calls.push(`stack pr ${branch}`); bodies.push(body); return 'https://github.com/x/pull/9' },
     record: async (_branch, title) => { history.push(title) },
     saveDesign: async (_branch, design) => { designs.push(design) },
     writeCheck: async (name, _prompt, revise) => { calls.push(`tester ${name}${revise ? ' revises' : ''}`); return { reply: '```json\n{"assertions":["An uploaded PDF lists its offers."],"assumptions":["An Upload button"]}\n```', files: { run: '#!/bin/sh\nexit 1\n' } } },
@@ -52,11 +55,11 @@ function fakes() {
 
   // Fast-lane members only need to reach their first wait (the plan).
   const ops = { readIssue: async (number: number) => ({ number, title: 'member', body: memberIssue({ parent: { number: '1423', title: 'Import offers', body: parentBody, url: 'u', author: 'adam', comments: [] }, branch: 'stack/x', design: 'd', index: 0, total: 1, member: { title: 'member', byHand: false, acceptance: ['It works.'] } }).body, url: 'u', author: 'adam', comments: [] }), claim: async () => {}, branchExists: async () => false, uatBaseline: async () => 'f'.repeat(40), provision: async (branch: string) => `/wt/${branch}`, runPi: async () => 'no plan', knowledge: async () => ({ adrs: [], adrTemplate: '' }), record: async () => {} } as unknown as Ops
-  return { calls, history, designs, open, stackOps, ops, splits, finals, setReviewer: (f: (prompt: string) => string) => { reviewReply = f } }
+  return { calls, history, designs, open, stackOps, ops, splits, finals, bodies, setReviewer: (f: (prompt: string) => string) => { reviewReply = f } }
 }
 
 test('stack: design gate, sub-issues once, by-hand member, members in order on the stack branch, stack PR', async () => {
-  const { calls, history, designs, open, stackOps, ops } = fakes()
+  const { calls, history, designs, open, stackOps, ops, bodies } = fakes()
   const db = `file:${join(mkdtempSync(join(tmpdir(), 'fx-')), 'factory.db')}`
   const fx = () => createFactory(ops, db, [], stackOps)
   const id = runIdFor("1423")
@@ -109,6 +112,10 @@ test('stack: design gate, sub-issues once, by-hand member, members in order on t
   assert.equal(v.status, 'success')
   assert.equal(v.prUrl, 'https://github.com/x/pull/9')
   assert.equal(calls.at(-1), 'stack pr stack/1423-import-offers')
+  // The stack's PR uses the PR template, filled from its members.
+  assert.match(bodies[0], /^## Intent\n\nImport offers\n\n## Why\n\nSuppliers retype offers\.\n\n## Summary\n\n### 1\. #1424 Database \(by hand\)\n\n### 2\. #1425 Read offers\n\nhttps:\/\/github\.com\/x\/pull\/5\n\nReads offers\.\n\n### 3\. #1426 Review them\n\n## Verification\n\nPassed on aaaaaaaaaaaa\./)
+  assert.match(bodies[0], /## Sensitive files\n\n\*\*#1425 Read offers\*\*\n\n- src\/pdf\.ts\n\n## Low review notes\n\nNone\./)
+  assert.match(bodies[0], /Closes #1423\n\nHuman review required; no auto-merge\.$/)
   // At build (the default) the final check runs every merged check, without a check of its own; nothing is committed.
   assert.deepEqual(calls.filter(c => /^(final|commit check)/.test(c)), ['final stack/1423-import-offers: 7-dark-mode, 8-login'])
 

@@ -1607,6 +1607,11 @@ export const realOps: Ops = {
     await writeFile(splitFile(base, member), JSON.stringify(parts, null, 2));
   },
 
+  async recordMemberPr(base, member, pr) {
+    await mkdir(`${stackDir(base)}/members`, { recursive: true });
+    await writeFile(memberPrFile(base, member), JSON.stringify(pr, null, 2));
+  },
+
   async runGates(worktree) {
     await checkWorktree(worktree);
     await mkdir(historyDir(worktree), { recursive: true });
@@ -1729,6 +1734,9 @@ export const realOps: Ops = {
 const splitFile = (branch: string, member: string) =>
   `${stackDir(branch)}/splits/${member}.json`;
 
+const memberPrFile = (branch: string, member: string) =>
+  `${stackDir(branch)}/members/${member}.json`;
+
 export const realStackOps: StackOps = {
   paused,
   claim,
@@ -1806,6 +1814,14 @@ export const realStackOps: StackOps = {
   },
 
   closeIssue,
+
+  async memberPr(branch, member) {
+    const text = await readFile(memberPrFile(branch, member), "utf8").catch(() => "");
+
+    return text ? JSON.parse(text) : null;
+  },
+
+  prTemplate: async () => (await realOps.knowledge(config.base)).prTemplate,
 
   async openStackPr(branch, title, body) {
     return (await tracker.deliver(branch, config.base, title, body)).url;
