@@ -74,8 +74,9 @@ export type StackOps = {
   retitleIssue(number: string, title: string): Promise<void>;
   /** Replaces one form section (`### <name>`) of an issue's body. */
   updateIssueSection(number: string, name: string, text: string): Promise<void>;
-  /** Runs read-only reviews in a fresh checkout of the remote base branch, removed afterwards. */
+  /** Runs read-only reviews in a fresh checkout of the remote base branch, in the stack's (`name`) review sandbox; both removed afterwards. */
   withReviewCheckout<T>(
+    name: string,
     work: (call: (prompt: string) => Promise<string>) => Promise<T>,
   ): Promise<T>;
   /** The PRs a member was split into at its plan approval (fast-lane `recordSplit`), beyond its own; [] if none. */
@@ -369,7 +370,7 @@ export function createStack(ops: StackOps, members: Members) {
         let reviews: Reviews | undefined;
 
         if (state.lane === "standard") {
-          reviews = await ops.withReviewCheckout((call) =>
+          reviews = await ops.withReviewCheckout(nameOf(state), (call) =>
             runReviewers(
               DESIGN_REVIEWERS,
               (skill) =>

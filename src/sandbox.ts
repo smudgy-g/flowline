@@ -49,7 +49,7 @@ export function checkItemName(item: string) {
 export async function admit<T>(
   file: string,
   op: () => Promise<T>,
-  retryMs = 0,
+  retryMs = 100,
 ) {
   await mkdir(dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
@@ -60,7 +60,7 @@ export async function admit<T>(
         db.exec("BEGIN IMMEDIATE");
         break;
       } catch (error) {
-        if (!retryMs || (error as { errcode?: number }).errcode !== 5)
+        if ((error as { errcode?: number }).errcode !== 5)
           throw error;
 
         await sleep(retryMs);
@@ -182,7 +182,9 @@ export function staleSandbox(box: { name: string; workspaces?: string[] }, live:
 
   if (m[1]) return !live.has(m[2]) && mount?.startsWith(`${cache}/run-`) && mount.endsWith("/scratch") ? { item: m[2], offline: true } : undefined;
 
-  if (m[2].endsWith("-tester") && mount?.startsWith(`${worktrees}tester-`)) return live.has(m[2].slice(0, -7)) ? undefined : { item: m[2], offline: false };
+  const checkout = /^(.+)-(tester|review)$/.exec(m[2]);
+
+  if (checkout && mount?.startsWith(`${worktrees}${checkout[2]}-`)) return live.has(checkout[1]) ? undefined : { item: m[2], offline: false };
 
   const item = m[2].endsWith("-gates") && mount === `${worktrees}${m[2].slice(0, -6)}` ? m[2].slice(0, -6) : m[2];
 

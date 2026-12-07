@@ -33,7 +33,7 @@ function fakes() {
     createSubIssue: async (parent, title, _body, after) => { const n = String(next++); open.add(n); calls.push(`sub #${n} of #${parent}: ${title}${after ? ` after #${after}` : ''}`); return n },
     retitleIssue: async (n, title) => { calls.push(`retitle #${n}: ${title}`) },
     updateIssueSection: async (n, name, text) => { calls.push(`#${n} ${name}: ${text.replace(/\n/g, ' / ')}`) },
-    withReviewCheckout: async work => work(async prompt => reviewReply(prompt)),
+    withReviewCheckout: async (_name, work) => work(async prompt => reviewReply(prompt)),
     splitOf: async (_branch, member) => splits.get(member) ?? [],
     issueOpen: async n => open.has(n),
     closeIssue: async (n, comment) => { open.delete(n); calls.push(`close #${n}: ${comment}`) },

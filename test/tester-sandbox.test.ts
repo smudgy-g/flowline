@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-test("the tester writes its check in its own sandbox from the template, with tester-only credentials and no item records, and both sandbox and checkout go afterwards; the board removes a leftover checkout; the run's first step checks the item name and the tester's logins", async t => {
+test("the tester writes its check in its own sandbox from the template, with tester-only credentials and no item records, and both sandbox and checkout go afterwards; so do the stack's reviewers and, from the bare kit, the setup agent; the board removes leftover checkouts; the run's first step checks the item name and the tester's logins", async t => {
   const root = await mkdtemp(join(tmpdir(), "factory-tester-"));
   const previous = { path: process.env.PATH };
   t.after(async () => {
@@ -41,10 +41,12 @@ list) echo "[$(sed 's/.*/{"name":"&","status":"running"}/' boxes | paste -sd,)]"
 "template") [[ $2 == ls ]] && echo '[]'; true;;
 policy) [[ $2 == ls ]] && echo '{"rules":[{"id":"default-deny-all","scope":"global","resource_type":"network","decision":"deny"}]}'; true;;
 secret) echo "secret $2 $4" >>dispatched;;
-create) [[ -e nocreate && $3 == *-tester ]] && exit 1; echo "create $3 \${*:17}" >>dispatched; echo "$3" >>boxes;;
-exec) shift; wd=; sandboxed=; while [[ $1 == --env || $1 == --workdir ]]; do [[ $1 == --workdir ]] && wd=$2; [[ $2 == FACTORY_SANDBOXED=1 ]] && sandboxed=sandboxed; shift 2; done; box=$1; shift 6
+create) [[ -e nocreate && $3 == *-tester ]] && exit 1; [[ \${12} == --pull ]] && echo "create $3 \${*:17}" >>dispatched || echo "create $3 bare \${*:13}" >>dispatched; echo "$3" >>boxes;;
+exec) shift; wd=; while [[ $1 == --env || $1 == --workdir ]]; do [[ $1 == --workdir ]] && wd=$2; shift 2; done; box=$1; shift 6
   if [[ $2 != *factory-pi.mjs ]]; then echo "$box ran $1" >>dispatched; exit; fi
-  echo "$box ran pi $4 $sandboxed" >>dispatched; mkdir -p "$wd/.flowline-check"; echo check >"$wd/.flowline-check/run"
+  echo "$box ran pi $4" >>dispatched
+  [[ $4 == tester ]] && { mkdir -p "$wd/.flowline-check"; echo check >"$wd/.flowline-check/run"; }
+  [[ $4 == setup ]] && { mkdir -p "$wd/.factory"; echo setup >"$wd/.factory/sandbox-setup.sh"; }
   [[ -e evil ]] && echo changed >"$wd/main.go"; echo '{"assertions":["a"],"assumptions":[]}';;
 stop) echo "stop $2" >>dispatched;;
 rm) echo "rm $3" >>dispatched; sed -i "/^$3$/d" boxes;;
@@ -52,7 +54,7 @@ esac\n`, { mode: 0o755 });
   process.env.FACTORY_PROJECT = base;
   process.env.FACTORY_STATE = join(root, "state");
   process.env.PATH = `${root}:${previous.path}`;
-  const { realOps, checkDir } = await import("../src/ops.ts");
+  const { realOps, realStackOps, checkDir } = await import("../src/ops.ts");
 
   const { files } = await realOps.writeCheck("42-item", "main", "write the check", false);
   assert.deepEqual(files, { run: "check\n" });
@@ -67,7 +69,7 @@ esac\n`, { mode: 0o755 });
     "secret set-custom fx-42-item-tester",
     "fx-42-item-tester ran sh",
     "fx-42-item-tester ran setup",
-    "fx-42-item-tester ran pi tester sandboxed",
+    "fx-42-item-tester ran pi tester",
     "stop fx-42-item-tester",
     "rm fx-42-item-tester",
     "",
@@ -87,10 +89,52 @@ esac\n`, { mode: 0o755 });
 
   await assert.rejects(realOps.writeCheck("a".repeat(54), "main", "write the check", false), /more than the 53/);
 
-  const { removeTesterCheckouts } = await import("../src/ops.ts");
-  for (const d of ["tester-1", "tester-2"]) git("worktree", "add", "-q", "--detach", join(root, "trees", d), "origin/main");
-  await removeTesterCheckouts(new Set([join(root, "trees", "tester-2")]));
-  assert.deepEqual((await readdir(join(root, "trees"))).filter((d) => d.startsWith("tester-")), ["tester-2"], "a leftover checkout goes, one a kept sandbox mounts stays");
+  const since = async (line: string) => {
+    const log = (await readFile(join(root, "dispatched"), "utf8")).split("\n");
+    return log.slice(log.lastIndexOf(line)).filter((l) => !l.includes("template-"));
+  };
+
+  const checkouts = async () => (await readdir(join(root, "trees"))).filter((d) => /^(tester|review|setup)-/.test(d));
+
+  await assert.rejects(realStackOps.withReviewCheckout("42-item", (call) => call("review")), /review step changed what its role may not change: main.go/);
+  assert.ok((await readFile(join(root, "dispatched"), "utf8")).endsWith("rm fx-42-item-review\n"), "the review sandbox goes on failure too");
+  assert.deepEqual(await checkouts(), []);
+  await rm(join(root, "evil"));
+  assert.equal((await realStackOps.withReviewCheckout("42-item", (call) => Promise.all([call("a"), call("b")]))).length, 2);
+  const review = await since("access review");
+  assert.match(review.find((l) => l.startsWith("create"))!, new RegExp(`^create fx-42-item-review ${root}/trees/review-\\d+ .+:ro ${base}/.git:ro$`));
+  assert.deepEqual(review.filter((l) => !l.startsWith("create")), [
+    "access review",
+    "secret set-custom fx-42-item-review",
+    "fx-42-item-review ran sh",
+    "fx-42-item-review ran pi review",
+    "fx-42-item-review ran pi review",
+    "stop fx-42-item-review",
+    "rm fx-42-item-review",
+    "",
+  ], "credentials for the review's models only; parallel reviewers share the sandbox, stopped after the last, then removed");
+  assert.deepEqual(await checkouts(), []);
+  await assert.rejects(realStackOps.withReviewCheckout("a".repeat(54), (call) => call("review")), /more than the 53/);
+
+  const { withSetupCheckout } = await import("../src/ops.ts");
+  assert.equal(await withSetupCheckout((dir, { ask }) => ask("write it").then(() => readFile(join(dir, ".factory/sandbox-setup.sh"), "utf8")), [".factory/sandbox-setup.sh"]), "setup\n");
+  const setup = await since("access planner");
+  assert.match(setup.find((l) => l.startsWith("create"))!, new RegExp(`^create fx-setup-\\d+ bare ${root}/trees/setup-\\d+ .+:ro ${base}/.git:ro$`), "the bare kit, with the install and the project's .git read-only");
+  assert.deepEqual(setup.filter((l) => !l.startsWith("create")).map((l) => l.replace(/setup-\d+/, "setup-N")), [
+    "access planner",
+    "secret set-custom fx-setup-N",
+    "fx-setup-N ran sh",
+    "fx-setup-N ran pi setup",
+    "stop fx-setup-N",
+    "rm fx-setup-N",
+    "",
+  ], "credentials for the planner's models, the runner, then removed");
+  assert.deepEqual(await checkouts(), []);
+
+  const { removeAgentCheckouts } = await import("../src/ops.ts");
+  for (const d of ["tester-1", "tester-2", "review-1", "setup-1"]) git("worktree", "add", "-q", "--detach", join(root, "trees", d), "origin/main");
+  await removeAgentCheckouts(new Set([join(root, "trees", "tester-2")]));
+  assert.deepEqual(await checkouts(), ["tester-2"], "leftover checkouts go, one a kept sandbox mounts stays");
   assert.ok(!git("worktree", "list").toString().includes("tester-1"), "its git registration goes too");
 
   git("add", "-A");

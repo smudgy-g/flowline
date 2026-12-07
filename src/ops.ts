@@ -719,6 +719,7 @@ export async function removeTask(
   await sandbox.remove(workItem);
   await sandbox.remove(`${workItem}-gates`);
   await sandbox.remove(`${workItem}-tester`);
+  await sandbox.remove(`${workItem}-review`);
 
   if (await exists(worktree)) {
     // Remove by the trusted registration, not a .git pointer supplied by the project.
@@ -734,11 +735,11 @@ export async function removeTask(
   await rm(`${historyDir(worktree)}/steps`, { recursive: true, force: true });
 }
 
-export async function removeTesterCheckouts(inUse: Set<string>) {
+export async function removeAgentCheckouts(inUse: Set<string>) {
   for (const entry of await readdir(worktrees).catch(() => [])) {
     const dir = `${worktrees}${entry}`;
 
-    if (entry.startsWith("tester-") && !inUse.has(dir))
+    if (/^(tester|review|setup)-\d+$/.test(entry) && !inUse.has(dir))
       await run(client, "git", ["worktree", "remove", "--force", dir]).catch(() => rm(dir, { recursive: true, force: true }));
   }
 
@@ -847,11 +848,11 @@ async function refuseRemoteCredential() {
     );
 }
 
-const agentMounts = async (paths: string[]) =>
+const agentMounts = async (paths: string[], readable = config.readable) =>
   readOnlyMounts(
     await realpath(installRoot),
     dirname(dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent")))),
-    await Promise.all([...config.readable.filter((p) => existsSync(p)), ...paths].map((p) => realpath(p))),
+    await Promise.all([...readable.filter((p) => existsSync(p)), ...paths].map((p) => realpath(p))),
   );
 
 const modelAccess = async (roles: string[] = []) =>
@@ -863,9 +864,9 @@ const modelAccess = async (roles: string[] = []) =>
     ),
   );
 
-async function createAgentSandbox(item: string, worktree: string, mounts: string[], access: Access[]) {
+async function createAgentSandbox(item: string, worktree: string, mounts: string[], access: Access[], bare = false) {
   const name = `fx-${item}`;
-  const template = await projectTemplate();
+  const template = bare ? undefined : await projectTemplate();
 
   for (const a of access) await sandbox.secret(secretArgs(name, a, [process.execPath, process.argv[1]]));
 
@@ -880,6 +881,12 @@ async function createAgentSandbox(item: string, worktree: string, mounts: string
   });
 
   if (auth.code) throw Error(`Writing Pi's placeholder logins in ${name} failed: ${auth.output.slice(-3000)}`);
+}
+
+async function checkoutSandbox(item: string, dir: string, role: string, bare = false, readable = config.readable) {
+  await refuseRemoteCredential();
+  await sandbox.remove(item);
+  await createAgentSandbox(item, dir, await agentMounts([await gitRoot(dir)], readable), await modelAccess([role]), bare);
 }
 
 export async function prepareSandbox(item: string, worktree: string, tester = false) {
@@ -1073,6 +1080,7 @@ export async function withSetupCheckout<T>(
     `origin/${config.base}`,
   ]);
   const planner = currentModels().planner;
+  const item = basename(dir);
 
   try {
     const overlaid = await overlayFactory(projectRoot, dir);
@@ -1084,17 +1092,17 @@ export async function withSetupCheckout<T>(
 
     return await work(dir, {
       async ask(prompt, scope = files) {
-        await checkWorktree(dir);
-        return guarded(
-          dir,
-          "setup",
-          () =>
-            run(installRoot, "node", [`${installRoot}/scripts/factory-pi.mjs`, dir, "setup", prompt], {
-              FACTORY_SETUP_FILES: JSON.stringify(scope),
-              ...(planner ? { FACTORY_MODEL_POLICY: JSON.stringify(planner) } : {}),
-            }),
-          scope,
-        );
+        try {
+          await checkoutSandbox(item, dir, "planner", true, []);
+
+          return await pi(dir, "setup", prompt, {
+            FACTORY_READABLE: "[]",
+            FACTORY_SETUP_FILES: JSON.stringify(scope),
+            ...(planner ? { FACTORY_MODEL_POLICY: JSON.stringify(planner) } : {}),
+          }, item);
+        } finally {
+          await sandbox.remove(item);
+        }
       },
       async untracked() {
         return (
@@ -1400,7 +1408,7 @@ export async function acceptanceAll() {
 }
 
 /** One Pi call as `role` in `worktree`; `env` overrides the defaults (the tester's own write paths). */
-async function pi(worktree: string, role: string, prompt: string, env: Record<string, string> = {}, item?: string) {
+async function pi(worktree: string, role: string, prompt: string, env: Record<string, string>, item: string, baselines?: string) {
     await checkWorktree(worktree);
     const selected = currentModels()[role as "tester"];
     const argv = [`${installRoot}/scripts/factory-pi.mjs`, worktree, role, prompt];
@@ -1424,19 +1432,16 @@ async function pi(worktree: string, role: string, prompt: string, env: Record<st
     return guarded(
       worktree,
       role,
-      async () => {
-        if (!item) return run(installRoot, "node", argv, vars);
-
-        return usingSandbox(item, async () => {
-          const r = await sandbox.exec(item, ["node", ...argv], { env: { ...vars, FACTORY_SANDBOXED: "1" }, timeoutMinutes: GATE_MINUTES, workdir: worktree });
+      () =>
+        usingSandbox(item, async () => {
+          const r = await sandbox.exec(item, ["node", ...argv], { env: vars, timeoutMinutes: GATE_MINUTES, workdir: worktree });
 
           if (r.code) throw Error(`Pi in sandbox fx-${item} failed (${r.code}): ${r.output.slice(-3000)}`);
 
           return (r.stdout ?? r.output).trim();
-        });
-      },
-      role === "tester" ? JSON.parse(vars.FACTORY_TEST_PATHS) : [],
-      item === basename(worktree) ? join(historyDir(worktree), "steps") : undefined,
+        }),
+      JSON.parse(role === "tester" ? vars.FACTORY_TEST_PATHS : (env.FACTORY_SETUP_FILES ?? "[]")),
+      baselines,
     );
 }
 
@@ -1609,7 +1614,7 @@ export const realOps: Ops = {
 
   checkWorktree,
 
-  runPi: (worktree, role, prompt) => pi(worktree, role, prompt, {}, basename(worktree)),
+  runPi: (worktree, role, prompt) => pi(worktree, role, prompt, {}, basename(worktree), join(historyDir(worktree), "steps")),
 
   async writeCheck(workItem, base, prompt, revise) {
     // The tester's own detached checkout of the base branch: no plan, no change, no history of the item.
@@ -1622,9 +1627,7 @@ export const realOps: Ops = {
     try {
       if (revise) await cp(checkDir(workItem), join(dir, CHECK_DIR), { recursive: true });
 
-      await refuseRemoteCredential();
-      await sandbox.remove(item);
-      await createAgentSandbox(item, dir, await agentMounts([await gitRoot(dir)]), await modelAccess(["tester"]));
+      await checkoutSandbox(item, dir, "tester");
 
       const reply = await usingSandbox(item, async () => {
         const setup = await projectCommands(dir, config.commands.setup, [], undefined, item);
@@ -1993,10 +1996,12 @@ export const realStackOps: StackOps = {
     await tracker.section(number, name, text);
   },
 
-  async withReviewCheckout(work) {
+  async withReviewCheckout(name, work) {
     // Never use the read-only base checkout for an agent session.
+    checkItemName(name);
     await run(client, "git", ["fetch", "origin", config.base]);
     const dir = `${worktrees}review-${Date.now()}`;
+    const item = `${name}-review`;
     await run(client, "git", [
       "worktree",
       "add",
@@ -2007,9 +2012,10 @@ export const realStackOps: StackOps = {
 
     try {
       await addSkills(dir);
-      return await work((prompt) => pi(dir, "review", prompt));
+      await checkoutSandbox(item, dir, "review");
+      return await work((prompt) => pi(dir, "review", prompt, {}, item));
     } finally {
-      await run(client, "git", ["worktree", "remove", "--force", dir]);
+      await sandbox.remove(item).finally(() => run(client, "git", ["worktree", "remove", "--force", dir]));
     }
   },
 

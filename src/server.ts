@@ -7,7 +7,7 @@ import { mkdir } from "node:fs/promises";
 import { boardRoutes } from "./board.ts";
 import { config, projectRoot, stateRoot } from "./config.ts";
 import { databaseUrl } from "./database.ts";
-import { realOps, realStackOps, removeTesterCheckouts } from "./ops.ts";
+import { realOps, realStackOps, removeAgentCheckouts } from "./ops.ts";
 import { BOARD_ORIGINS, createFactory, laneState, list } from "./runs.ts";
 import { sandbox, staleSandbox } from "./sandbox.ts";
 
@@ -84,7 +84,7 @@ async function pruneSandboxes(factory: ReturnType<typeof createFactory>) {
       else if (box.workspaces?.[0]) inUse.add(box.workspaces[0]);
     }
 
-    await removeTesterCheckouts(inUse);
+    await removeAgentCheckouts(inUse);
   } catch (err) {
     console.warn("Sandbox reconciliation unavailable:", (err as Error).message);
   }
