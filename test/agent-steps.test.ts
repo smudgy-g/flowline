@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import './workflow-profile.ts';
@@ -47,4 +47,34 @@ test('a step snapshot covers changed and untracked files and the records copy, a
   assert.deepEqual(refusedChanges('review', before, await snapshot(dir)), ['.agents/artefacts/stack/design.md', '.agents/artefacts/stack/link', 'a.ts', 'b.ts']);
   await symlink('/etc', join(dir, 'escape'));
   await assert.rejects(snapshot(dir), /Unsafe task path: escape/);
+});
+
+test('a refused step keeps failing on retry until its change is undone', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'retry-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.org', ...args], { cwd: dir });
+  await writeFile(join(dir, 'a.ts'), 'one\n');
+  git('init', '-qb', 'main');
+  git('add', '-A');
+  git('commit', '-qm', 'base');
+  git('remote', 'add', 'origin', dir);
+  git('fetch', '-q', 'origin');
+  git('checkout', '-qb', 'task');
+
+  const { guarded } = await import('../src/ops.ts');
+  const baselines = join(await mkdtemp(join(tmpdir(), 'steps-')), 'steps');
+
+  const breach = async () => { await writeFile(join(dir, 'a.ts'), 'two\n'); return 'done'; };
+
+  const idle = async () => 'done';
+
+  await assert.rejects(guarded(dir, 'review', breach, [], baselines), /review step changed .*: a\.ts/);
+  await assert.rejects(guarded(dir, 'review', idle, [], baselines), /review step changed .*: a\.ts/);
+  await assert.rejects(guarded(dir, 'coder', idle, [], baselines), /review step changed .*: a\.ts/);
+  await writeFile(join(dir, 'a.ts'), 'one\n');
+  assert.equal(await guarded(dir, 'review', idle, [], baselines), 'done');
+  assert.deepEqual(await readdir(baselines), []);
+  await Promise.all([guarded(dir, 'review', idle, [], baselines), guarded(dir, 'review', idle, [], baselines)]);
+  assert.equal(await guarded(dir, 'tester', breach, ['a.ts'], baselines), 'done');
+  assert.equal(await guarded(dir, 'review', idle, [], baselines), 'done');
 });

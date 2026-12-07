@@ -1,6 +1,7 @@
 // The fast lane's real side effects, ported from extensions/behaviors/agent_task.ts, uat.ts and uat_integrity.ts.
 // Pi gets no shell: everything that touches git, the network or approvals happens here.
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import {
@@ -31,7 +32,7 @@ import {
 } from "./config.ts";
 import { SHELL_KIT, templateTag } from "./kit.ts";
 import { admit, piAuth, placeholder, readOnlyMounts, sandbox, secretArgs, signedIn } from "./sandbox.ts";
-import { projectCommands, quiesce } from "./project-commands.ts";
+import { projectCommands, usingSandbox } from "./project-commands.ts";
 import { gitHint, promptlessGit, remoteCredential, taskGitEnv } from "./worktree-git.ts";
 import { tracker } from "./tracker.ts";
 import { info } from "./ui.ts";
@@ -455,16 +456,50 @@ async function afterStep(worktree: string, role: string, before: Map<string, str
   if (role === "coder") await inspect(worktree);
 }
 
-async function guarded(worktree: string, role: string, step: () => Promise<string>, scope: string[] = []) {
+const stepsInFlight = new Set<string>();
+
+export async function guarded(worktree: string, role: string, step: () => Promise<string>, scope: string[] = [], baselines?: string) {
+  for (const name of baselines ? await readdir(baselines).catch(() => []) : []) {
+    const file = join(baselines!, name);
+
+    if (stepsInFlight.has(file)) continue;
+
+    const earlier = JSON.parse(await readFile(file, "utf8"));
+    await afterStep(worktree, earlier.role, new Map(earlier.before), earlier.scope);
+    await rm(file, { force: true });
+  }
+
   const before = await snapshot(worktree);
+  const file = baselines && join(baselines, `${randomUUID()}.json`);
 
-  const reply = await step().catch(async (error) => {
+  if (file) {
+    stepsInFlight.add(file);
+    await mkdir(baselines!, { recursive: true });
+    await writeFile(file, JSON.stringify({ role, scope, before: [...before] }));
+  }
+
+  let passed = false;
+
+  const check = async () => {
     await afterStep(worktree, role, before, scope);
-    throw error;
-  });
+    passed = true;
+  };
 
-  await afterStep(worktree, role, before, scope);
-  return reply;
+  try {
+    const reply = await step().catch(async (error) => {
+      await check();
+      throw error;
+    });
+
+    await check();
+    return reply;
+  } finally {
+    if (file) {
+      stepsInFlight.delete(file);
+
+      if (passed) await rm(file, { force: true });
+    }
+  }
 }
 
 async function inspect(worktree: string) {
@@ -713,6 +748,7 @@ export async function removeTask(
     await run(client, "git", ["branch", "-D", workItem]);
 
   await rm(`${historyDir(worktree)}/worktree`, { force: true });
+  await rm(`${historyDir(worktree)}/steps`, { recursive: true, force: true });
 }
 
 /**
@@ -1387,17 +1423,16 @@ async function pi(worktree: string, role: string, prompt: string, env: Record<st
       async () => {
         if (!inSandbox) return run(installRoot, "node", argv, vars);
 
-        try {
+        return usingSandbox(item, async () => {
           const r = await sandbox.exec(item, ["node", ...argv], { env: { ...vars, FACTORY_SANDBOXED: "1" }, timeoutMinutes: GATE_MINUTES, workdir: worktree });
 
           if (r.code) throw Error(`Pi in sandbox fx-${item} failed (${r.code}): ${r.output.slice(-3000)}`);
 
           return (r.stdout ?? r.output).trim();
-        } finally {
-          await quiesce(item);
-        }
+        });
       },
       role === "tester" ? JSON.parse(vars.FACTORY_TEST_PATHS) : [],
+      inSandbox ? join(historyDir(worktree), "steps") : undefined,
     );
 }
 

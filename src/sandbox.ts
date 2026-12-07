@@ -92,6 +92,7 @@ export type Access = {
   kind: "oauth" | "api_key";
   hosts: string[];
   accountId?: string;
+  source?: string;
 };
 
 export function signedIn(access: (Access | { provider: string; kind?: undefined })[]) {
@@ -99,6 +100,13 @@ export function signedIn(access: (Access | { provider: string; kind?: undefined 
 
   if (missing.length)
     throw Error(`The configured models use ${missing.join(", ")}, which Pi has no login for. Run \`flowline pi auth login\` for each, then retry.`);
+
+  const outside = (access as Access[]).filter((a) => a.kind === "api_key" && a.source !== "stored credential");
+
+  if (outside.length)
+    throw Error(
+      `Pi takes the API key for ${outside.map((a) => `${a.provider} from ${a.source}`).join(", ")}, not from its own login store. sbx runs the command that reads the key in its own service on the host, which may not see your shell's environment variables. Store the key with \`flowline pi auth login\`, then retry.`,
+    );
 
   return access as Access[];
 }

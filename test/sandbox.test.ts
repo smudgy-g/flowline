@@ -125,7 +125,7 @@ test('read-only mounts cover Flowline and its Pi however they were installed, wi
 test('model credentials: token-shaped placeholders per sandbox, host command secrets for logins and API keys, a missing login refused', () => {
   const claude = { provider: 'anthropic', kind: 'oauth' as const, hosts: ['api.anthropic.com'] };
   const codex = { provider: 'openai-codex', kind: 'oauth' as const, hosts: ['chatgpt.com'], accountId: 'acct-1' };
-  const router = { provider: 'openrouter', kind: 'api_key' as const, hosts: ['openrouter.ai'] };
+  const router = { provider: 'openrouter', kind: 'api_key' as const, hosts: ['openrouter.ai'], source: 'stored credential' };
   assert.match(placeholder('fx-a', claude), /^sk-ant-oat01-[0-9a-f]{40}$/);
   assert.notEqual(placeholder('fx-a', claude), placeholder('fx-b', claude));
   const jwt = placeholder('fx-a', codex).split('.');
@@ -139,6 +139,7 @@ test('model credentials: token-shaped placeholders per sandbox, host command sec
   assert.deepEqual(secretArgs('fx-a', router, flowline).slice(-6), ['--placeholder', placeholder('fx-a', router), '--command',
     "'/usr/bin/node' '/opt/flowline/dist/cli.js' pi auth print-api-key --provider openrouter", '--refresh', '15m']);
   assert.deepEqual(signedIn([claude, router]), [claude, router]);
+  assert.throws(() => signedIn([claude, { ...router, source: 'OPENROUTER_API_KEY' }]), /API key for openrouter from OPENROUTER_API_KEY, not from its own login store\..*`flowline pi auth login`/);
   assert.throws(() => signedIn([claude, { provider: 'openai' }, { provider: 'xai' }]), /use openai, xai, which Pi has no login for\. Run `flowline pi auth login`/);
   assert.throws(() => secretArgs('fx-a', { ...claude, provider: 'a;rm' }, flowline), /Invalid/);
   assert.throws(() => secretArgs('fx-a', claude, ["/it's/node"]), /Invalid/);
@@ -146,4 +147,21 @@ test('model credentials: token-shaped placeholders per sandbox, host command sec
     'openai-codex': { type: 'oauth', access: placeholder('fx-a', codex), refresh: 'none', expires: Date.UTC(2100, 0), accountId: 'acct-1' },
     openrouter: { type: 'api_key', key: placeholder('fx-a', router) },
   });
+});
+
+test('a sandbox used by parallel steps stops only after the last one finishes', async () => {
+  const { sandbox } = await import('../src/sandbox.ts');
+  const { usingSandbox } = await import('../src/project-commands.ts');
+  const stops: string[] = [];
+  Object.assign(sandbox, { list: async () => [{ name: 'fx-1-a', status: 'running' }], stop: async (item: string) => { stops.push(item); } });
+
+  let finish = () => {};
+
+  const slow = usingSandbox('1-a', () => new Promise<void>((done) => { finish = done; }));
+  await usingSandbox('1-a', async () => {});
+  await assert.rejects(usingSandbox('1-a', async () => { throw Error('failed'); }), /failed/);
+  assert.deepEqual(stops, []);
+  finish();
+  await slow;
+  assert.deepEqual(stops, ['1-a']);
 });
