@@ -289,7 +289,10 @@ export async function providerAccess(policies = JSON.parse(process.env.FACTORY_M
   for (const provider of providers) {
     const auth = await runtime.checkAuth(provider)
 
-    if (!auth) continue
+    if (!auth) {
+      access.push({ provider })
+      continue
+    }
 
     const hosts = [...new Set(runtime.getModels(provider).map(model => new URL(model.baseUrl).hostname))]
     const accountId = provider === 'openai-codex' ? sdk.readStoredCredential(provider)?.accountId : undefined

@@ -29,7 +29,7 @@ import {
   stateRoot,
 } from "./config.ts";
 import { SHELL_KIT, templateTag } from "./kit.ts";
-import { admit, piAuth, placeholder, readOnlyMounts, sandbox, secretArgs, type Access } from "./sandbox.ts";
+import { admit, piAuth, placeholder, readOnlyMounts, sandbox, secretArgs, signedIn } from "./sandbox.ts";
 import { projectCommands, quiesce } from "./project-commands.ts";
 import { gitHint, promptlessGit, remoteCredential, taskGitEnv } from "./worktree-git.ts";
 import { tracker } from "./tracker.ts";
@@ -797,10 +797,12 @@ export async function prepareSandbox(item: string, worktree: string) {
   const name = `fx-${item}`;
   const flowline = [process.execPath, process.argv[1]];
 
-  const access: Access[] = JSON.parse(
-    await run(installRoot, "node", [`${installRoot}/scripts/factory-pi.mjs`, "access"], {
-      FACTORY_MODEL_POLICIES: JSON.stringify(currentModels()),
-    }),
+  const access = signedIn(
+    JSON.parse(
+      await run(installRoot, "node", [`${installRoot}/scripts/factory-pi.mjs`, "access"], {
+        FACTORY_MODEL_POLICIES: JSON.stringify(currentModels()),
+      }),
+    ),
   );
 
   const existing = (await sandbox.list()).find((s) => s.name === name);
@@ -815,13 +817,7 @@ export async function prepareSandbox(item: string, worktree: string) {
   }
 
   if (!current) {
-    for (const a of access)
-      await sandbox.secret(
-        secretArgs(name, a, flowline),
-        a.kind === "api_key"
-          ? await run(installRoot, process.execPath, [...flowline.slice(1), "pi", "auth", "print-api-key", "--provider", a.provider])
-          : undefined,
-      );
+    for (const a of access) await sandbox.secret(secretArgs(name, a, flowline));
 
     await sandbox.create(item, worktree, false, mounts, [], await projectTemplate(), access.flatMap((a) => a.hosts));
 
