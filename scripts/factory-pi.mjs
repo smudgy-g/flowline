@@ -49,6 +49,8 @@ const inside = (dir, file) => file === dir || file.startsWith(`${dir}${sep}`)
 export function authorizeTool(worktree, role, event, readRoots = readable, tests = testPaths, setup = setupFiles) {
   if (event.toolName === 'codemode') return undefined
 
+  if (event.toolName === 'check') return role === 'coder' ? undefined : { block: true, reason: 'Unapproved tool' }
+
   if (event.toolName === 'bash' || !['read', 'grep', 'find', 'ls', 'edit', 'write', 'delete'].includes(event.toolName))
     return { block: true, reason: 'Unapproved tool' }
 
@@ -183,6 +185,15 @@ export async function loadFactoryResources(worktree, role = 'review') {
           if (denied) throw new Error(denied.reason)
 
           return { content: [{ type: 'text', text: deletePath(worktree, path) }], details: undefined }
+        },
+      })
+
+      if (role === 'coder') pi.registerTool({
+        name: 'check', label: 'Check',
+        description: "Run the project's autofix and check commands on the worktree, as the factory's gates will. Call it before you stop.",
+        parameters: Type.Object({}),
+        async execute(_id, _params, signal) {
+          return { content: [{ type: 'text', text: await runCheck(worktree, signal) }], details: undefined }
         },
       })
     }],
@@ -329,7 +340,7 @@ async function main() {
   const { session } = await sdk.createAgentSession({
     cwd: worktree, model, modelRuntime: runtime, resourceLoader: loader,
     tools: role === 'review' || role === 'planner' ? ['read', 'grep', 'find', 'ls', 'codemode']
-      : ['read', 'grep', 'find', 'ls', 'edit', 'write', 'delete', 'codemode'],
+      : ['read', 'grep', 'find', 'ls', 'edit', 'write', 'delete', 'codemode', ...(role === 'coder' ? ['check'] : [])],
     sessionManager: sdk.SessionManager.inMemory(),
   })
 

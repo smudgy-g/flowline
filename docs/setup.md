@@ -26,7 +26,7 @@ Flowline checks the deny-all policy when starting sandboxes. Use a machine or VM
 
 ## 2. Install Node and Flowline (once per host)
 
-Install [Node.js 22.18 or newer](https://nodejs.org/en/download) for your operating system, then check `node --version`. Node runs Flowline **on the host**; your project's Node (if it needs one) belongs in its sandbox kit or `commands.setup`, not in this installation.
+Install [Node.js 22.19 or newer](https://nodejs.org/en/download) for your operating system, then check `node --version`. Node runs Flowline **on the host**; your project's Node (if it needs one) belongs in its sandbox kit or `commands.setup`, not in this installation.
 
 ```sh
 npm install --global flowline
