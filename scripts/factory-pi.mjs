@@ -127,6 +127,8 @@ function changedPaths(worktree) {
   ])]
 }
 
+const commandsEnv = () => JSON.parse(process.env.FACTORY_COMMANDS_ENV ?? '{}')
+
 /**
  * The coder's `check`: what the factory's lint and typecheck gates would say, so it fixes them in the same call
  * instead of costing a round. ESLint and Prettier fix what they can first, as the gates' autofix does.
@@ -134,7 +136,7 @@ function changedPaths(worktree) {
 export async function runCheck(worktree, signal) {
   signal?.throwIfAborted()
   const globs = JSON.parse(process.env.FACTORY_CHANGED_CODE ?? '[]')
-  const env = { ...process.env, ...JSON.parse(process.env.FACTORY_COMMANDS_ENV ?? '{}') }
+  const env = { ...process.env, ...commandsEnv() }
   const code = changedPaths(worktree).filter(f => existsSync(join(worktree, f)) && globs.some(g => matchesGlob(f, g)))
 
   for (const command of JSON.parse(process.env.FACTORY_CHECK_COMMANDS ?? '[]')) {
@@ -152,6 +154,9 @@ export async function runCheck(worktree, signal) {
 
   return 'Project checks passed'
 }
+
+export const projectBash = (sdk, worktree) =>
+  sdk.createBashToolDefinition(worktree, { spawnHook: context => ({ ...context, env: { ...context.env, ...commandsEnv() } }) })
 
 export const piDist = () => dirname(fileURLToPath(import.meta.resolve('@earendil-works/pi-coding-agent')))
 
@@ -174,6 +179,7 @@ export async function loadFactoryResources(worktree, role = 'review') {
     extensionFactories: [sdk.createCodemodeExtension({ models: false }), (pi) => {
       // Every call, nested codemode calls and our own `delete` included, passes Pi's tool_call hook.
       pi.on('tool_call', (event) => authorizeTool(worktree, role, event))
+      pi.registerTool(projectBash(sdk, worktree))
       pi.registerTool({
         name: 'delete', label: 'delete', description: 'Delete a file, or an empty directory, in the worktree.',
         promptSnippet: 'Delete a file or an empty directory',
