@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { basename, dirname, join, matchesGlob, relative, resolve, sep } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 // Besides its worktree, a Pi session may read only factory.config.json's `readable` (e.g. migrations, for schema
 // context), which the factory passes as FACTORY_READABLE.
@@ -153,27 +153,7 @@ export async function runCheck(worktree, signal) {
   return result.ok ? 'Project checks passed' : `${result.gate}: failed\n${result.output}`
 }
 
-export function piDist() {
-  const install = process.env.PI_MANAGED_INSTALL_ROOT || join(homedir(), '.pi/agent/install')
-
-  if (!process.env.PI_MANAGED_INSTALL_ROOT) {
-    try {
-      const global = execFileSync('npm', ['root', '-g'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
-      const dist = join(global, '@earendil-works/pi-coding-agent/dist')
-
-      if (existsSync(join(dist, 'index.js'))) return dist
-    } catch { /* Pi may use a managed installation without npm. */ }
-  }
-
-  if (!existsSync(join(install, 'current-version')))
-    throw new Error('Pi SDK not found. Install @earendil-works/pi-coding-agent globally with npm, or set PI_MANAGED_INSTALL_ROOT')
-
-  const version = readFileSync(join(install, 'current-version'), 'utf8').trim()
-
-  if (!/^[\w.+-]+$/.test(version)) throw new Error('Invalid Pi installation')
-
-  return join(install, 'releases', version, 'node_modules/@earendil-works/pi-coding-agent/dist')
-}
+export const piDist = () => dirname(fileURLToPath(import.meta.resolve('@earendil-works/pi-coding-agent')))
 
 export async function loadFactoryResources(worktree, role = 'review') {
   const dist = piDist()

@@ -21,4 +21,5 @@ Agreed, in this order.
 - **Other agent harnesses:** Pi is the only harness. An MCP server for other agents comes when another agent must connect. The findings from running Claude Code in a sandbox are in [sandboxes.md](sandboxes.md#coding-agents-inside-a-sandbox).
 - **More ways to act on friction:** turn an entry into an ADR or a `context.yaml` or `primitives.yaml` change, not only a work item or a Flowline issue; still only on a click.
 - **Host Flowline remotely:** run Flowline on a server developers connect to. It needs authentication for the board and MCP first; API keys suit a team server better than personal subscriptions.
+- **Pin Flowline's own transitive dependencies for npm users:** npm ignores `pnpm-lock.yaml`, so an npm install resolves Flowline's (and Pi's) transitive dependencies afresh; ship an `npm-shrinkwrap.json`, or recommend pnpm.
 - **Pluggable steps:** far future: a step as a command with JSON in and out, like the tracker and acceptance adapters.

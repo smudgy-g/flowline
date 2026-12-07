@@ -31,6 +31,7 @@
   "dependencies": {
     "@clack/prompts": "1.9.0",
     "@dietrichgebert/ponytail": "5.3.3",
+    "@earendil-works/pi-coding-agent": "1.8.0",
     "@hono/node-server": "2.1.11",
     "@mastra/core": "1.83.0",
     "@mastra/libsql": "1.30.0",

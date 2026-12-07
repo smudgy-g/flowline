@@ -13,8 +13,6 @@ export const pinned = (kit: string) =>
   /@sha256:[0-9a-f]{64}$/.test(kit) ||
   /:(?!latest$)[\w][\w.-]*$/.test(kit.split("/").pop() ?? "");
 
-export const PI = "@earendil-works/pi-coding-agent@1.8.0";
-
 export const templateTag = (kit: string, setup: string[][], tree: string) => {
   const scripts = setup.flat().map((arg) => normalize(arg));
 
@@ -29,7 +27,7 @@ export const templateTag = (kit: string, setup: string[][], tree: string) => {
     });
 
   return createHash("sha256")
-    .update(JSON.stringify([kit, PI, setup, inputs]))
+    .update(JSON.stringify([kit, setup, inputs]))
     .digest("hex")
     .slice(0, 16);
 };
