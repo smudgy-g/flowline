@@ -217,6 +217,8 @@ export const MODELS = Object.fromEntries(['coder', 'tester', 'review', 'planner'
   [role, process.env[`FACTORY_MODEL_${role.toUpperCase()}`] || DEFAULT_MODELS[role]]))
 
 /** A role's model as `[provider, id]`; a bare id is a Codex model. */
+export const roleModel = role => MODELS[role === 'setup' ? 'planner' : role]
+
 export function modelSpec(spec) {
   const slash = spec.indexOf('/')
   return slash < 0 ? ['openai-codex', spec] : [spec.slice(0, slash), spec.slice(slash + 1)]
@@ -281,10 +283,12 @@ export async function providerAccess(policies = JSON.parse(process.env.FACTORY_M
   const { ReadOnlyAuthStorage } = await import(pathToFileURL(join(dist, 'core/auth-storage.js')).href)
   const runtime = await sdk.ModelRuntime.create({ credentials: new ReadOnlyAuthStorage(), refreshOnCreate: false })
 
-  const providers = new Set(roles.flatMap(role => {
+  const models = roles.flatMap(role => {
     const policy = modelPolicy(policies[role], MODELS[role])
-    return [policy.primary, ...policy.fallbacks].map(spec => modelSpec(spec)[0])
-  }))
+    return [policy.primary, ...policy.fallbacks].map(spec => modelSpec(spec).join('/'))
+  })
+
+  const providers = new Set(models.map(model => modelSpec(model)[0]))
 
   const access = []
 
@@ -292,7 +296,7 @@ export async function providerAccess(policies = JSON.parse(process.env.FACTORY_M
     const auth = await runtime.checkAuth(provider)
 
     if (!auth) {
-      access.push({ provider })
+      access.push({ provider, models: [...new Set(models.filter(model => modelSpec(model)[0] === provider))] })
       continue
     }
 
@@ -352,7 +356,7 @@ async function main() {
 
   const runtime = await sdk.ModelRuntime.create()
 
-  const policy = modelPolicy(process.env.FACTORY_MODEL_POLICY && JSON.parse(process.env.FACTORY_MODEL_POLICY), MODELS[role] ?? MODELS.coder)
+  const policy = modelPolicy(process.env.FACTORY_MODEL_POLICY && JSON.parse(process.env.FACTORY_MODEL_POLICY), roleModel(role))
 
   const selectModel = spec => {
     const [provider, id] = modelSpec(spec)

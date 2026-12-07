@@ -160,6 +160,8 @@ test('model credentials: token-shaped placeholders per sandbox, host command sec
   assert.deepEqual(signedIn([claude, router]), [claude, router]);
   assert.throws(() => signedIn([claude, { ...router, source: 'OPENROUTER_API_KEY' }]), /API key for openrouter from OPENROUTER_API_KEY, not from its own login store\..*`flowline pi auth login`/);
   assert.throws(() => signedIn([claude, { provider: 'openai' }, { provider: 'xai' }]), /use openai, xai, which Pi has no login for\. Run `flowline pi auth login`/);
+  assert.throws(() => signedIn([claude, { provider: 'openai-codex', models: ['openai-codex/gpt-6.1-terra'] }]),
+    /use openai-codex \(openai-codex\/gpt-6\.1-terra\), which Pi has no login for\. Run `flowline pi auth login` for each, or choose another model with `flowline model <role> <provider\/model>`/);
   assert.throws(() => secretArgs('fx-a', { ...claude, provider: 'a;rm' }, flowline), /Invalid/);
   assert.throws(() => secretArgs('fx-a', claude, ["/it's/node"]), /Invalid/);
   assert.deepEqual(piAuth('fx-a', [codex, router]), {
