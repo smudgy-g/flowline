@@ -113,8 +113,8 @@ function fakeWorld() {
 
       return at ?? "f".repeat(40);
     },
-    provision: async (branch, base) => {
-      calls.push(`provision ${branch} on ${base}`);
+    provision: async (branch, base, tester) => {
+      calls.push(`provision ${branch} on ${base}${tester ? " with the tester's logins" : ""}`);
       return `/wt/${branch}`;
     },
     checkWorktree: async () => {},
@@ -645,6 +645,33 @@ test("a run with no acceptance adapter on the base branch waits at intake, and R
   pushed = true;
   const next = await resume(createFactory(ops, db), v.runId, { retry: true });
   assert.notEqual(next.waiting?.kind, "error");
+});
+
+test("the worktree and sandbox are set up before any agent: a failing setup waits there as an error, and Retry carries on", async () => {
+  const { ops, calls, world } = fakeWorld();
+  world.issueBody = FULL;
+  const provision = ops.provision;
+  let broken = true;
+
+  ops.provision = async (branch, base, tester) => {
+    if (broken) throw new Error("pnpm install --frozen-lockfile: lockfile out of date");
+
+    return provision(branch, base, tester);
+  };
+
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const v = await start(createFactory(ops, db), "9");
+  assert.equal(v.waiting?.kind, "error");
+  assert.equal(v.waiting?.step, "provision");
+  assert.match(v.waiting!.message, /lockfile out of date/);
+  assert.deepEqual(calls, []);
+  assert.equal((await card(createFactory(ops, db), v.runId))?.column, "Plan");
+
+  broken = false;
+  const next = await resume(createFactory(ops, db), v.runId, { retry: true });
+  assert.equal(next.waiting?.kind, "plan-approval");
+  assert.equal(calls[0], "provision 9-inquiries-hang-slack-down on main with the tester's logins");
+  assert.deepEqual(calls.slice(1, 4).sort(), ["pi planner", "tester on main", "trial"]);
 });
 
 test("acceptance off needs no adapter: intake pins the base commit without checking the acceptance inputs", async () => {

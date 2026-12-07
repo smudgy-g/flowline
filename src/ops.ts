@@ -882,12 +882,14 @@ async function createAgentSandbox(item: string, worktree: string, mounts: string
   if (auth.code) throw Error(`Writing Pi's placeholder logins in ${name} failed: ${auth.output.slice(-3000)}`);
 }
 
-export async function prepareSandbox(item: string, worktree: string) {
+export async function prepareSandbox(item: string, worktree: string, tester = false) {
   if (!(await ownsWorktree(worktree)))
     throw Error("Worktree is not registered to this factory");
 
   await checkWorktree(worktree);
   await refuseRemoteCredential();
+
+  if (tester) await modelAccess(["tester"]);
 
   const mounts = await agentMounts([historyDir(worktree), await gitRoot(worktree)]);
   const name = `fx-${item}`;
@@ -1540,7 +1542,7 @@ export const realOps: Ops = {
     return commit;
   },
 
-  async provision(branch, base) {
+  async provision(branch, base, tester) {
     // Always branch from the remote tip; the local base checkout is never kept current.
     await run(client, "git", ["fetch", "origin", base]);
     await onBase(base, ".factory");
@@ -1565,7 +1567,7 @@ export const realOps: Ops = {
       )
         throw Error("Unexpected task registration");
 
-      await prepareSandbox(branch, worktree);
+      await prepareSandbox(branch, worktree, tester);
       return worktree;
     }
 
@@ -1601,7 +1603,7 @@ export const realOps: Ops = {
       });
     }
 
-    await prepareSandbox(branch, worktree);
+    await prepareSandbox(branch, worktree, tester);
     return worktree;
   },
 
