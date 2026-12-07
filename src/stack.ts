@@ -37,6 +37,7 @@ import {
   testerPrompt,
   TRIAL_NOTES,
   trialOf,
+  requireReported,
   type UatReport,
   memberOf,
   membersText,
@@ -627,6 +628,9 @@ export function createStack(ops: StackOps, members: Members) {
       );
 
       const regression = Object.keys(merged);
+
+      if (report.pass) requireReported(report, [...(own ? [name] : []), ...regression]);
+
       state = {
         ...state,
         final: {

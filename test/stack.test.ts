@@ -48,7 +48,8 @@ function fakes() {
     mergedChecks: async () => ({ baseline: 'f'.repeat(40), checks: { '7-dark-mode': { run: 'x', covers: 'a' }, '8-login': { run: 'y' } } }),
     finalUat: async (branch, _baseline, check, regression) => {
       calls.push(`final ${branch}${check ? ' with its check' : ''}: ${Object.keys(regression).join(', ')}`)
-      return { run: 'r1', report: finals.shift() ?? { ref: branch, commit: 'a'.repeat(40), pass: true, detail: 'ok' } }
+      const ran = Object.fromEntries([...Object.keys(regression), ...(check ? [branch.replace(/^stack\//, '')] : [])].map(n => [n, 'pass' as const]))
+      return { run: 'r1', report: finals.shift() ?? { ref: branch, commit: 'a'.repeat(40), pass: true, detail: 'ok', checks: ran } }
     },
     commitCheck: async (branch, at) => { calls.push(`commit check ${branch} at ${at.slice(0, 3)}`); return 'c'.repeat(40) },
   }
@@ -246,6 +247,26 @@ test('stack at full: its own check approved with the design; a failed final chec
   assert.equal(v.status, 'success')
   assert.deepEqual(calls.slice(-3), [`final stack/${name} with its check: 7-dark-mode, 8-login`, `commit check stack/${name} at aaa`, `stack pr stack/${name}`])
   assert.equal((await card(fx(), id))?.stack?.final?.pass, true)
+})
+
+test('a final check the adapter passed without reporting its checks stops for the human, not a fix PR', async () => {
+  const { calls, stackOps, ops, finals } = fakes()
+  stackOps.readIssue = async number => ({ number, title: 'Import offers', body: oneByHand('build'), url: 'u', author: 'adam', comments: [] })
+  const db = `file:${join(mkdtempSync(join(tmpdir(), 'fx-')), 'factory.db')}`
+  const fx = () => createFactory(ops, db, [], stackOps)
+  const id = runIdFor('1423')
+
+  await startStack(fx(), '1423')
+  await resume(fx(), id, { design: 'Tables X and Y' })
+  await resume(fx(), id, { approve: true })
+  finals.push({ ref: 'x', commit: 'a'.repeat(40), pass: true, detail: 'ok' })
+  let v = await resume(fx(), id, { approve: true })
+  assert.equal(v.waiting?.kind, 'error')
+  assert.match(v.waiting!.message, /did not report running 7-dark-mode, 8-login: its checks section must run each \$CHECKS\/\*\/run \(flowline setup acceptance\)/)
+  assert.ok(!calls.some(c => c.startsWith('stack pr')))
+
+  v = await resume(fx(), id, { retry: true })
+  assert.equal(v.status, 'success')
 })
 
 test('stack at off: no final check, and the card says so', async () => {

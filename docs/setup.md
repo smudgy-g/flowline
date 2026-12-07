@@ -229,7 +229,7 @@ The adapter gets `$REPO`, `$REF`, `$COMMIT`, `$INPUTS` (its own directory, read-
 
 [`examples/acceptance/node-project.sh`](../examples/acceptance/node-project.sh) is the adapter this walkthrough used: it unpacks Node from `$ASSETS`, unpacks the commit, and asserts the item's acceptance criteria against the published function.
 
-`checks` names each check it ran (`pass`, `fail` or `error`); it is how Flowline tells an item's check failed on the base branch before approval, as it must, and spots the same check failing twice. Exit zero for any completed verdict, including a failure. Exit nonzero only for an infrastructure problem — then the run waits for you to fix it rather than recording a verdict. A verdict naming the wrong commit is rejected.
+`checks` names each check it ran (`pass`, `fail` or `error`); it is how Flowline tells an item's check failed on the base branch before approval, as it must, and spots the same check failing twice. A check given in `$CHECKS` but missing from `checks` fails acceptance: the check's trial before the plan approval, or a passing verdict at UAT or a stack's final check, stops the run with `The acceptance adapter did not report running …` and waits for you, rather than going back to the coder. Exit zero for any completed verdict, including a failure. Exit nonzero only for an infrastructure problem — then the run waits for you to fix it rather than recording a verdict. A verdict naming the wrong commit is rejected.
 
 **The adapter is pinned to your base branch.** A run judges itself against `.factory/acceptance/` as it stood on `base` when the item started, so a task branch can edit those files in its worktree and change nothing about how it is judged — and editing them on your checkout does not affect a running item either. Commit the fix to `base`, then point the run forward at it:
 
@@ -266,6 +266,7 @@ Every one of these came up during a real setup.
 | `This state belongs to <repo> via <tracker>` | The state directory was built against a different repo or tracker | Inspect the state directory before clearing it; this deletes runs |
 | Nothing listed, title shows "Work item" | The item file has no `# ` heading | Add one |
 | `No acceptance adapter on <base>` | `.factory/acceptance/run.sh` is not on the base branch | Step 8 |
+| `The acceptance adapter did not report running <check>` | The adapter does not run each `$CHECKS/<name>/run`, or leaves it out of `checks` | `flowline setup acceptance` (or fix its checks section), push it, then `flowline retry <item> --baseline $(git rev-parse origin/main)` |
 | A fixed adapter still fails the same way | The run is pinned to the base-branch commit it started at | `flowline retry <item> --baseline $(git rev-parse origin/main)` |
 | `Acceptance inputs must be on <base>` | The baseline commit is not on the base branch | Push the fix to `base` first |
 | `UAT tested <sha>, expected <sha>` | The adapter reported a commit other than `$COMMIT` | Echo `$COMMIT` in the verdict |
