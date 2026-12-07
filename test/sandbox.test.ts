@@ -101,6 +101,9 @@ test('cleanup removes the sandboxes of items no run holds, gates and tester left
   assert.equal(stale('fx-42-test-tester', '/wt/tester-1700000000000', ['42-test']), undefined);
   assert.equal(stale('fx-42-add-tester', '/wt/42-add-tester', ['42-add-tester']), undefined);
   assert.equal(stale('fx-42-test-tester', '/elsewhere/tester-1'), undefined);
+  assert.deepEqual(stale('fx-42-test-review', '/wt/review-1700000000000'), { item: '42-test-review', offline: false });
+  assert.equal(stale('fx-42-test-review', '/wt/review-1700000000000', ['42-test']), undefined);
+  assert.deepEqual(stale('fx-setup-1700000000000', '/wt/setup-1700000000000'), { item: 'setup-1700000000000', offline: false });
   assert.deepEqual(stale('fx-uat-42-test', '/state/cache/run-1/scratch'), { item: '42-test', offline: true });
   assert.equal(stale('fx-uat-42-test', '/state/cache/run-1/scratch', ['42-test']), undefined);
   assert.equal(stale('fx-42-test', '/elsewhere/42-test'), undefined);

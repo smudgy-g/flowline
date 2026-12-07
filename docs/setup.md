@@ -33,11 +33,11 @@ npm install --global flowline
 flowline --help
 ```
 
-Until `flowline` is published to npm, run `pnpm install && pnpm run build && npm install --global .` from a Flowline checkout instead (rebuild after pulling; the global install links to `dist/`). Pi runs the planner, coder and reviewers inside each item's sandbox and the tester in a sandbox of its own, from this installation mounted read-only; the stack reviewers and the setup agent still run on the host. Credentials never enter a sandbox: sbx's proxy swaps them in for placeholders ([how](internals.md)). Sign in interactively with `flowline pi`, then use `flowline pi --list-models` to see your available models. Model calls use the credentials you signed in with; don't paste credentials into project files.
+Until `flowline` is published to npm, run `pnpm install && pnpm run build && npm install --global .` from a Flowline checkout instead (rebuild after pulling; the global install links to `dist/`). Pi runs every agent in a sandbox, from this installation mounted read-only: the planner, coder and reviewers in each item's sandbox, and the tester, a stack's design reviewers and the `flowline setup` agent each in one of their own. Credentials never enter a sandbox: sbx's proxy swaps them in for placeholders ([how](internals.md)). Sign in interactively with `flowline pi`, then use `flowline pi --list-models` to see your available models. Model calls use the credentials you signed in with; don't paste credentials into project files.
 
 Pi is a dependency of Flowline, pinned to the version Flowline is tested with, and comes with Flowline whichever package manager installed it; an update to Pi comes only with a Flowline update. Flowline provides default models, so you can skip model configuration initially. To choose others later, use `flowline model <role> <provider/model>` in your project (see below).
 
-To bill Claude to a separate API key instead of Pi's stored login, put the key in `~/.config/factory/anthropic-api-key`; it is used for that process only and never written to `auth.json`. **That file takes precedence over a newly signed-in Anthropic account**: remove or move it first if switching accounts. Never paste keys or the contents of `auth.json` into a work item.
+To bill a provider to an API key instead of a subscription, store the key with `flowline pi auth login <provider>`. Never paste keys or the contents of `auth.json` into a work item.
 
 ### Switching model accounts while a run waits
 

@@ -40,17 +40,15 @@ const setupFiles = SETUP_FILES.filter(f => !setupScope || setupScope.includes(f)
 
 const inside = (dir, file) => file === dir || file.startsWith(`${dir}${sep}`)
 
-const sandboxed = process.env.FACTORY_SANDBOXED === '1'
-
 // `delete` (ours, below) is guarded as a write.
 // `codemode` runs a script whose tool calls come back through this guard one by one (Pi's nested tool calls),
 // and it can call only the role's own tools.
-export function authorizeTool(worktree, role, event, readRoots = readable, tests = testPaths, setup = setupFiles, shell = sandboxed) {
+export function authorizeTool(worktree, role, event, readRoots = readable, tests = testPaths, setup = setupFiles) {
   if (event.toolName === 'codemode') return undefined
 
   if (event.toolName === 'check') return role === 'coder' ? undefined : { block: true, reason: 'Unapproved tool' }
 
-  if (event.toolName === 'bash') return shell ? undefined : { block: true, reason: 'Unapproved tool' }
+  if (event.toolName === 'bash') return undefined
 
   if (!['read', 'grep', 'find', 'ls', 'edit', 'write', 'delete'].includes(event.toolName))
     return { block: true, reason: 'Unapproved tool' }
@@ -220,9 +218,6 @@ export function modelSpec(spec) {
 
 export const capOutput = model => ({ ...model, maxTokens: Math.min(model.maxTokens, 64000) })
 
-/** A key here overrides Pi's stored Anthropic login for this process only. */
-const anthropicKeyFile = join(homedir(), '.config/factory/anthropic-api-key')
-
 /** Classify provider failures, never configuration/authentication failures. */
 export function fallbackReason(message = '') {
   if (/usage.?limit|insufficient_quota|quota exceeded|out of budget/i.test(message)) return 'usage-limit'
@@ -350,10 +345,6 @@ async function main() {
   }
 
   const runtime = await sdk.ModelRuntime.create()
-  const key = existsSync(anthropicKeyFile) ? readFileSync(anthropicKeyFile, 'utf8').trim() : ''
-
-  // A runtime key overrides the stored Anthropic login for this process only, and is never written to auth.json.
-  if (key) await runtime.setRuntimeApiKey('anthropic', key)
 
   const policy = modelPolicy(process.env.FACTORY_MODEL_POLICY && JSON.parse(process.env.FACTORY_MODEL_POLICY), MODELS[role] ?? MODELS.coder)
 
@@ -372,7 +363,7 @@ async function main() {
     cwd: worktree, model, modelRuntime: runtime, resourceLoader: loader,
     tools: [...(role === 'review' || role === 'planner' ? ['read', 'grep', 'find', 'ls', 'codemode']
       : ['read', 'grep', 'find', 'ls', 'edit', 'write', 'delete', 'codemode', ...(role === 'coder' ? ['check'] : [])]),
-      ...(sandboxed ? ['bash'] : [])],
+      'bash'],
     sessionManager: sdk.SessionManager.inMemory(),
   })
 
