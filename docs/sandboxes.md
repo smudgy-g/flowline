@@ -30,7 +30,7 @@ What worked: a staging sandbox with only registry access pulled the browser and 
 
 ## Coding agents inside a sandbox
 
-Tested on the laptop (sbx 0.55.0, Claude Code 2.1.335 in the `claude` kit), so these hold for that host only. Flowline does not run agents in sandboxes yet ([future](future.md)).
+Tested on the laptop (sbx 0.55.0, Claude Code 2.1.335 in the `claude` kit), so these hold for that host only. Flowline does not run agents in sandboxes yet ([roadmap](roadmap.md), [spec](specs/agents-in-sandbox.md)).
 
 **What worked:**
 
@@ -62,3 +62,13 @@ Tested 2026-12-07 on the laptop (sbx 0.55.0, shell kit `docker.io/sbx/shell:1.0.
 - **API key (OpenRouter):** before create, `sbx secret set-custom --sandbox <name> --host openrouter.ai --env OPENROUTER_API_KEY --value-stdin`. The sandbox's environment had only the placeholder, and Pi needed no login. Pi asks for each model's full maximum output as `max_tokens`, so a key with a spending limit is refused up front (402) on a model with a very large maximum; a model with a smaller one worked.
 - `sbx rm` removed the sandbox-scoped secrets and network rules.
 - **Not tried:** Pi reaching a host MCP server through the gateway; Flowline's own runner (`scripts/factory-pi.mjs`) in a sandbox.
+
+### Sandbox templates
+
+Tested 2026-12-07 on the laptop, on a clone of a pnpm project with no credentials in the sandbox.
+
+- **Cold:** create 5.9 s, setup 17.5 s (it downloads Node and pnpm into the sandbox home, then runs `pnpm install`), Pi's npm install 23.1 s: about 47 s.
+- **Saving:** `sbx template save` took about 65 s, and prompts when stdin is not a terminal.
+- **From the template:** create 5.7 s, setup 5.3 s (about 11 s), with Pi already installed. Setup succeeded with no network allowed, from the warm pnpm store. A gates-style reset (`git clean -fdX`, then setup) took 5.1 s.
+- **Size:** the template itself was about 880 MB (Node 263 MB, Pi 171 MB, the pnpm store 116 MB); each sandbox created from it about 6.5 MB.
+- Local templates need `--pull never`. Name the pinned kit with `-t`, or the shell kit resolves to latest. `sbx template rm` needs `--force` while sandboxes or images reference it, and saving leaves an assembled kit image to remove too.

@@ -1,0 +1,42 @@
+# Agents in the sandbox
+
+Agreed 2026-12-07. This spec is deleted once built; its content moves into the user docs and [limits.md](../limits.md).
+
+## What and why
+
+The core of Flowline is that agents run in isolation. Today Pi runs on the host (`pi()` in `src/ops.ts` runs `node scripts/factory-pi.mjs` on the host) and only project commands run in the sandbox; the boundary is the runner's tool filter. After this, the sandbox is the boundary.
+
+## Decisions
+
+1. Built first, before project secrets, guided setup and replacing Mastra.
+2. Pi stays the only harness (MIT licence). An MCP server for other agents comes only when another agent must connect.
+3. Flowline itself (workflow, board, MCP, git commits, item records) stays on the host. Only the runner, `scripts/factory-pi.mjs` with Pi, moves into a sandbox, started with `sbx exec`.
+4. **Sandboxes per item, by what each must not touch.** The item's sandbox (`fx-<item>`) is shared by planner, coder and review, which all work on the item's worktree. The tester has its own, for independence: it must not see the plan or the code. The gates have a fresh one, for trust: no agent may have touched it. Acceptance trials keep theirs.
+5. **One sbx template per project** (`sbx template save`), built during sandbox setup from the base branch's tracked files before any agent runs. It holds the kit, Pi, whatever the project's setup puts outside the worktree (Node and pnpm, for example) and a warm package store. Every sandbox (item, tester, gates) starts from it with `--pull never -t <template>`, always naming the pinned kit, or the shell kit resolves to latest. It is rebuilt when the kit version, the Pi version, the setup script or the lockfile changes, and old templates are pruned. `template save` prompts when not on a terminal; Flowline needs a non-interactive way. Pi is in the template, so agent sandboxes need no npm registry access to install it.
+6. The Pi version is pinned in Flowline, like the shell kit. The kit must have Node; setup checks and says so.
+7. **Credentials** are sandbox-scoped sbx secrets, set before create. A subscription uses a command secret run on the host (`--command "pi auth print-bearer-token --provider <p> --min-expiry 30m" --refresh 15m`); Pi's `auth.json` inside the sandbox holds token-shaped placeholders (Anthropic `sk-ant-oat01-…`; Codex an unsigned JWT carrying `chatgpt_account_id`), with refresh `none` and a far expiry. An API key uses an env placeholder (`--env <VAR> --value-stdin`). The real credential never enters a sandbox. Project secrets reuse this later.
+8. **Tools:** all four roles get bash. Planner and review keep no edit, write or delete; the role tool lists and the tool filter stay for those tools. Because bash bypasses the filter, the host's after-step `inspect` (`src/ops.ts`) is extended with the filter's rules: item history unchanged, the tester changes only the check folder, read-only roles change nothing, setup steps change only their own files, no new symlinks, protected paths unchanged.
+9. Sandbox and project setup move to the start of the run, before the planner.
+10. **Mounts:** the Flowline install, the `readable` paths and the item history are mounted read-only, never copied. The runner no longer imports `config` inside the sandbox (at import it runs git on the project checkout, which is not mounted); the host passes everything the runner needs as environment variables, including the check and autofix commands, `commands.env` and the changed-code globs.
+11. **Git:** the project's `.git` is mounted read-only at its own path, so the worktree's `.git` pointer resolves and git status, diff and log work for the runner and agents. Commits fail, and the host commits as now. Rejected: no git inside; calling the host's git through a channel (a new way out of the sandbox). Setup refuses or warns when a git remote URL carries a token, since agents can read `.git/config`.
+12. `check` inside the sandbox runs the commands directly (no `sbx exec`, no `config`), with the changed files from git. The host keeps `projectCommands` for setup, autofix and gates.
+13. **Gates in a fresh sandbox:** the host runs `git clean -fdX` on the worktree (keeping `AGENTS.md`, which Flowline copies in when the project gitignores it), creates `fx-<item>-gates` from the template (same kit and allowlist, no Pi, no credentials), runs setup, autofix, check, gates and `inspect`, then removes it. Check always runs. `checked-tree` is removed entirely (the runner's write and the gates' skip), since a pass from the agent's sandbox can't be trusted.
+14. **Tester:** its own `fx-<item>-tester` from the template, on its checkout of the base branch, with its own scoped credentials. It gets the read-only mounts (install, readable, `.git`) but no item history. Setup runs so it can try its own check. The check is stored on the host as today, after `inspect` confirms only the check folder changed; the sandbox and checkout are removed afterwards.
+15. **Output limit:** the runner caps each model's `maxTokens` at the smaller of the model's maximum and 64,000, fixed, with no setting. Pi otherwise asks for the model's maximum, and providers with a spending cap refuse the call (402) on the worst case.
+
+## Limits it adds
+
+These go to [limits.md](../limits.md) once built.
+
+- Ignored files put in a worktree by hand (a `.env`, for example) are deleted before each gate run.
+- The gates sandbox has no project secrets until project secrets are built; tests should use fake values.
+- Secrets the code uses itself, rather than sends over HTTP, can't be proxied.
+- An agent can still tamper with its own sandbox outside the worktree; that only fools its own `check`, not the gates.
+
+## Costs
+
+From the [spike](../sandboxes.md#sandbox-templates): about 11 s to start a sandbox from the template, against about 47 s cold; about 65 s to build a template once; about 880 MB of disk per template.
+
+## Open
+
+No design points are open. In implementation: a non-interactive `sbx template save` (decision 5).
