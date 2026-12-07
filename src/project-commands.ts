@@ -15,9 +15,7 @@ export async function projectCommands(
     config.commands.changedCode.some((g) => matchesGlob(f, g)),
   );
 
-  let started = false;
-
-  try {
+  return usingSandbox(item, async () => {
     for (const command of commands) {
       if (command.includes("{changedCode}") && !codeFiles.length) continue;
 
@@ -28,7 +26,6 @@ export async function projectCommands(
       await log?.(
         `\n=== ${new Date().toISOString()} · ${JSON.stringify(argv)}\n`,
       );
-      started = true;
 
       const result = await sandbox.exec(item, argv, {
         env: config.commands.env,
@@ -59,12 +56,27 @@ export async function projectCommands(
     }
 
     return { ok: true as const };
+  });
+}
+
+const users = new Map<string, number>();
+
+export async function usingSandbox<T>(item: string, work: () => Promise<T>) {
+  users.set(item, (users.get(item) ?? 0) + 1);
+
+  try {
+    return await work();
   } finally {
-    if (started) await quiesce(item);
+    users.set(item, users.get(item)! - 1);
+
+    if (!users.get(item)) {
+      users.delete(item);
+      await quiesce(item);
+    }
   }
 }
 
-export async function quiesce(item: string) {
+async function quiesce(item: string) {
   if (
     (await sandbox.list()).some(
       (s) => s.name === `fx-${item}` && s.status !== "stopped",
