@@ -39,6 +39,7 @@ if (verb === 'issue' && action === 'create') console.log('https://github.com/tea
 else if (verb === 'issue' && action === 'list') console.log(JSON.stringify(process.argv.includes('factory-stack') ? [] : [{number:42,title:'Theme',url:'u',labels}]));
 else if (verb === 'issue' && action === 'view') console.log(JSON.stringify({number:42,title:'Theme',body:'b',url:'u',state:'OPEN',author:{login:'tester'},comments:[],labels:[{name:'enhancement'}]}));
 else if (verb === 'api' && action === 'user') console.log('tester');
+else if (verb === 'label' && action === 'list') console.log(fs.existsSync(${JSON.stringify(join(root, 'labels'))}) ? fs.readFileSync(${JSON.stringify(join(root, 'labels'))}, 'utf8') : '[]');
 else if (verb === 'label' && action === 'create') {}
 else process.exit(1);
 `);
@@ -52,9 +53,15 @@ else process.exit(1);
   assert.equal((await github.list())[0].type, 'bug');
   assert.equal((await github.read('42')).type, 'feature');
   await github.create('task', { title: 'Tidy', body: 'b', type: 'chore' });
-  const calls = await readFile(join(root, 'calls'), 'utf8');
-  assert.match(calls, /^label create chore .*--force$/m);
+  let calls = await readFile(join(root, 'calls'), 'utf8');
+  assert.match(calls, /^label create chore --repo team\/repo --color c5def5 --description .*behaviour$/m);
   assert.match(calls, /^issue create .*--label factory --label chore$/m);
+
+  await writeFile(join(root, 'labels'), '[{"name":"Chore"}]');
+  await github.create('task', { title: 'Tidy', body: 'b', type: 'chore' });
+  calls = await readFile(join(root, 'calls'), 'utf8');
+  assert.equal(calls.match(/^label create/gm)?.length, 1, 'an existing chore label is left alone');
+  assert.equal(calls.match(/^issue create .*--label chore$/gm)?.length, 2);
 });
 
 test('GitHub issue numbers cross the tracker boundary as string ids', async t => {
