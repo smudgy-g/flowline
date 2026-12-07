@@ -968,7 +968,6 @@ export function prBody(
   args: {
     issue: Issue;
     plan: Plan;
-    /** None at the `off` level: nothing ran. */
     report?: UatReport;
     uatRun: string;
     lowNotes: string[];
@@ -984,6 +983,8 @@ export function prBody(
 
   const facts: Record<string, string> = {
     issue: `Refs ${issue.number}: ${issue.title}`,
+    intent: formSection(issue.body, SECTIONS.outcome) || "Not given.",
+    why: formSection(issue.body, SECTIONS.why) || "Not given.",
     acceptance:
       level === "off" || !report
         ? "- Not acceptance-tested: acceptance is off for this item."
@@ -1007,17 +1008,11 @@ export function prBody(
     ),
   };
 
-  const fallback: Record<string, string> = {
-    intent: formSection(issue.body, SECTIONS.outcome),
-    why: formSection(issue.body, SECTIONS.why),
-    summary: args.plan.summary,
-  };
-
   return templateParts(template)
     .map(({ text, heading }) =>
       !heading || text.match(FACT)
         ? text.replace(FACT, (raw, fact: string) => (Object.hasOwn(facts, fact) ? clip(facts[fact]) : raw))
-        : `## ${heading}\n\n${clip(own(args.written, heading) || own(fallback, heading.toLowerCase()) || "Not written.")}\n\n`,
+        : `## ${heading}\n\n${clip(own(args.written, heading) || (heading.toLowerCase() === "summary" ? args.plan.summary : "") || "Not written.")}\n\n`,
     )
     .join("")
     .trim();

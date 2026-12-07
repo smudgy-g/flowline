@@ -1,10 +1,10 @@
 ## Intent
 
-What the change does, for whom, in one or two sentences.
+{{intent}}
 
 ## Why
 
-The problem it solves, and why it is solved this way.
+{{why}}
 
 ## Summary
 
