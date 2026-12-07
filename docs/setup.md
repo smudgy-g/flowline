@@ -201,8 +201,6 @@ Host factory-worker
 
 Start that remote board with `PORT=4111 flowline server start` to match this fixed tunnel (or update both `LocalForward` ports to the board's printed port). Then `ssh factory-worker` gives you a shell **and** the tunnel, `ssh -fN factory-worker` the tunnel alone, and `ssh factory-worker 'cd ~/code/your-project && flowline status'` runs one command. The board is unauthenticated: keep it on loopback and reach it only through the tunnel.
 
-The board remembers other factories you have tunnelled in, in the browser's local storage, and shows a red banner for any it cannot reach. **`/?peers=`** forgets them; `?peers=worker2:4112` sets them.
-
 ## 8. The acceptance adapter
 
 There is no `.factory/acceptance/run.sh` until `flowline setup acceptance` writes one, and nothing is delivered without it (unless the item's acceptance level is `off`): a run waits with `No acceptance adapter on <base>` until the adapter is on your base branch. Each lane's **acceptance level** is set by `acceptance.fast` and `acceptance.standard` in `.factory/config.json`, both `build` by default: `build` runs the adapter, `full` adds the item's own check, which the tester writes and you approve with the plan, and `off` skips acceptance: the change is delivered once you approve it, and the card and PR say it is not acceptance-tested; it needs no acceptance adapter. An item's `Acceptance mode` section overrides its lane's level.
@@ -267,7 +265,6 @@ Every one of these came up during a real setup.
 | `Work item X already has a run` | A run exists, including a failed one | `flowline status X`, then `retry`; clean up to start over |
 | `This state belongs to <repo> via <tracker>` | The state directory was built against a different repo or tracker | Inspect the state directory before clearing it; this deletes runs |
 | Nothing listed, title shows "Work item" | The item file has no `# ` heading | Add one |
-| `Can't reach the <name> factory` banner | A peer factory remembered from an earlier session | Open `/?peers=` to forget it |
 | `No acceptance adapter on <base>` | `.factory/acceptance/run.sh` is not on the base branch | Step 8 |
 | A fixed adapter still fails the same way | The run is pinned to the base-branch commit it started at | `flowline retry <item> --baseline $(git rev-parse origin/main)` |
 | `Acceptance inputs must be on <base>` | The baseline commit is not on the base branch | Push the fix to `base` first |
