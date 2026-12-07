@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdir, realpath } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { homedir } from "node:os";
@@ -8,9 +9,9 @@ import { z } from "zod";
 import { config, stateRoot } from "./config.ts";
 
 type Result = { code: number; output: string; stdout?: string };
-type Cli = (argv: string[]) => Promise<Result>;
+type Cli = (argv: string[], stdin?: string) => Promise<Result>;
 
-const cli: Cli = (argv) =>
+const cli: Cli = (argv, stdin) =>
   new Promise((done, fail) => {
     execFile(
       "sbx",
@@ -21,7 +22,7 @@ const cli: Cli = (argv) =>
 
         done({ code: Number(err?.code ?? 0), output: stdout + stderr, stdout });
       },
-    );
+    ).stdin?.end(stdin);
   });
 
 const rows = z.array(
@@ -86,6 +87,73 @@ export function readOnlyMounts(install: string, pi: string, paths: string[]) {
   return all.filter((p) => !all.some((o) => o !== p && within(o, p)));
 }
 
+export type Access = {
+  provider: string;
+  kind: "oauth" | "api_key";
+  hosts: string[];
+  accountId?: string;
+};
+
+export function placeholder(name: string, a: Access) {
+  const id = createHash("sha256").update(`${name}/${a.provider}`).digest("hex").slice(0, 40);
+
+  if (a.kind === "api_key") return `flowline-${id}`;
+
+  if (a.provider === "anthropic") return `sk-ant-oat01-${id}`;
+
+  if (a.provider !== "openai-codex") return `flowline-${id}`;
+
+  return [{ alg: "none", typ: "JWT" }, { "https://api.openai.com/auth": { chatgpt_account_id: a.accountId }, jti: id }]
+    .map((part) => {
+      let json = JSON.stringify(part);
+
+      while (json.length % 3) json += " ";
+
+      return Buffer.from(json).toString("base64");
+    })
+    .join(".")
+    .concat(".");
+}
+
+export function secretArgs(name: string, a: Access, flowline: string[]) {
+  if (!/^[a-z0-9-]+$/.test(a.provider) || flowline.some((p) => p.includes("'")))
+    throw Error(`Invalid provider credential: ${a.provider}`);
+
+  return [
+    "secret",
+    "set-custom",
+    "--sandbox",
+    name,
+    ...a.hosts.flatMap((h) => ["--host", h]),
+    "--placeholder",
+    placeholder(name, a),
+    ...(a.kind === "api_key"
+      ? ["--value-stdin"]
+      : [
+          "--command",
+          [...flowline.map((p) => `'${p}'`), "pi auth print-bearer-token --provider", a.provider, "--min-expiry 30m"].join(" "),
+          "--refresh",
+          "15m",
+        ]),
+  ];
+}
+
+export const piAuth = (name: string, access: Access[]) =>
+  Object.fromEntries(
+    access.map((a) => [
+      a.provider,
+      a.kind === "api_key"
+        ? { type: "api_key", key: placeholder(name, a) }
+        : {
+            type: "oauth",
+            access: placeholder(name, a),
+            refresh: "none",
+            expires: Date.UTC(2100, 0),
+            ...(a.accountId ? { accountId: a.accountId } : {}),
+          },
+    ]),
+  );
+
 export const itemSandbox = (name: string) =>
   /^fx-(uat-)?(?!template-)(.+)$/.exec(name);
 
@@ -94,8 +162,8 @@ export function sandboxClient(
   settings = config.sandbox,
   lock = `${stateRoot}/sandbox-admission.sqlite`,
 ) {
-  const must = async (args: string[]) => {
-    const r = await call(args);
+  const must = async (args: string[], stdin?: string) => {
+    const r = await call(args, stdin);
 
     if (r.code)
       throw Error(`sbx ${args[0]} (${r.code}): ${r.output.slice(-3000)}`);
@@ -122,6 +190,13 @@ export function sandboxClient(
   return {
     list,
     templates,
+    secret: (args: string[], stdin?: string) => must(args, stdin),
+    async placeholders(item: string) {
+      return z
+        .object({ custom_secrets: z.array(z.object({ placeholder: z.string() })) })
+        .parse(JSON.parse(await must(["secret", "ls", "--sandbox", id(item), "--json"])))
+        .custom_secrets.map((s) => s.placeholder);
+    },
     async pruneTemplates(keep: string) {
       const all = await templates();
       const kept = all.find((t) => t.name === keep)?.id;
@@ -141,6 +216,7 @@ export function sandboxClient(
       readOnly: string[] = [],
       writable: string[] = [],
       template?: string,
+      hosts: string[] = [],
     ) {
       const name = id(item, offline);
 
@@ -208,14 +284,16 @@ export function sandboxClient(
         ]);
 
         try {
-          if (!offline && settings.allowlist.length)
+          const allow = [...new Set([...settings.allowlist, ...hosts])];
+
+          if (!offline && allow.length)
             await must([
               "policy",
               "allow",
               "network",
               "--sandbox",
               name,
-              settings.allowlist.join(","),
+              allow.join(","),
             ]);
         } catch (err) {
           await must(["rm", "--force", name]);

@@ -29,7 +29,7 @@ import {
   stateRoot,
 } from "./config.ts";
 import { SHELL_KIT, templateTag } from "./kit.ts";
-import { admit, readOnlyMounts, sandbox } from "./sandbox.ts";
+import { admit, piAuth, placeholder, readOnlyMounts, sandbox, secretArgs, type Access } from "./sandbox.ts";
 import { projectCommands, quiesce } from "./project-commands.ts";
 import { gitHint, promptlessGit, remoteCredential, taskGitEnv } from "./worktree-git.ts";
 import { tracker } from "./tracker.ts";
@@ -794,15 +794,44 @@ export async function prepareSandbox(item: string, worktree: string) {
     ),
   );
 
-  const existing = (await sandbox.list()).find((s) => s.name === `fx-${item}`);
-  const current = existing?.workspaces?.join("\n") === [worktree, ...mounts.map((p) => `${p}:ro`)].join("\n");
+  const name = `fx-${item}`;
+  const flowline = [process.execPath, process.argv[1]];
+
+  const access: Access[] = JSON.parse(
+    await run(installRoot, "node", [`${installRoot}/scripts/factory-pi.mjs`, "access"], {
+      FACTORY_MODEL_POLICIES: JSON.stringify(currentModels()),
+    }),
+  );
+
+  const existing = (await sandbox.list()).find((s) => s.name === name);
+
+  const current =
+    existing?.workspaces?.join("\n") === [worktree, ...mounts.map((p) => `${p}:ro`)].join("\n") &&
+    (await sandbox.placeholders(item)).sort().join("\n") === access.map((a) => placeholder(name, a)).sort().join("\n");
 
   if (existing && !current) {
-    info(`Recreating sandbox fx-${item} with Flowline's read-only mounts`);
+    info(`Recreating sandbox ${name} with Flowline's read-only mounts and model credentials`);
     await sandbox.remove(item);
   }
 
-  if (!current) await sandbox.create(item, worktree, false, mounts, [], await projectTemplate());
+  if (!current) {
+    for (const a of access)
+      await sandbox.secret(
+        secretArgs(name, a, flowline),
+        a.kind === "api_key"
+          ? await run(installRoot, process.execPath, [...flowline.slice(1), "pi", "auth", "print-api-key", "--provider", a.provider])
+          : undefined,
+      );
+
+    await sandbox.create(item, worktree, false, mounts, [], await projectTemplate(), access.flatMap((a) => a.hosts));
+
+    const auth = await sandbox.exec(item, ["sh", "-c", 'mkdir -p ~/.pi/agent && printf %s "$FACTORY_PI_AUTH" > ~/.pi/agent/auth.json'], {
+      env: { FACTORY_PI_AUTH: JSON.stringify(piAuth(name, access)) },
+      timeoutMinutes: 1,
+    });
+
+    if (auth.code) throw Error(`Writing Pi's placeholder logins in ${name} failed: ${auth.output.slice(-3000)}`);
+  }
 
   const setup = await projectCommands(worktree, config.commands.setup);
 

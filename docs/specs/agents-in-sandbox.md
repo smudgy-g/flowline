@@ -55,3 +55,11 @@ Trying a real run end to end needs a working model. The projects' configured mod
 ## Open
 
 - The design of build-order item 8 (the remaining host agents in sandboxes).
+
+From slice 3, built as proposed, for the developer to confirm:
+
+- An API key's placeholder goes in the sandbox's `auth.json` (`type: api_key`), not in an environment variable: Pi's names for those variables are private to it, and Anthropic has three. The secret is still set with `--value-stdin`, so a rotated key needs the sandbox recreated; a command secret running `flowline pi auth print-api-key` would follow rotation.
+- The hosts of each provider's models (from Pi's catalogue, for example `api.anthropic.com`, `chatgpt.com`, `openrouter.ai`) are added to the item sandbox's allowlist automatically, as the proxy only swaps on allowed hosts.
+- Whether a provider uses a subscription or an API key comes from Pi on the host (`checkAuth`, read-only, no credential printed). Providers the configured models (fallbacks included, for planner, coder and review) name but Pi has no login for are skipped, so the runner fails as before if one is needed.
+- Placeholders are derived from the sandbox and provider names, so setting them again replaces rather than adds, and an item sandbox whose secrets differ (an older one, or after a model change) is recreated. Providers other than Anthropic and Codex with a subscription get a plain placeholder; their token shapes are untested.
+- The command secret calls Flowline as `<node> <Flowline's CLI>` by absolute path, not `flowline` on `PATH`.

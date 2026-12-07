@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import './workflow-profile.ts';
-import { admit, itemSandbox, readOnlyMounts, sandboxClient } from '../src/sandbox.ts';
+import { admit, itemSandbox, piAuth, placeholder, readOnlyMounts, sandboxClient, secretArgs } from '../src/sandbox.ts';
 import { homedir } from 'node:os';
 import { templateTag } from '../src/kit.ts';
 
@@ -34,7 +34,8 @@ test('offline lifecycle; preserve argv and status; invalid ids, absent VMs and f
   assert.ok(!calls.some(a=>a.includes('allow')));
   assert.ok(!calls.some(a=>a.includes('-t')));
   await assert.rejects(s.create('43-test',dir,false,[],[],'flowline-p:bbb'),/capacity/);
-  active=false; await s.create('44-test',dir,false,[],[],'flowline-p:bbb'); active=true;
+  active=false; await s.create('44-test',dir,false,[],[],'flowline-p:bbb',['api.anthropic.com','registry.npmjs.org']); active=true;
+  assert.deepEqual(calls.find(a=>a[0]==='policy'&&a.includes('fx-44-test'))?.at(-1),'registry.npmjs.org,api.anthropic.com');
   assert.deepEqual(calls.find(a=>a[0]==='create'&&a[2]==='fx-44-test')?.slice(-6,-1),['--pull','never','-t','flowline-p:bbb','shell']);
   assert.deepEqual(await s.exec('42-test',['echo','a; b'],{env:{CI:'true'},timeoutMinutes:2,offline:true}),{code:17,output:'not green'});
   assert.deepEqual(calls.at(-1),['exec','--env','CI=true','fx-uat-42-test','timeout','-k','30s','--','2m','echo','a; b']);
@@ -119,4 +120,27 @@ test('read-only mounts cover Flowline and its Pi however they were installed, wi
   assert.deepEqual(readOnlyMounts(`${links}/@/flowline/0.1.0/h1/node_modules/flowline`, `${links}/@earendil-works/pi-coding-agent/1.8.0/h2/node_modules/@earendil-works/pi-coding-agent`, []), [links]);
   assert.deepEqual(readOnlyMounts('/src/flowline', '/src/flowline/node_modules/.pnpm/pi/node_modules/pi', ['/src/flowline/.git', '/p/.git', '/p/.git']), ['/src/flowline', '/p/.git']);
   assert.throws(() => readOnlyMounts(`${homedir()}/a/flowline`, `${homedir()}/b/pi`, []), /share no folder/);
+});
+
+test('model credentials: token-shaped placeholders per sandbox, a host command secret for a login, stdin for an API key', () => {
+  const claude = { provider: 'anthropic', kind: 'oauth' as const, hosts: ['api.anthropic.com'] };
+  const codex = { provider: 'openai-codex', kind: 'oauth' as const, hosts: ['chatgpt.com'], accountId: 'acct-1' };
+  const router = { provider: 'openrouter', kind: 'api_key' as const, hosts: ['openrouter.ai'] };
+  assert.match(placeholder('fx-a', claude), /^sk-ant-oat01-[0-9a-f]{40}$/);
+  assert.notEqual(placeholder('fx-a', claude), placeholder('fx-b', claude));
+  const jwt = placeholder('fx-a', codex).split('.');
+  assert.equal(jwt.length, 3);
+  assert.equal(JSON.parse(atob(jwt[1]))['https://api.openai.com/auth'].chatgpt_account_id, 'acct-1');
+  assert.doesNotMatch(placeholder('fx-a', { ...claude, kind: 'api_key' }), /sk-ant-oat/);
+  const flowline = ['/usr/bin/node', '/opt/flowline/dist/cli.js'];
+  assert.deepEqual(secretArgs('fx-a', claude, flowline), ['secret', 'set-custom', '--sandbox', 'fx-a', '--host', 'api.anthropic.com',
+    '--placeholder', placeholder('fx-a', claude), '--command',
+    "'/usr/bin/node' '/opt/flowline/dist/cli.js' pi auth print-bearer-token --provider anthropic --min-expiry 30m", '--refresh', '15m']);
+  assert.deepEqual(secretArgs('fx-a', router, flowline).slice(-3), ['--placeholder', placeholder('fx-a', router), '--value-stdin']);
+  assert.throws(() => secretArgs('fx-a', { ...claude, provider: 'a;rm' }, flowline), /Invalid/);
+  assert.throws(() => secretArgs('fx-a', claude, ["/it's/node"]), /Invalid/);
+  assert.deepEqual(piAuth('fx-a', [codex, router]), {
+    'openai-codex': { type: 'oauth', access: placeholder('fx-a', codex), refresh: 'none', expires: Date.UTC(2100, 0), accountId: 'acct-1' },
+    openrouter: { type: 'api_key', key: placeholder('fx-a', router) },
+  });
 });
