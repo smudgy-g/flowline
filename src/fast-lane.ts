@@ -1,6 +1,6 @@
 // The lane as a Mastra workflow (fast, or standard with plan review and a wider code review):
 //
-//   intake → ┌ plan (human approves) → provision → ┌ implement → test → review → outcome (human approves) ┐ ┐ → draft PR
+//   intake → ┌ provision → plan (human approves) → ┌ implement → test → review → outcome (human approves) ┐ ┐ → draft PR
 //            │                                     └──────────── until the outcome is approved ───────────┘ │
 //            │                                       → prepare (commit, push) → UAT                         │
 //            └──────────────────────────── until UAT passes (a client failure replans) ─────────────────────┘
@@ -113,7 +113,7 @@ export type Ops = {
    * no acceptance inputs or adapter are required.
    */
   uatBaseline(at?: string, after?: string, inputs?: boolean): Promise<string>;
-  provision(branch: string, base: string): Promise<string>;
+  provision(branch: string, base: string, tester: boolean): Promise<string>;
   checkWorktree(worktree: string): Promise<void>;
   runPi(
     worktree: string,
@@ -1340,7 +1340,7 @@ export function createFastLane(ops: Ops) {
       if (state.worktree) {
         await ops.checkWorktree(state.worktree);
       } else {
-        const worktree = await ops.provision(state.workItem, state.base);
+        const worktree = await ops.provision(state.workItem, state.base, levelOf(state) === "full");
         await setState({ ...state, worktree });
 
         if (state.lane === "standard")

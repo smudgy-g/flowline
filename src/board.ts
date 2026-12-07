@@ -91,8 +91,8 @@ type Column = (typeof COLUMNS)[number];
 
 export const STEPS: Record<string, { column: Column; doing: string }> = {
   intake: { column: "Plan", doing: "Reading the issue" },
+  provision: { column: "Plan", doing: "Setting up the worktree and sandbox" },
   plan: { column: "Plan", doing: "Planning" },
-  provision: { column: "Code", doing: "Setting up the worktree" },
   implement: { column: "Code", doing: "Coding" },
   test: { column: "Tests", doing: "Running checks and tests" },
   review: { column: "Review", doing: "Reviewing" },

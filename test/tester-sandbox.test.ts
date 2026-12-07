@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-test("the tester writes its check in its own sandbox from the template, with tester-only credentials and no item records, and both sandbox and checkout go afterwards; the board removes a leftover checkout", async t => {
+test("the tester writes its check in its own sandbox from the template, with tester-only credentials and no item records, and both sandbox and checkout go afterwards; the board removes a leftover checkout; the run's first step checks the item name and the tester's logins", async t => {
   const root = await mkdtemp(join(tmpdir(), "factory-tester-"));
   const previous = { path: process.env.PATH };
   t.after(async () => {
@@ -31,6 +31,7 @@ test("the tester writes its check in its own sandbox from the template, with tes
   await mkdir(join(base, ".factory"), { recursive: true });
   await writeFile(join(base, ".factory/config.json"), JSON.stringify(profile));
   await writeFile(join(root, "node"), `#!/bin/bash
+[[ $2 == access && $3 == tester && -e ${root}/notester ]] && { echo '[{"provider":"openai"}]'; exit; }
 [[ $2 == access ]] && { echo "access \${*:3}" >>${root}/dispatched; echo '[{"provider":"anthropic","kind":"oauth","hosts":["api.anthropic.com"],"source":"stored credential"}]'; exit; }
 exec ${process.execPath} "$@"\n`, { mode: 0o755 });
   await writeFile(join(root, "sbx"), `#!/bin/bash
@@ -91,4 +92,16 @@ esac\n`, { mode: 0o755 });
   await removeTesterCheckouts(new Set([join(root, "trees", "tester-2")]));
   assert.deepEqual((await readdir(join(root, "trees"))).filter((d) => d.startsWith("tester-")), ["tester-2"], "a leftover checkout goes, one a kept sandbox mounts stays");
   assert.ok(!git("worktree", "list").toString().includes("tester-1"), "its git registration goes too");
+
+  git("add", "-A");
+  git("commit", "-qm", "factory");
+  git("fetch", "-q", "origin");
+  await assert.rejects(realOps.provision("a".repeat(54), "main", false), /more than the 53/);
+  await writeFile(join(root, "notester"), "");
+  await assert.rejects(realOps.provision("43-item", "main", true), /openai, which Pi has no login for/);
+  assert.ok(!(await readFile(join(root, "dispatched"), "utf8")).includes("fx-43-item"), "a missing tester login stops the run's first step before any sandbox");
+  await rm(join(root, "notester"));
+  await realOps.provision("43-item", "main", true);
+  const log = (await readFile(join(root, "dispatched"), "utf8")).split("\n");
+  assert.deepEqual(log.slice(log.lastIndexOf("access tester")).filter((l) => !l.includes("template-")).map((l) => l.split(" ").slice(0, 3).join(" ")), ["access tester", "access ", "secret set-custom fx-43-item", `create fx-43-item ${root}/trees/43-item`, "fx-43-item ran sh", "fx-43-item ran setup", "stop fx-43-item", ""], "the tester's logins are checked, then the item's sandbox is made and set up");
 });
