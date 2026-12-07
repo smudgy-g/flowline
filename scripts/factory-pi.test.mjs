@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, symlinkSync, rmSync, writeFileSync,
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { authorizeTool, capOutput, coderSkills, deletePath, fallbackReason, modelPolicy, piDist, promptWithFallback, requireSkills, runCheck } from './factory-pi.mjs'
+import { authorizeTool, capOutput, coderSkills, deletePath, fallbackReason, loadFactoryResources, modelPolicy, piDist, promptWithFallback, requireSkills, runCheck } from './factory-pi.mjs'
 
 test('Pi SDK resolves from Flowline\'s own install', () => {
   assert.equal(piDist(), realpathSync(join(import.meta.dirname, '../node_modules/@earendil-works/pi-coding-agent/dist')))
@@ -152,6 +152,23 @@ test('fallback walks configured models only for selected provider errors and kee
 
   await assert.rejects(promptWithFallback(session, 'work', choice, id => ({ id })), /401 invalid key/)
   assert.deepEqual(used, [])
+})
+
+test("agents' bash runs with the project's commands.env, and the runner's own PATH is untouched", async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bash-'))
+  const saved = { ...process.env }
+
+  try {
+    process.env.FACTORY_COMMANDS_ENV = JSON.stringify({ CHECK_SAYS: 'from env', PATH: '/project/bin' })
+    const { loader } = await loadFactoryResources(dir, 'coder')
+    const bash = loader.getExtensions().extensions.flatMap(e => [...e.tools.values()]).find(t => t.definition.name === 'bash')
+    const result = await bash.definition.execute('1', { command: 'echo "$CHECK_SAYS $PATH"' })
+    assert.equal(result.content[0].text.trim(), 'from env /project/bin')
+    assert.equal(process.env.PATH, saved.PATH)
+  } finally {
+    process.env = saved
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('check runs the commands it is given on the changed code, with their env; model output is capped at 64,000 tokens', async () => {
