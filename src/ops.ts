@@ -621,18 +621,6 @@ async function measureChange(worktree: string) {
   return changeSize(files, config.pullRequests.ignore ?? SIZE_IGNORED, generated);
 }
 
-/** Open issues from the Factory task form (`factory`) and the Factory stack form (`factory-stack`) in the client repo. */
-export async function factoryIssues(): Promise<
-  Array<{ number: string; title: string; url: string; stack: boolean }>
-> {
-  return (await tracker.list()).map((i) => ({
-    number: i.id,
-    title: i.title,
-    url: i.url,
-    stack: i.stack,
-  }));
-}
-
 /** The board's words for a delivered change: OPEN, MERGED or CLOSED. */
 export async function prState(url: string): Promise<string> {
   const { state } = await tracker.delivered(url);

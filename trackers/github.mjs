@@ -109,7 +109,8 @@ switch (verb) {
 
     if (type !== undefined && !typeLabel) throw new Error(`Unknown item type: ${type}`)
 
-    if (type === 'chore') gh('label', 'create', 'chore', '--repo', repo, '--color', 'c5def5', '--description', 'Maintenance with no change in behaviour', '--force')
+    if (type === 'chore' && !json('label', 'list', '--repo', repo, '--search', 'chore', '--json', 'name').some(l => l.name.toLowerCase() === 'chore'))
+      gh('label', 'create', 'chore', '--repo', repo, '--color', 'c5def5', '--description', 'Maintenance with no change in behaviour')
 
     // A child gets no `factory` label: a stack member must not show up as an item anyone can start.
     const n = numberOf(gh('issue', 'create', '--repo', repo, '--title', title, '--body', body,
