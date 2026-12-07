@@ -37,3 +37,7 @@ What the built features don't do yet, or do with a known corner. [What's not bui
 - A fix PR's sub-issue body is not size-guarded: a long failure detail lands in its Why as is.
 - Older "n/total" sub-issue titles are not renumbered when a fix PR is appended.
 - The board views for the check on the card, the final check and Add a fix PR have not been run in a browser.
+
+## Setup
+
+- `flowline setup sandbox` and `setup acceptance` have no templates per stack, and no declared toolchain to derive PATH and the allowlist from: the agent works them out from the repository and a sandbox try proves them. Add a template for a stack the agent keeps getting wrong.
