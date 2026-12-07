@@ -126,6 +126,12 @@ test("create_item refuses an unready item without calling the tracker, and files
 
   assert.match(created.result.content[0].text, /Created item speed\. .*`flowline start speed`/);
   assert.deepEqual(calls, [[["create", "task"], JSON.stringify({ title: "Speed", body: READY.trim() })]]);
+
+  await call("create_item", { title: "Speed", body: READY, type: "bug" });
+
+  assert.deepEqual(calls[1], [["create", "task"], JSON.stringify({ title: "Speed", body: READY.trim(), type: "bug" })]);
+  assert.equal((await call("create_item", { title: "Speed", body: READY, type: "epic" })).result.isError, true);
+  assert.equal(calls.length, 2);
 });
 
 const ITEM = { id: "speed", title: "Speed", body: `# Speed\n\n${READY}\n---\n\nA comment`, url: "file:///speed.md", author: "local", comments: ["A comment"] };
@@ -140,6 +146,10 @@ test("read_item shows the item and says when no run started", async () => {
   assert.match(text, /### Acceptance\n\n- loads in 1s/);
   assert.equal(text.match(/A comment/g)?.length, 1);
   assert.match(text, /## Run\n\nNot started\./);
+
+  using.tracker = trackerClient(async () => JSON.stringify({ ...ITEM, type: "feature" }));
+
+  assert.match((await call("read_item", { id: "speed" })).result.content[0].text, /^# Speed \(speed\)\n\nType: feature\n/);
 });
 
 test("update_item refuses an unknown section or an unready result without writing, and corrects a ready one", async () => {

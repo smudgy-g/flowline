@@ -38,7 +38,7 @@ import {
   checkSummary,
   finalNote,
 } from "./rules.ts";
-import { tracker } from "./tracker.ts";
+import { ItemType, tracker } from "./tracker.ts";
 
 const VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
@@ -47,7 +47,7 @@ const { version } = JSON.parse(
 );
 
 const INSTRUCTIONS =
-  "Flowline is the software factory for this repository: requests to build, fix or plan something here become Flowline work items. The developer defines the work, Flowline proves it (sandbox, checks, review, acceptance, human approval). Before drafting a work item, read the project's decisions (ADRs) and primitives catalog with read_docs, and follow them: reuse a listed primitive rather than writing a new one. Fill the template from read_template, and run check_item on the draft. Create an item with create_item only when the developer asked for it, once check_item says it is ready; the tracker files it, never write .factory/items yourself. read_item shows an item and its run (the plan, what it waits on). Correct an item with update_item, or propose a revised plan for a run waiting at plan approval with revise_plan, only as the developer asked; approvals and send-backs stay the developer's, on the board.";
+  "Flowline is the software factory for this repository: requests to build, fix or plan something here become Flowline work items. The developer defines the work, Flowline proves it (sandbox, checks, review, acceptance, human approval). Before drafting a work item, read the project's decisions (ADRs) and primitives catalog with read_docs, and follow them: reuse a listed primitive rather than writing a new one. Fill the template from read_template, and run check_item on the draft. Create an item with create_item only when the developer asked for it, with its type (feature, bug or chore) from what they asked for, once check_item says it is ready; the tracker files it, never write .factory/items yourself. read_item shows an item and its run (the plan, what it waits on). Correct an item with update_item, or propose a revised plan for a run waiting at plan approval with revise_plan, only as the developer asked; approvals and send-backs stay the developer's, on the board.";
 
 /** The base branch's knowledge, pinned like the runs read it. */
 const knowledge = () =>
@@ -325,14 +325,15 @@ export const tools: Record<string, Tool> = {
 
   create_item: tool({
     description:
-      "Use when the developer wants an idea, bug or feature turned into work for Flowline and asks you to create it: files a work item (or a stack: a body with ### PRs in order) through the project's tracker, as the board's New item does, and returns its id. Only for an item the developer asked for, after check_item says it is ready; one that is not ready is refused and nothing is created.",
+      "Use when the developer wants an idea, bug or feature turned into work for Flowline and asks you to create it: files a work item (or a stack: a body with ### PRs in order) through the project's tracker, as the board's New item does, and returns its id. Pass type: feature, bug or chore, from what the developer asked for. Only for an item the developer asked for, after check_item says it is ready; one that is not ready is refused and nothing is created.",
     input: z.object({
       title: z.string(),
       body: z
         .string()
         .describe("The item's Markdown body, as read_template gives it"),
+      type: ItemType.optional(),
     }),
-    async run({ title, body }) {
+    async run({ title, body, type }) {
       const missing = [
         ...(title.trim() ? [] : ["A title is required"]),
         ...readiness({ title, body }),
@@ -343,6 +344,7 @@ export const tools: Record<string, Tool> = {
       const { id } = await using.tracker.create("task", {
         title: title.trim(),
         body: body.trim(),
+        type,
       });
 
       return isStack(body)
@@ -363,6 +365,7 @@ export const tools: Record<string, Tool> = {
 
       return [
         `# ${item.title} (${item.id})`,
+        item.type && `Type: ${item.type}`,
         item.url,
         item.body,
         comments.length && `## Comments\n\n${comments.join("\n\n---\n\n")}`,
@@ -374,7 +377,7 @@ export const tools: Record<string, Tool> = {
   }),
 
   update_item: tool({
-    description: `Use when the developer asks to correct a work item's title or sections, filed or running: corrects a work item through the tracker: a new title and/or new text for its sections (${SECTION_NAMES.join(", ")}). Only what the developer asked to change. Each section must already be in the item; a correction that would leave the item not ready is refused and nothing is written. It never approves, sends back or answers a run: those are the developer's, on the board.`,
+    description: `Use when the developer asks to correct a work item's title or sections, filed or running: corrects a work item through the tracker: a new title and/or new text for its sections (${SECTION_NAMES.join(", ")}). Only what the developer asked to change. Each section must already be in the item; a correction that would leave the item not ready is refused and nothing is written. It never approves, sends back or answers a run: those are the developer's, on the board. An item's type is set only when it is created.`,
     input: z.object({
       id: z.string(),
       title: z.string().optional(),

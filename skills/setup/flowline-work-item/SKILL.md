@@ -65,7 +65,7 @@ When the `flowline` MCP server is connected (`flowline mcp`):
 
 1. `read_docs`, then `read_template` (`item` or `stack`) for the body to fill.
 2. `check_item` on the draft until it says ready.
-3. `create_item` only when the developer asks you to create it. It files the item through the project's tracker and returns its id. Never write `.factory/items/` yourself.
+3. `create_item` only when the developer asks you to create it. Pass `type` (`feature`, `bug` or `chore`) from what the developer asked for. It files the item through the project's tracker and returns its id. Never write `.factory/items/` yourself.
 4. The developer starts it from the board, or with `flowline start <id>`.
 
 ## 5. Filing it, without the MCP
