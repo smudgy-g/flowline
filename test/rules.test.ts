@@ -239,7 +239,7 @@ test("PR body: the coder writes the template's sections without facts, Flowline 
   const none = prBody(template, { issue, plan, uatRun: "", lowNotes: [], level: "off" });
   assert.match(none, /## Intent\n\nA reply in a second\n\n## Why\n\nInquiries hang\n\n## Summary\n\n1\. Time out the Slack call/, "nothing written: the plan");
   assert.match(prBody(template, { issue: { ...issue, body: "### Outcome\n\nO" }, plan, uatRun: "", lowNotes: [], level: "off" }), /## Why\n\nNot given\./, "no Why on the item");
-  assert.match(none, /## Sensitive files\n\nNone/);
+  assert.match(none, /## Sensitive files\n\nNone\./);
 
   const own = "## What\n\nOne line.\n\n## Checks\n\n{{acceptance}}\n\n{{issue}} {{unknown}}";
   assert.deepEqual(coderSections(own).map((s) => s.heading), ["What"]);

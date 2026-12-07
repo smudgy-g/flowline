@@ -963,7 +963,9 @@ const clip = (text: string, max = PR_PART_MAX) =>
 const own = (record: Record<string, string> | undefined, key: string) =>
   record && Object.hasOwn(record, key) ? record[key] : "";
 
-const bullets = (lines: string[]) => lines.map((l) => `- ${l}`).join("\n") || "None";
+const NONE = "None.";
+
+const bullets = (lines: string[]) => lines.map((l) => `- ${l}`).join("\n") || NONE;
 
 type PrFacts = {
   written?: Record<string, string>;
@@ -984,7 +986,7 @@ export type MemberPr = PrFacts & {
 
 const itemFacts = (args: PrFacts) => ({
   sensitive: bullets(args.sensitive ?? []),
-  lowNotes: args.lowNotes?.join("\n") || "None",
+  lowNotes: args.lowNotes?.join("\n") || NONE,
   adrs: bullets(
     [
       args.reliedOn?.length && `Relied on: ${args.reliedOn.join(", ")}`,
@@ -1040,9 +1042,9 @@ export function prBody(
 
   const combined = (key: keyof ReturnType<typeof itemFacts>) =>
     each!
-      .filter(([, f]) => f[key] !== "None")
+      .filter(([, f]) => f[key] !== NONE)
       .map(([m, f]) => `**${label(m)}**\n\n${f[key]}`)
-      .join("\n\n") || "None.";
+      .join("\n\n") || NONE;
 
   const facts: Record<string, string> = {
     issue: stack ? `Closes #${issue.number}` : `Refs ${issue.number}: ${issue.title}`,
