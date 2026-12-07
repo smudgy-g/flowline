@@ -5,7 +5,7 @@ description: Work out how a repository's toolchain and dependencies get installe
 
 # Sandbox setup
 
-Every project command (setup, check, gates) runs in a fresh Linux microVM (x86_64 unless told otherwise) with the repository mounted as the working directory. The default `shell` kit runs as user `agent` (home `/home/agent`) and has bash, curl, tar, gzip, git, python3 and GNU coreutils, but **no** Node, package managers or `xz`. The network is closed except for the hostnames you list. You can read the repository, but you cannot run anything: Flowline runs what you write in a sandbox and tells you what failed.
+Every project command (setup, check, gates) runs in a fresh Linux microVM (x86_64 unless told otherwise) with the repository mounted as the working directory. The default `shell` kit runs as user `agent` (home `/home/agent`) and has bash, curl, tar, gzip, git, python3 and GNU coreutils, but **no** Node, package managers or `xz`. The network is closed except for the hostnames you list. You work in a sandbox of the bare kit with bash, whose network reaches only the project's current allowlist, so a download may be blocked there; Flowline then tries what you write in a fresh sandbox and tells you what failed.
 
 ## 1. Find out what the project needs
 
