@@ -529,7 +529,7 @@ async function inspect(worktree: string) {
 }
 
 /** Project formatters and fixers, so a fixable rule never costs the coder a round. */
-async function autofix(worktree: string): Promise<void> {
+async function autofix(worktree: string, item: string): Promise<void> {
   const files = (
     await Promise.all(
       (await changedFiles(worktree)).map(async (f) =>
@@ -538,28 +538,9 @@ async function autofix(worktree: string): Promise<void> {
     )
   ).filter(Boolean);
 
-  const fixed = await projectCommands(worktree, config.commands.autofix, files);
+  const fixed = await projectCommands(worktree, config.commands.autofix, files, undefined, item);
 
   if (!fixed.ok) throw Error(`${fixed.gate}: ${fixed.output}`);
-}
-
-/**
- * True when the coder's `check` (factory-pi.mjs) passed on the worktree exactly as it is now. Agents cannot write
- * the record: it lives in the factory's own data, outside the sandbox mount.
- */
-async function coderChecked(worktree: string): Promise<boolean> {
-  const recorded = await readFile(
-    `${historyDir(worktree)}/checked-tree`,
-    "utf8",
-  ).catch(() => "");
-
-  if (!recorded) return false;
-
-  const now = await run(worktree, "bash", [
-    `${installRoot}/scripts/content-tree.sh`,
-  ]);
-
-  return recorded.trim() === now;
 }
 
 /**
@@ -736,6 +717,7 @@ export async function removeTask(
 
   await sandbox.remove(workItem, true);
   await sandbox.remove(workItem);
+  await sandbox.remove(`${workItem}-gates`);
 
   if (await exists(worktree)) {
     // Remove by the trusted registration, not a .git pointer supplied by the project.
@@ -840,6 +822,8 @@ export async function projectTemplate() {
   );
 }
 
+const gitRoot = async (worktree: string) => dirname(dirname((await taskGitEnv(client, worktree)).GIT_DIR));
+
 export async function prepareSandbox(item: string, worktree: string) {
   if (!(await ownsWorktree(worktree)))
     throw Error("Worktree is not registered to this factory");
@@ -862,7 +846,7 @@ export async function prepareSandbox(item: string, worktree: string) {
       [
         ...config.readable.filter((p) => existsSync(p)),
         historyDir(worktree),
-        dirname(dirname((await taskGitEnv(client, worktree)).GIT_DIR)),
+        await gitRoot(worktree),
       ].map((p) => realpath(p)),
     ),
   );
@@ -1805,20 +1789,27 @@ export const realOps: Ops = {
     await checkWorktree(worktree);
     await mkdir(historyDir(worktree), { recursive: true });
     const log = (text: string) => appendFile(checksLog(worktree), text);
-    await autofix(worktree);
-    const checked = await coderChecked(worktree);
+    const item = `${basename(worktree)}-gates`;
 
-    if (checked) await log("\nCoder checks passed on this exact tree.\n");
+    await run(worktree, "git", ["clean", "-fdX", "-e", "!/AGENTS.md", "-e", "!/.agents/skills/**", "-e", "!/.agents/artefacts/stack/**"]);
+    await sandbox.remove(item);
 
-    const result = await projectCommands(
-      worktree,
-      [...(checked ? [] : config.commands.check), ...config.commands.gates],
-      [],
-      log,
-    );
+    try {
+      await sandbox.create(item, worktree, false, [await realpath(await gitRoot(worktree))], [], await projectTemplate());
 
-    await inspect(worktree);
-    return result;
+      return await usingSandbox(item, async () => {
+        const setup = await projectCommands(worktree, config.commands.setup, [], log, item);
+
+        if (!setup.ok) return setup;
+
+        await autofix(worktree, item);
+        const result = await projectCommands(worktree, [...config.commands.check, ...config.commands.gates], [], log, item);
+        await inspect(worktree);
+        return result;
+      });
+    } finally {
+      await sandbox.remove(item);
+    }
   },
 
   async commitAndPush(worktree, message) {

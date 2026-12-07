@@ -8,9 +8,8 @@ export async function projectCommands(
   commands: string[][],
   changed: string[] = [],
   log?: (text: string) => Promise<unknown>,
+  item = basename(worktree),
 ) {
-  const item = basename(worktree);
-
   const codeFiles = changed.filter((f) =>
     config.commands.changedCode.some((g) => matchesGlob(f, g)),
   );
