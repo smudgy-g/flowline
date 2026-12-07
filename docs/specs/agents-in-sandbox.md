@@ -54,3 +54,10 @@ Trying a real run end to end needs a working model. The projects' configured mod
 ## Open
 
 No design points are open. `sbx template save` runs non-interactively once the sandbox is stopped ([findings](../sandboxes.md#sandbox-templates)).
+
+From slice 2, for the developer to confirm:
+
+- The remote-URL check refuses (never only warns) when a remote URL has a password, or a user name of 20 characters or more, or the local config has an `extraheader`; it runs before each item's sandbox is prepared.
+- An item sandbox whose mounts differ from the expected ones (one made before this slice) is removed and recreated.
+- The runner no longer writes `checked-tree`: inside the sandbox its `git add` and the records are read-only. The gates' skip stays until slice 5 and never matches. The coder's `check` tool itself has not been registered with Pi since November; `runCheck` is ready for it.
+- Still on the host: the tester (slice 6), the stack's reviewers (`withReviewCheckout`), the setup agent (`flowline setup sandbox|acceptance|docs`) and the skills check.

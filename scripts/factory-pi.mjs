@@ -1,7 +1,8 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmdirSync, unlinkSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
+import { promisify } from 'node:util'
 import { basename, dirname, join, matchesGlob, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -125,32 +126,30 @@ function changedPaths(worktree) {
   ])]
 }
 
-const installRoot = resolve(dirname(new URL(import.meta.url).pathname), '..')
-
-// Installed, the factory is compiled JavaScript; in its own checkout it is TypeScript Node strips as it loads.
-const factoryModule = name =>
-  pathToFileURL(join(installRoot, existsSync(join(installRoot, 'dist/config.js')) ? `dist/${name}.js` : `src/${name}.ts`)).href
-
 /**
  * The coder's `check`: what the factory's lint and typecheck gates would say, so it fixes them in the same call
  * instead of costing a round. ESLint and Prettier fix what they can first, as the gates' autofix does.
  */
 export async function runCheck(worktree, signal) {
   signal?.throwIfAborted()
-  const { projectCommands } = await import(factoryModule('project-commands'))
-  const { config } = await import(factoryModule('config'))
-  const files = changedPaths(worktree).filter(f => existsSync(join(worktree, f)))
-  const result = await projectCommands(worktree, [...config.commands.autofix, ...config.commands.check], files)
-  signal?.throwIfAborted()
+  const globs = JSON.parse(process.env.FACTORY_CHANGED_CODE ?? '[]')
+  const env = { ...process.env, ...JSON.parse(process.env.FACTORY_COMMANDS_ENV ?? '{}') }
+  const code = changedPaths(worktree).filter(f => existsSync(join(worktree, f)) && globs.some(g => matchesGlob(f, g)))
 
-  if (result.ok) {
-    const tree = execFileSync('bash', [join(installRoot, 'scripts/content-tree.sh')], gitOptions(worktree))
-    const records = process.env.FACTORY_ITEM_RECORDS
-    mkdirSync(records, { recursive: true })
-    writeFileSync(join(records, 'checked-tree'), tree.trim())
+  for (const command of JSON.parse(process.env.FACTORY_CHECK_COMMANDS ?? '[]')) {
+    if (command.includes('{changedCode}') && !code.length) continue
+
+    const [bin, ...args] = command.flatMap(a => a === '{changedCode}' ? code : [a])
+
+    try {
+      await promisify(execFile)(bin, args, { cwd: worktree, env, signal, maxBuffer: 64 * 1024 * 1024 })
+    } catch (error) {
+      signal?.throwIfAborted()
+      return `${command.join(' ')}: failed\n${`${error.stdout ?? ''}${error.stderr || error.message}`.slice(-6000)}`
+    }
   }
 
-  return result.ok ? 'Project checks passed' : `${result.gate}: failed\n${result.output}`
+  return 'Project checks passed'
 }
 
 export const piDist = () => dirname(fileURLToPath(import.meta.resolve('@earendil-works/pi-coding-agent')))
@@ -206,6 +205,8 @@ export function modelSpec(spec) {
   const slash = spec.indexOf('/')
   return slash < 0 ? ['openai-codex', spec] : [spec.slice(0, slash), spec.slice(slash + 1)]
 }
+
+export const capOutput = model => ({ ...model, maxTokens: Math.min(model.maxTokens, 64000) })
 
 /** A key here overrides Pi's stored Anthropic login for this process only. */
 const anthropicKeyFile = join(homedir(), '.config/factory/anthropic-api-key')
@@ -320,7 +321,7 @@ async function main() {
 
     if (!selected || !runtime.hasConfiguredAuth(provider)) throw new Error(`Pi model/auth unavailable: ${spec}`)
 
-    return selected
+    return capOutput(selected)
   }
 
   let model = selectModel(policy.primary)

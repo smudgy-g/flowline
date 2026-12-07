@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process";
 import { mkdir, realpath } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
-import { dirname, resolve } from "node:path";
+import { homedir } from "node:os";
+import { dirname, relative, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { config, stateRoot } from "./config.ts";
@@ -66,6 +67,23 @@ export async function admit<T>(
   } finally {
     db.close();
   }
+}
+
+const within = (dir: string, path: string) =>
+  !relative(dir, path).startsWith("..");
+
+export function readOnlyMounts(install: string, pi: string, paths: string[]) {
+  let root = install;
+
+  while (!within(root, pi)) root = dirname(root);
+
+  if (within(root, homedir()))
+    throw Error(
+      `Flowline (${install}) and its Pi (${pi}) share no folder below your home; reinstall Flowline with npm or pnpm`,
+    );
+
+  const all = [...new Set([root, ...paths])];
+  return all.filter((p) => !all.some((o) => o !== p && within(o, p)));
 }
 
 export const itemSandbox = (name: string) =>

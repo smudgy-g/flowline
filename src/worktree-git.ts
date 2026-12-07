@@ -63,3 +63,12 @@ export function gitHint(stderr: string) {
 
   return "";
 }
+
+export function remoteCredential(gitConfig: string) {
+  return gitConfig
+    .split("\n")
+    .find((line) =>
+      /^\S*extraheader\s|^remote\.\S*url\s+[a-z][\w+.-]*:\/\/(?:[^/@\s]*:[^/@\s]*|[^/@:\s]{20,})@/i.test(line),
+    )
+    ?.split(/\s/)[0];
+}

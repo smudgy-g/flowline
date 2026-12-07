@@ -61,7 +61,11 @@ Tested 2026-12-07 on the laptop (sbx 0.55.0, shell kit `docker.io/sbx/shell:1.0.
 - **Placeholders must look like the real token:** Pi reads the login type from the token's shape. An Anthropic placeholder without `sk-ant-oat` is sent as an API key (401 invalid x-api-key); a Codex placeholder must be a JWT whose payload has `https://api.openai.com/auth.chatgpt_account_id` (otherwise "Failed to extract accountId from token"). `sk-ant-oat01-<random>` and an unsigned JWT carrying the account id worked.
 - **API key (OpenRouter):** before create, `sbx secret set-custom --sandbox <name> --host openrouter.ai --env OPENROUTER_API_KEY --value-stdin`. The sandbox's environment had only the placeholder, and Pi needed no login. Pi asks for each model's full maximum output as `max_tokens`, so a key with a spending limit is refused up front (402) on a model with a very large maximum; a model with a smaller one worked.
 - `sbx rm` removed the sandbox-scoped secrets and network rules.
-- **Not tried:** Pi reaching a host MCP server through the gateway; Flowline's own runner (`scripts/factory-pi.mjs`) in a sandbox.
+- **Not tried:** Pi reaching a host MCP server through the gateway.
+
+### Flowline's runner inside a sandbox
+
+Tested 2026-12-07 on the laptop (sbx 0.55.0, shell kit `docker.io/sbx/shell:1.0.3`: Node v24.22.2, git 2.47.3; Pi 1.8.0 needs Node 22.19 or newer), on a throwaway project with no credentials, from a template. The Flowline checkout, the item's records and the project's `.git` were mounted read-only (`sbx list` shows them in `workspaces` with a `:ro` suffix). `scripts/factory-pi.mjs` ran from the mounted install and loaded Pi; the coder role read the changed files with git and stopped at "Pi model/auth unavailable", as no credential was there. Inside, `git status` worked through the worktree's `.git` pointer, `git commit` failed on the read-only index lock, and writing to the install failed. `runCheck` ran the check commands with `commands.env`; the coder's `checked-tree` record could not be written (its `git add` needs the read-only `.git`, and the records are read-only).
 
 ### Sandbox templates
 

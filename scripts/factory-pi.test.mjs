@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, symlinkSync, rmSync, writeFileSync,
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { authorizeTool, coderSkills, deletePath, fallbackReason, modelPolicy, piDist, promptWithFallback, requireSkills } from './factory-pi.mjs'
+import { authorizeTool, capOutput, coderSkills, deletePath, fallbackReason, modelPolicy, piDist, promptWithFallback, requireSkills, runCheck } from './factory-pi.mjs'
 
 test('Pi SDK resolves from Flowline\'s own install', () => {
   assert.equal(piDist(), realpathSync(join(import.meta.dirname, '../node_modules/@earendil-works/pi-coding-agent/dist')))
@@ -174,4 +174,37 @@ test('content tree changes with any tracked or untracked edit, not with ignored 
     assert.notEqual(tree(), edited)
     execFileSync('git', ['diff', '--quiet', '--cached'], { cwd: dir }) // the real index is untouched
   } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('check runs the commands it is given on the changed code, with their env; model output is capped at 64,000 tokens', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'check-'))
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: dir })
+  const saved = { ...process.env }
+
+  try {
+    git('init', '-q')
+    writeFileSync(join(dir, 'a.ts'), 'one')
+    git('add', '-A'); git('commit', '-qm', 'base')
+    writeFileSync(join(dir, 'a.ts'), 'two')
+    writeFileSync(join(dir, 'notes.md'), 'n')
+    Object.assign(process.env, {
+      FACTORY_TASK_GIT: JSON.stringify({ GIT_DIR: join(dir, '.git'), GIT_WORK_TREE: dir }),
+      FACTORY_BASE: 'HEAD',
+      FACTORY_CHANGED_CODE: JSON.stringify(['**/*.ts']),
+      FACTORY_COMMANDS_ENV: JSON.stringify({ CHECK_SAYS: 'from env' }),
+      FACTORY_CHECK_COMMANDS: JSON.stringify([
+        ['node', '-e', 'require("fs").writeFileSync(".git/seen", process.argv.slice(1).join(" ") + "|" + process.env.CHECK_SAYS)', '{changedCode}'],
+        ['node', '-e', 'console.error("lint: bad"); process.exit(2)'],
+      ]),
+    })
+    assert.match(await runCheck(dir), /^node -e .*: failed\nlint: bad/)
+    assert.equal(execFileSync('cat', [join(dir, '.git/seen')], { encoding: 'utf8' }), 'a.ts|from env')
+    process.env.FACTORY_CHECK_COMMANDS = JSON.stringify([['true']])
+    assert.equal(await runCheck(dir), 'Project checks passed')
+    assert.equal(capOutput({ id: 'm', maxTokens: 128000 }).maxTokens, 64000)
+    assert.equal(capOutput({ id: 'm', maxTokens: 8192 }).maxTokens, 8192)
+  } finally {
+    process.env = saved
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

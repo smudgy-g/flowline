@@ -18,6 +18,7 @@ import {
 import { Document, isMap, parseDocument, YAMLMap, YAMLSeq } from "yaml";
 import { z } from "zod";
 import { basename, dirname, join, matchesGlob, normalize, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import {
   config,
@@ -28,9 +29,9 @@ import {
   stateRoot,
 } from "./config.ts";
 import { SHELL_KIT, templateTag } from "./kit.ts";
-import { admit, sandbox } from "./sandbox.ts";
-import { projectCommands } from "./project-commands.ts";
-import { gitHint, promptlessGit, taskGitEnv } from "./worktree-git.ts";
+import { admit, readOnlyMounts, sandbox } from "./sandbox.ts";
+import { projectCommands, quiesce } from "./project-commands.ts";
+import { gitHint, promptlessGit, remoteCredential, taskGitEnv } from "./worktree-git.ts";
 import { tracker } from "./tracker.ts";
 import { info } from "./ui.ts";
 import type { Ops } from "./fast-lane.ts";
@@ -771,15 +772,37 @@ export async function prepareSandbox(item: string, worktree: string) {
     throw Error("Worktree is not registered to this factory");
 
   await checkWorktree(worktree);
-  const existing = (await sandbox.list()).find((s) => s.name === `fx-${item}`);
 
-  if (!existing)
-    await sandbox.create(item, worktree, false, [], [], await projectTemplate());
-  else if (
-    existing.workspaces?.length !== 1 ||
-    existing.workspaces[0] !== worktree
-  )
-    throw Error("Unexpected sandbox workspace");
+  const credential = remoteCredential(
+    await run(client, "git", ["config", "--local", "--get-regexp", "^remote\\..*url$|extraheader$"]).catch(() => ""),
+  );
+
+  if (credential)
+    throw Error(
+      `${credential} in ${projectRoot}/.git/config carries a credential, and agents in the sandbox can read it. Use an SSH remote or a credential helper (for example \`gh auth setup-git\`) instead.`,
+    );
+
+  const mounts = readOnlyMounts(
+    await realpath(installRoot),
+    dirname(dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent")))),
+    await Promise.all(
+      [
+        ...config.readable.filter((p) => existsSync(p)),
+        historyDir(worktree),
+        dirname(dirname((await taskGitEnv(client, worktree)).GIT_DIR)),
+      ].map((p) => realpath(p)),
+    ),
+  );
+
+  const existing = (await sandbox.list()).find((s) => s.name === `fx-${item}`);
+  const current = existing?.workspaces?.join("\n") === [worktree, ...mounts.map((p) => `${p}:ro`)].join("\n");
+
+  if (existing && !current) {
+    info(`Recreating sandbox fx-${item} with Flowline's read-only mounts`);
+    await sandbox.remove(item);
+  }
+
+  if (!current) await sandbox.create(item, worktree, false, mounts, [], await projectTemplate());
 
   const setup = await projectCommands(worktree, config.commands.setup);
 
@@ -963,7 +986,6 @@ export async function withSetupCheckout<T>(
           "node",
           [`${installRoot}/scripts/factory-pi.mjs`, dir, "setup", prompt],
           {
-            FACTORY_PROJECT: projectRoot,
             FACTORY_SETUP_FILES: JSON.stringify(scope),
             ...(planner
               ? { FACTORY_MODEL_POLICY: JSON.stringify(planner) }
@@ -1275,28 +1297,40 @@ export async function acceptanceAll() {
 }
 
 /** One Pi call as `role` in `worktree`; `env` overrides the defaults (the tester's own write paths). */
-async function pi(worktree: string, role: string, prompt: string, env: Record<string, string> = {}) {
+async function pi(worktree: string, role: string, prompt: string, env: Record<string, string> = {}, inSandbox = false) {
     await checkWorktree(worktree);
     const selected = currentModels()[role as "tester"];
-    return run(
-      installRoot,
-      "node",
-      [`${installRoot}/scripts/factory-pi.mjs`, worktree, role, prompt],
-      {
-        FACTORY_TASK_GIT: JSON.stringify(await taskGitEnv(client, worktree)),
-        FACTORY_ITEM_RECORDS: historyDir(worktree),
-        FACTORY_BASE: `origin/${await baseOf(worktree)}`,
-        FACTORY_READABLE: JSON.stringify([
-          ...config.readable,
-          historyDir(worktree),
-        ]),
-        FACTORY_TEST_PATHS: JSON.stringify(config.paths.tests),
-        FACTORY_CODER_SKILLS: JSON.stringify(config.skills.coder),
-        FACTORY_PROJECT: projectRoot,
-        ...(selected ? { FACTORY_MODEL_POLICY: JSON.stringify(selected) } : {}),
-        ...env,
-      },
-    );
+    const argv = [`${installRoot}/scripts/factory-pi.mjs`, worktree, role, prompt];
+
+    const vars = {
+      FACTORY_TASK_GIT: JSON.stringify(await taskGitEnv(client, worktree)),
+      FACTORY_BASE: `origin/${await baseOf(worktree)}`,
+      FACTORY_READABLE: JSON.stringify([
+        ...config.readable,
+        historyDir(worktree),
+      ]),
+      FACTORY_TEST_PATHS: JSON.stringify(config.paths.tests),
+      FACTORY_CODER_SKILLS: JSON.stringify(config.skills.coder),
+      FACTORY_CHECK_COMMANDS: JSON.stringify([...config.commands.autofix, ...config.commands.check]),
+      FACTORY_COMMANDS_ENV: JSON.stringify(config.commands.env),
+      FACTORY_CHANGED_CODE: JSON.stringify(config.commands.changedCode),
+      ...(selected ? { FACTORY_MODEL_POLICY: JSON.stringify(selected) } : {}),
+      ...env,
+    };
+
+    if (!inSandbox) return run(installRoot, "node", argv, vars);
+
+    const item = basename(worktree);
+
+    try {
+      const r = await sandbox.exec(item, ["node", ...argv], { env: vars, timeoutMinutes: GATE_MINUTES, workdir: worktree });
+
+      if (r.code) throw Error(`Pi in sandbox fx-${item} failed (${r.code}): ${r.output.slice(-3000)}`);
+
+      return (r.stdout ?? r.output).trim();
+    } finally {
+      await quiesce(item);
+    }
 }
 
 export const realOps: Ops = {
@@ -1466,7 +1500,7 @@ export const realOps: Ops = {
 
   checkWorktree,
 
-  runPi: (worktree, role, prompt) => pi(worktree, role, prompt),
+  runPi: (worktree, role, prompt) => pi(worktree, role, prompt, {}, true),
 
   async writeCheck(workItem, base, prompt, revise) {
     // The tester's own detached checkout of the base branch: no plan, no change, no history of the item.
@@ -1847,7 +1881,7 @@ export const realStackOps: StackOps = {
 
     try {
       await addSkills(dir);
-      return await work((prompt) => realOps.runPi(dir, "review", prompt));
+      return await work((prompt) => pi(dir, "review", prompt));
     } finally {
       await run(client, "git", ["worktree", "remove", "--force", dir]);
     }

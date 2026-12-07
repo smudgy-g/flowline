@@ -60,7 +60,7 @@ For other languages, see the [Go-shaped example](../examples/go.factory.json), b
 
 ## Choose models and fallbacks
 
-Pi runs agents on the host using credentials you signed in with (`flowline pi --list-models` shows available models). The `planner` writes plans, `coder` implements, `review` checks plans and code, and `tester` writes each item's acceptance check at the `full` level (in its own checkout of the base branch, writing only that check). Set a role to a `provider/model` string for a single model, or configure an ordered fallback list:
+Pi runs agents with the credentials you signed in with (`flowline pi --list-models` shows available models). The `planner` writes plans, `coder` implements, `review` checks plans and code, and `tester` writes each item's acceptance check at the `full` level (in its own checkout of the base branch, writing only that check). Set a role to a `provider/model` string for a single model, or configure an ordered fallback list:
 
 ```json
 {
