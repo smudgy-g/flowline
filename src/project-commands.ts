@@ -60,12 +60,15 @@ export async function projectCommands(
 
     return { ok: true as const };
   } finally {
-    if (
-      started &&
-      (await sandbox.list()).some(
-        (s) => s.name === `fx-${item}` && s.status !== "stopped",
-      )
-    )
-      await sandbox.stop(item);
+    if (started) await quiesce(item);
   }
+}
+
+export async function quiesce(item: string) {
+  if (
+    (await sandbox.list()).some(
+      (s) => s.name === `fx-${item}` && s.status !== "stopped",
+    )
+  )
+    await sandbox.stop(item);
 }

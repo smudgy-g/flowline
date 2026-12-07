@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import './workflow-profile.ts';
-import { admit, itemSandbox, sandboxClient } from '../src/sandbox.ts';
+import { admit, itemSandbox, readOnlyMounts, sandboxClient } from '../src/sandbox.ts';
+import { homedir } from 'node:os';
 import { templateTag } from '../src/kit.ts';
 
 test('offline lifecycle; preserve argv and status; invalid ids, absent VMs and full workers fail closed', async t => {
@@ -109,4 +110,13 @@ test('a second template build waits for the first, then reuses it', async t => {
 
   assert.deepEqual(await Promise.all([build(), build()]), [1, 1]);
   assert.equal(built, 1);
+});
+
+test('read-only mounts cover Flowline and its Pi however they were installed, with nothing nested', () => {
+  const npm = '/usr/lib/node_modules/flowline';
+  assert.deepEqual(readOnlyMounts(npm, `${npm}/node_modules/@earendil-works/pi-coding-agent`, ['/p/.git', '/s/items/a']), [npm, '/p/.git', '/s/items/a']);
+  const links = `${homedir()}/.local/share/pnpm/store/v11/links`;
+  assert.deepEqual(readOnlyMounts(`${links}/@/flowline/0.1.0/h1/node_modules/flowline`, `${links}/@earendil-works/pi-coding-agent/1.8.0/h2/node_modules/@earendil-works/pi-coding-agent`, []), [links]);
+  assert.deepEqual(readOnlyMounts('/src/flowline', '/src/flowline/node_modules/.pnpm/pi/node_modules/pi', ['/src/flowline/.git', '/p/.git', '/p/.git']), ['/src/flowline', '/p/.git']);
+  assert.throws(() => readOnlyMounts(`${homedir()}/a/flowline`, `${homedir()}/b/pi`, []), /share no folder/);
 });

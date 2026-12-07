@@ -27,7 +27,7 @@ flowline mcp          # MCP server on stdio for your own agent: docs, templates,
 flowline skills install  # adds the work-item skill to .claude/skills, so your agent knows the flow (commit it)
 ```
 
-Each work item runs in **its own Docker Sandbox** (`sbx`): a microVM with its own kernel and Docker engine. The factory itself — board, run database, git, credentials and the Pi agents — stays on your machine. Every command that executes project code (install, fixes, checks, tests, preview, acceptance) runs inside the item's sandbox, so agent-written code never runs on your host and one work item cannot touch another.
+Each work item runs in **its own Docker Sandbox** (`sbx`): a microVM with its own kernel and Docker engine. The factory itself — board, run database, git and credentials — stays on your machine; the planner, coder and reviewers run in the item's sandbox, with Flowline's install, the project's `.git` and the item's records mounted read-only. Every command that executes project code (install, fixes, checks, tests, preview, acceptance) runs inside the item's sandbox, so agent-written code never runs on your host and one work item cannot touch another.
 
 Start with [the config and first-work-item guide](docs/config.md); [the full setup walkthrough](docs/setup.md) covers the machine, acceptance adapter and troubleshooting; [MCP for your own agent](docs/mcp.md) lets the agent you already use read the project's docs, file work items, and read or correct them while they run. [What's planned](docs/roadmap.md); [known limits](docs/limits.md).
 
