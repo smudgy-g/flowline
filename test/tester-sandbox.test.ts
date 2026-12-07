@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
+test("the tester writes its check in its own sandbox from the template, with tester-only credentials and no item records, and both sandbox and checkout go afterwards", async t => {
+  const root = await mkdtemp(join(tmpdir(), "factory-tester-"));
+  const previous = { path: process.env.PATH };
+  t.after(async () => {
+    process.env.PATH = previous.path;
+    delete process.env.FACTORY_PROJECT;
+    delete process.env.FACTORY_STATE;
+    await rm(root, { recursive: true, force: true });
+  });
+  const profile = JSON.parse(await readFile(new URL("../examples/go.factory.json", import.meta.url), "utf8"));
+  profile.worktrees = "../trees";
+  Object.assign(profile.commands, { setup: [["setup"]] });
+  const base = join(root, "base");
+  await mkdir(base);
+  await mkdir(join(root, "trees"));
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: base });
+  git("init", "-qb", "main");
+  await writeFile(join(base, "main.go"), "package main\n");
+  git("add", "-A");
+  git("commit", "-qm", "base");
+  git("remote", "add", "origin", base);
+  git("fetch", "-q", "origin");
+  await mkdir(join(base, ".factory"), { recursive: true });
+  await writeFile(join(base, ".factory/config.json"), JSON.stringify(profile));
+  await writeFile(join(root, "node"), `#!/bin/bash
+[[ $2 == access ]] && { echo "access \${*:3}" >>${root}/dispatched; echo '[{"provider":"anthropic","kind":"oauth","hosts":["api.anthropic.com"],"source":"stored credential"}]'; exit; }
+exec ${process.execPath} "$@"\n`, { mode: 0o755 });
+  await writeFile(join(root, "sbx"), `#!/bin/bash
+cd ${root}; shift; touch boxes
+case "$1" in
+list) echo "[$(sed 's/.*/{"name":"&","status":"running"}/' boxes | paste -sd,)]";;
+"template") [[ $2 == ls ]] && echo '[]'; true;;
+policy) [[ $2 == ls ]] && echo '{"rules":[{"id":"default-deny-all","scope":"global","resource_type":"network","decision":"deny"}]}'; true;;
+secret) echo "secret $2 $4" >>dispatched;;
+create) [[ -e nocreate && $3 == *-tester ]] && exit 1; echo "create $3 \${*:17}" >>dispatched; echo "$3" >>boxes;;
+exec) shift; wd=; sandboxed=; while [[ $1 == --env || $1 == --workdir ]]; do [[ $1 == --workdir ]] && wd=$2; [[ $2 == FACTORY_SANDBOXED=1 ]] && sandboxed=sandboxed; shift 2; done; box=$1; shift 6
+  if [[ $2 != *factory-pi.mjs ]]; then echo "$box ran $1" >>dispatched; exit; fi
+  echo "$box ran pi $4 $sandboxed" >>dispatched; mkdir -p "$wd/.flowline-check"; echo check >"$wd/.flowline-check/run"
+  [[ -e evil ]] && echo changed >"$wd/main.go"; echo '{"assertions":["a"],"assumptions":[]}';;
+stop) echo "stop $2" >>dispatched;;
+rm) echo "rm $3" >>dispatched; sed -i "/^$3$/d" boxes;;
+esac\n`, { mode: 0o755 });
+  process.env.FACTORY_PROJECT = base;
+  process.env.FACTORY_STATE = join(root, "state");
+  process.env.PATH = `${root}:${previous.path}`;
+  const { realOps, checkDir } = await import("../src/ops.ts");
+
+  const { files } = await realOps.writeCheck("42-item", "main", "write the check", false);
+  assert.deepEqual(files, { run: "check\n" });
+  assert.equal(await readFile(join(checkDir("42-item"), "run"), "utf8"), "check\n", "the check is stored on the host");
+  const dispatched = (await readFile(join(root, "dispatched"), "utf8")).split("\n");
+  const tester = dispatched.filter((l) => !l.includes("template-"));
+  const create = tester.find((l) => l.startsWith("create fx-42-item-tester"))!;
+  assert.match(create, new RegExp(`^create fx-42-item-tester ${root}/trees/tester-\\d+ .+:ro ${base}/.git:ro$`), "its own checkout, with the install and the project's .git read-only");
+  assert.ok(!create.includes("/items/"), "no item records");
+  assert.deepEqual(tester.filter((l) => !l.startsWith("create")), [
+    "access tester",
+    "secret set-custom fx-42-item-tester",
+    "fx-42-item-tester ran sh",
+    "fx-42-item-tester ran setup",
+    "fx-42-item-tester ran pi tester sandboxed",
+    "stop fx-42-item-tester",
+    "rm fx-42-item-tester",
+    "",
+  ], "credentials for the tester's models only, setup, then the runner with bash; stopped once, then removed");
+  assert.deepEqual((await readdir(join(root, "trees"))).filter((d) => d.startsWith("tester-")), [], "the checkout is removed");
+
+  await writeFile(join(root, "evil"), "");
+  await assert.rejects(realOps.writeCheck("42-item", "main", "write the check", true), /tester step changed what its role may not change: main.go/);
+  assert.ok((await readFile(join(root, "dispatched"), "utf8")).endsWith("rm fx-42-item-tester\n"), "removed on failure too");
+  assert.deepEqual((await readdir(join(root, "trees"))).filter((d) => d.startsWith("tester-")), []);
+  assert.ok(!existsSync(join(root, "boxes")) || !(await readFile(join(root, "boxes"), "utf8")).trim());
+
+  await writeFile(join(root, "nocreate"), "");
+  await assert.rejects(realOps.writeCheck("42-item", "main", "write the check", false), /sbx create/);
+  assert.ok((await readFile(join(root, "dispatched"), "utf8")).endsWith("secret set-custom fx-42-item-tester\nsecret rm fx-42-item-tester\n"), "a sandbox that could not be created leaves no secrets");
+  assert.deepEqual((await readdir(join(root, "trees"))).filter((d) => d.startsWith("tester-")), []);
+});

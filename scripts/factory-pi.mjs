@@ -274,13 +274,13 @@ export async function promptWithFallback(session, instruction, policy, selectMod
 }
 
 /** How each provider the item's roles may use is signed in on this host, read without any credential. */
-export async function providerAccess(policies = JSON.parse(process.env.FACTORY_MODEL_POLICIES ?? '{}')) {
+export async function providerAccess(policies = JSON.parse(process.env.FACTORY_MODEL_POLICIES ?? '{}'), roles = ['planner', 'coder', 'review']) {
   const dist = piDist()
   const sdk = await import(pathToFileURL(join(dist, 'index.js')).href)
   const { ReadOnlyAuthStorage } = await import(pathToFileURL(join(dist, 'core/auth-storage.js')).href)
   const runtime = await sdk.ModelRuntime.create({ credentials: new ReadOnlyAuthStorage(), refreshOnCreate: false })
 
-  const providers = new Set(['planner', 'coder', 'review'].flatMap(role => {
+  const providers = new Set(roles.flatMap(role => {
     const policy = modelPolicy(policies[role], MODELS[role])
     return [policy.primary, ...policy.fallbacks].map(spec => modelSpec(spec)[0])
   }))
@@ -407,6 +407,6 @@ export function ignoreCancelledStreams() {
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname)) {
   ignoreCancelledStreams()
-  ;(process.argv[2] === 'access' ? providerAccess().then(access => process.stdout.write(JSON.stringify(access))) : main())
+  ;(process.argv[2] === 'access' ? providerAccess(undefined, process.argv[3] && process.argv.slice(3)).then(access => process.stdout.write(JSON.stringify(access))) : main())
     .catch(error => { console.error(error); process.exitCode = 1 })
 }

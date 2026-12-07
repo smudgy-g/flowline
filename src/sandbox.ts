@@ -34,13 +34,17 @@ const rows = z.array(
 );
 
 const id = (item: string, offline = false) => {
+  const name = (offline ? "fx-uat-" : "fx-") + item;
+
   if (
     !/^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/.test(item) ||
-    item.replace(/-gates$/, "").length > 54
+    item.replace(/-(gates|tester)$/, "").length > 54
   )
     throw Error("Invalid sandbox work item");
 
-  return (offline ? "fx-uat-" : "fx-") + item;
+  if (name.length > 63) throw Error(`Sandbox name ${name} is longer than sbx's 63 characters: use a shorter work item name`);
+
+  return name;
 };
 
 // The CLI and board are separate processes. SQLite releases this short admission lock even if its owner dies.
@@ -179,6 +183,8 @@ export function staleSandbox(box: { name: string; workspaces?: string[] }, live:
   if (!m) return;
 
   if (m[1]) return !live.has(m[2]) && mount?.startsWith(`${cache}/run-`) && mount.endsWith("/scratch") ? { item: m[2], offline: true } : undefined;
+
+  if (m[2].endsWith("-tester") && mount?.startsWith(`${worktrees}tester-`)) return live.has(m[2].slice(0, -7)) ? undefined : { item: m[2], offline: false };
 
   const item = m[2].endsWith("-gates") && mount === `${worktrees}${m[2].slice(0, -6)}` ? m[2].slice(0, -6) : m[2];
 

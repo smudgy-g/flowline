@@ -28,6 +28,8 @@ test('offline lifecycle; preserve argv and status; invalid ids, absent VMs and f
 
   await assert.rejects(s.create('../escape',dir),/Invalid/);
   await assert.rejects(s.create('-flag',dir),/Invalid/);
+  await assert.rejects(s.remove(`${'a'.repeat(54)}-tester`),/longer than sbx's 63 characters/);
+  await s.remove(`${'a'.repeat(53)}-tester`);
   await assert.rejects(s.exec('42-test',['true'],{timeoutMinutes:1}),/Missing/);
   await s.create('42-test',dir,true);
   assert.ok(calls.some(a=>a.includes('--deny-network') && a.includes('**')));
@@ -85,7 +87,7 @@ test('the template tag follows the kit, setup, env and lockfiles only; pruning k
   assert.deepEqual(calls.slice(-2), [['stop', 'fx-template-bbb'], ['template', 'save', 'fx-template-bbb', 'flowline-p:bbb']]);
 });
 
-test('cleanup removes the sandboxes of items no run holds, gates leftovers included, never template builds', () => {
+test('cleanup removes the sandboxes of items no run holds, gates and tester leftovers included, never template builds', () => {
   const stale = (name: string, mount: string, live: string[] = []) => staleSandbox({ name, workspaces: [mount] }, new Set(live), '/wt/', '/state/cache');
   assert.deepEqual(stale('fx-42-test', '/wt/42-test'), { item: '42-test', offline: false });
   assert.equal(stale('fx-42-test', '/wt/42-test', ['42-test']), undefined);
@@ -93,6 +95,10 @@ test('cleanup removes the sandboxes of items no run holds, gates leftovers inclu
   assert.equal(stale('fx-42-test-gates', '/wt/42-test', ['42-test']), undefined);
   assert.deepEqual(stale('fx-42-fix-gates', '/wt/42-fix-gates'), { item: '42-fix-gates', offline: false });
   assert.equal(stale('fx-42-fix-gates', '/wt/42-fix-gates', ['42-fix-gates']), undefined);
+  assert.deepEqual(stale('fx-42-test-tester', '/wt/tester-1700000000000'), { item: '42-test-tester', offline: false });
+  assert.equal(stale('fx-42-test-tester', '/wt/tester-1700000000000', ['42-test']), undefined);
+  assert.equal(stale('fx-42-add-tester', '/wt/42-add-tester', ['42-add-tester']), undefined);
+  assert.equal(stale('fx-42-test-tester', '/elsewhere/tester-1'), undefined);
   assert.deepEqual(stale('fx-uat-42-test', '/state/cache/run-1/scratch'), { item: '42-test', offline: true });
   assert.equal(stale('fx-uat-42-test', '/state/cache/run-1/scratch', ['42-test']), undefined);
   assert.equal(stale('fx-42-test', '/elsewhere/42-test'), undefined);
