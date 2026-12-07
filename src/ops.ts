@@ -11,6 +11,7 @@ import {
   mkdtemp,
   readFile,
   readdir,
+  readlink,
   realpath,
   rm,
   writeFile,
@@ -51,6 +52,8 @@ import {
   PRIMITIVES_PATH,
   RETIRED_PATH,
   RETIRED_TERMS_PATH,
+  RECORDS,
+  refusedChanges,
   sha256,
   Term,
   type CatalogChange,
@@ -416,18 +419,52 @@ export async function changedFiles(
   return files;
 }
 
-/** sha256 over each changed file's path and blob hash: the exact content tests ran on and the human approved. */
-async function fingerprint(worktree: string): Promise<string> {
-  const files = await changedFiles(worktree);
-
-  const entries = await Promise.all(
-    files.map(
-      async (file) =>
-        `${file}\0${await run(worktree, "git", ["hash-object", "--", file]).catch(() => "deleted")}`,
+const contents = async (worktree: string) =>
+  Promise.all(
+    (await changedFiles(worktree)).map(
+      async (file) => [file, await run(worktree, "git", ["hash-object", "--", file]).catch(() => "deleted")] as const,
     ),
   );
 
-  return sha256(entries.join("\0"));
+/** sha256 over each changed file's path and blob hash: the exact content tests ran on and the human approved. */
+async function fingerprint(worktree: string): Promise<string> {
+  return sha256((await contents(worktree)).map((entry) => entry.join("\0")).join("\0"));
+}
+
+export async function snapshot(worktree: string) {
+  const records = await Promise.all(
+    RECORDS.map(async (dir) =>
+      Promise.all(
+        (await readdir(`${worktree}/${dir}`, { recursive: true, withFileTypes: true }).catch(() => [])).map(async (e) => {
+          const path = join(e.parentPath, e.name);
+          const hash = e.isFile() ? sha256(await readFile(path, "utf8")) : e.isSymbolicLink() ? `link ${await readlink(path)}` : "dir";
+          return [relative(worktree, path), hash] as const;
+        }),
+      ),
+    ),
+  );
+
+  return new Map([...(await contents(worktree)), ...records.flat()]);
+}
+
+async function afterStep(worktree: string, role: string, before: Map<string, string>, scope: string[] = []) {
+  const refused = refusedChanges(role, before, await snapshot(worktree), scope);
+
+  if (refused.length) throw Error(`The ${role} step changed what its role may not change: ${refused.join(", ")}`);
+
+  if (role === "coder") await inspect(worktree);
+}
+
+async function guarded(worktree: string, role: string, step: () => Promise<string>, scope: string[] = []) {
+  const before = await snapshot(worktree);
+
+  const reply = await step().catch(async (error) => {
+    await afterStep(worktree, role, before, scope);
+    throw error;
+  });
+
+  await afterStep(worktree, role, before, scope);
+  return reply;
 }
 
 async function inspect(worktree: string) {
@@ -1006,16 +1043,15 @@ export async function withSetupCheckout<T>(
     return await work(dir, {
       async ask(prompt, scope = files) {
         await checkWorktree(dir);
-        return run(
-          installRoot,
-          "node",
-          [`${installRoot}/scripts/factory-pi.mjs`, dir, "setup", prompt],
-          {
-            FACTORY_SETUP_FILES: JSON.stringify(scope),
-            ...(planner
-              ? { FACTORY_MODEL_POLICY: JSON.stringify(planner) }
-              : {}),
-          },
+        return guarded(
+          dir,
+          "setup",
+          () =>
+            run(installRoot, "node", [`${installRoot}/scripts/factory-pi.mjs`, dir, "setup", prompt], {
+              FACTORY_SETUP_FILES: JSON.stringify(scope),
+              ...(planner ? { FACTORY_MODEL_POLICY: JSON.stringify(planner) } : {}),
+            }),
+          scope,
         );
       },
       async untracked() {
@@ -1343,19 +1379,26 @@ async function pi(worktree: string, role: string, prompt: string, env: Record<st
       ...env,
     };
 
-    if (!inSandbox) return run(installRoot, "node", argv, vars);
-
     const item = basename(worktree);
 
-    try {
-      const r = await sandbox.exec(item, ["node", ...argv], { env: vars, timeoutMinutes: GATE_MINUTES, workdir: worktree });
+    return guarded(
+      worktree,
+      role,
+      async () => {
+        if (!inSandbox) return run(installRoot, "node", argv, vars);
 
-      if (r.code) throw Error(`Pi in sandbox fx-${item} failed (${r.code}): ${r.output.slice(-3000)}`);
+        try {
+          const r = await sandbox.exec(item, ["node", ...argv], { env: { ...vars, FACTORY_SANDBOXED: "1" }, timeoutMinutes: GATE_MINUTES, workdir: worktree });
 
-      return (r.stdout ?? r.output).trim();
-    } finally {
-      await quiesce(item);
-    }
+          if (r.code) throw Error(`Pi in sandbox fx-${item} failed (${r.code}): ${r.output.slice(-3000)}`);
+
+          return (r.stdout ?? r.output).trim();
+        } finally {
+          await quiesce(item);
+        }
+      },
+      role === "tester" ? JSON.parse(vars.FACTORY_TEST_PATHS) : [],
+    );
 }
 
 export const realOps: Ops = {

@@ -1942,3 +1942,21 @@ export const frictionItem = (e: FrictionEntry, workItem: string) => ({
     `${e.text}\n\nReported by the ${e.role} on ${workItem} as ${e.kind} friction.`,
   ),
 });
+
+export const RECORDS = [".agents/artefacts/factory", ".agents/artefacts/stack"];
+
+export function refusedChanges(
+  role: string,
+  before: Map<string, string>,
+  after: Map<string, string>,
+  scope: string[] = [],
+) {
+  return [...new Set([...before.keys(), ...after.keys()])]
+    .filter((f) => before.get(f) !== after.get(f))
+    .filter(
+      (f) =>
+        RECORDS.some((dir) => f === dir || f.startsWith(`${dir}/`)) ||
+        (role !== "coder" && !scope.some((g) => covered(f, g))),
+    )
+    .sort();
+}

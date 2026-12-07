@@ -40,18 +40,19 @@ const setupFiles = SETUP_FILES.filter(f => !setupScope || setupScope.includes(f)
 
 const inside = (dir, file) => file === dir || file.startsWith(`${dir}${sep}`)
 
-// Shell is deliberately unavailable: shell grammar cannot be reliably guarded by a
-// deny-list, and would permit out-of-worktree writes. `delete` (ours, below) is guarded as a write.
-// Reads stay in the worktree (and the migrations) so a session never reaches the
-// VM's logins, the factory's UAT specs, or other tasks.
+const sandboxed = process.env.FACTORY_SANDBOXED === '1'
+
+// `delete` (ours, below) is guarded as a write.
 // `codemode` runs a script whose tool calls come back through this guard one by one (Pi's nested tool calls),
 // and it can call only the role's own tools.
-export function authorizeTool(worktree, role, event, readRoots = readable, tests = testPaths, setup = setupFiles) {
+export function authorizeTool(worktree, role, event, readRoots = readable, tests = testPaths, setup = setupFiles, shell = sandboxed) {
   if (event.toolName === 'codemode') return undefined
 
   if (event.toolName === 'check') return role === 'coder' ? undefined : { block: true, reason: 'Unapproved tool' }
 
-  if (event.toolName === 'bash' || !['read', 'grep', 'find', 'ls', 'edit', 'write', 'delete'].includes(event.toolName))
+  if (event.toolName === 'bash') return shell ? undefined : { block: true, reason: 'Unapproved tool' }
+
+  if (!['read', 'grep', 'find', 'ls', 'edit', 'write', 'delete'].includes(event.toolName))
     return { block: true, reason: 'Unapproved tool' }
 
   const root = realpathSync(worktree)
@@ -369,8 +370,9 @@ async function main() {
 
   const { session } = await sdk.createAgentSession({
     cwd: worktree, model, modelRuntime: runtime, resourceLoader: loader,
-    tools: role === 'review' || role === 'planner' ? ['read', 'grep', 'find', 'ls', 'codemode']
-      : ['read', 'grep', 'find', 'ls', 'edit', 'write', 'delete', 'codemode', ...(role === 'coder' ? ['check'] : [])],
+    tools: [...(role === 'review' || role === 'planner' ? ['read', 'grep', 'find', 'ls', 'codemode']
+      : ['read', 'grep', 'find', 'ls', 'edit', 'write', 'delete', 'codemode', ...(role === 'coder' ? ['check'] : [])]),
+      ...(sandboxed ? ['bash'] : [])],
     sessionManager: sdk.SessionManager.inMemory(),
   })
 
