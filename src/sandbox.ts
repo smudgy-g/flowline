@@ -34,18 +34,16 @@ const rows = z.array(
 );
 
 const id = (item: string, offline = false) => {
-  const name = (offline ? "fx-uat-" : "fx-") + item;
-
-  if (
-    !/^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/.test(item) ||
-    item.replace(/-(gates|tester)$/, "").length > 54
-  )
+  if (!/^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/.test(item))
     throw Error("Invalid sandbox work item");
 
-  if (name.length > 63) throw Error(`Sandbox name ${name} is longer than sbx's 63 characters: use a shorter work item name`);
-
-  return name;
+  return (offline ? "fx-uat-" : "fx-") + item;
 };
+
+export function checkItemName(item: string) {
+  if (item.length > 53)
+    throw Error(`The work item name ${item} has ${item.length} characters, more than the 53 its sandboxes allow (sbx names stop at 63, and the tester's is fx-<item>-tester): use a shorter work item name`);
+}
 
 // The CLI and board are separate processes. SQLite releases this short admission lock even if its owner dies.
 export async function admit<T>(
@@ -253,6 +251,8 @@ export function sandboxClient(
       hosts: string[] = [],
     ) {
       const name = id(item, offline);
+
+      if (name.length > 63) throw Error(`Sandbox name ${name} is longer than sbx's 63 characters: use a shorter work item name`);
 
       for (const path of [worktree, ...readOnly, ...writable]) {
         if (

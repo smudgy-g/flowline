@@ -31,7 +31,7 @@ import {
   stateRoot,
 } from "./config.ts";
 import { SHELL_KIT, templateTag } from "./kit.ts";
-import { admit, piAuth, placeholder, readOnlyMounts, sandbox, secretArgs, signedIn, type Access } from "./sandbox.ts";
+import { admit, checkItemName, piAuth, placeholder, readOnlyMounts, sandbox, secretArgs, signedIn, type Access } from "./sandbox.ts";
 import { projectCommands, usingSandbox } from "./project-commands.ts";
 import { gitHint, promptlessGit, remoteCredential, taskGitEnv } from "./worktree-git.ts";
 import { tracker } from "./tracker.ts";
@@ -732,6 +732,17 @@ export async function removeTask(
 
   await rm(`${historyDir(worktree)}/worktree`, { force: true });
   await rm(`${historyDir(worktree)}/steps`, { recursive: true, force: true });
+}
+
+export async function removeTesterCheckouts(inUse: Set<string>) {
+  for (const entry of await readdir(worktrees).catch(() => [])) {
+    const dir = `${worktrees}${entry}`;
+
+    if (entry.startsWith("tester-") && !inUse.has(dir))
+      await run(client, "git", ["worktree", "remove", "--force", dir]).catch(() => rm(dir, { recursive: true, force: true }));
+  }
+
+  await run(client, "git", ["worktree", "prune"]);
 }
 
 /**
@@ -1541,6 +1552,8 @@ export const realOps: Ops = {
     )
       throw Error("Invalid task branch");
 
+    checkItemName(branch);
+
     const worktree = `${worktrees}${branch}`;
 
     if (await exists(worktree)) {
@@ -1598,6 +1611,7 @@ export const realOps: Ops = {
 
   async writeCheck(workItem, base, prompt, revise) {
     // The tester's own detached checkout of the base branch: no plan, no change, no history of the item.
+    checkItemName(workItem);
     await run(client, "git", ["fetch", "origin", base]);
     const dir = `${worktrees}tester-${Date.now()}`;
     const item = `${workItem}-tester`;

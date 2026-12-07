@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import './workflow-profile.ts';
-import { admit, piAuth, placeholder, readOnlyMounts, sandboxClient, secretArgs, signedIn, staleSandbox } from '../src/sandbox.ts';
+import { admit, checkItemName, piAuth, placeholder, readOnlyMounts, sandboxClient, secretArgs, signedIn, staleSandbox } from '../src/sandbox.ts';
 import { homedir } from 'node:os';
 import { templateTag } from '../src/kit.ts';
 
@@ -28,8 +28,10 @@ test('offline lifecycle; preserve argv and status; invalid ids, absent VMs and f
 
   await assert.rejects(s.create('../escape',dir),/Invalid/);
   await assert.rejects(s.create('-flag',dir),/Invalid/);
-  await assert.rejects(s.remove(`${'a'.repeat(54)}-tester`),/longer than sbx's 63 characters/);
-  await s.remove(`${'a'.repeat(53)}-tester`);
+  await assert.rejects(s.create(`${'a'.repeat(54)}-tester`,dir),/longer than sbx's 63 characters/);
+  await s.remove(`${'a'.repeat(54)}-tester`);
+  assert.throws(()=>checkItemName('a'.repeat(54)),/54 characters, more than the 53/);
+  checkItemName('a'.repeat(53));
   await assert.rejects(s.exec('42-test',['true'],{timeoutMinutes:1}),/Missing/);
   await s.create('42-test',dir,true);
   assert.ok(calls.some(a=>a.includes('--deny-network') && a.includes('**')));
