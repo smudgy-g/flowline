@@ -298,10 +298,12 @@ export const tools: Record<string, Tool> = {
 
   read_template: tool({
     description:
-      "Use when drafting a work item, a stack or a decision record: the template to fill: item (a work item's body), stack (a feature split into PRs in order) or adr (a decision record, written only from a decision the developer made).",
-    input: z.object({ kind: z.enum(["item", "stack", "adr"]) }),
+      "Use when drafting a work item, a stack, a decision record or a PR description: the template to fill: item (a work item's body), stack (a feature split into PRs in order), adr (a decision record, written only from a decision the developer made) or pr (a pull request's description).",
+    input: z.object({ kind: z.enum(["item", "stack", "adr", "pr"]) }),
     async run({ kind }) {
       if (kind === "adr") return (await knowledge()).adrTemplate;
+
+      if (kind === "pr") return (await knowledge()).prTemplate;
 
       return `The work item's body, in Markdown; its title is separate. Acceptance is one \`- \` line per observable fact. Lane is \`fast lane\` or \`standard\`. Acceptance mode is \`full\` (the project's acceptance adapter and the item's own check, which a separate tester writes from the Why, Outcome and Acceptance), \`build\` (the adapter: build and run) or \`off\` (no acceptance testing; delivered once the developer approves the change); leave it empty for the lane's default, and ask the developer rather than choosing.${kind === "stack" ? " Each PR is a `####` heading under PRs in order with its own `#####` sections (any it omits but Acceptance are the stack's); `(by hand)` after a PR's title marks one the developer does." : ""}\n\n${itemTemplate(kind === "stack")}`;
     },

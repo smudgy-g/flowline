@@ -96,9 +96,10 @@ test("read_docs lists the base branch's ADRs, catalog and glossary, points at wh
   assert.equal((await call("read_docs", { adr: 9 })).result.isError, true);
 });
 
-test("read_template gives the stack shape and the shipped ADR template", async () => {
+test("read_template gives the stack shape and the shipped ADR and PR templates", async () => {
   assert.match((await call("read_template", { kind: "stack" })).result.content[0].text, /### PRs in order\n\n#### First PR/);
   assert.match((await call("read_template", { kind: "adr" })).result.content[0].text, /## Decision/);
+  assert.match((await call("read_template", { kind: "pr" })).result.content[0].text, /## Intent/);
 });
 
 test("an unknown method is an error; a notification gets no reply", async () => {

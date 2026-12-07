@@ -19,7 +19,7 @@ Install the skill too, so your agent knows the flow without being told: `flowlin
 | Tool | Arguments | What it does |
 | --- | --- | --- |
 | `read_docs` | `adr`? (a number such as `4` or `0004`, or a file name), `retired`? (`true`) | The glossary (`context.yaml`, one line per term), the primitives catalog by group and the list of ADRs; with `adr`, that ADR in full; with `retired: true`, `.factory/docs/retired/primitives.yaml` and `.factory/docs/retired/context.yaml` as written (when, by which item and why each entry or term left). |
-| `read_template` | `kind`: `item`, `stack` or `adr` | The body to fill in for a work item or a stack, or the ADR template. |
+| `read_template` | `kind`: `item`, `stack`, `adr` or `pr` | The body to fill in for a work item or a stack, or the ADR or PR template. |
 | `check_item` | `title`, `body` | Ready, or each missing or invalid section, as `flowline check` reports it. Read-only. |
 | `create_item` | `title`, `body` | Files the item (a stack when the body has `### PRs in order`) through the tracker, as the board's **New item** does, and returns its id. An item that is not ready is refused and nothing is created. |
 | `read_item` | `id` | The item (title, body, comments) and its run if one started: its column and status, what it waits on you for, the plan with its open questions, the planner's check (its blocking questions, or ready, and minor notes; a plan the developer gave is marked as theirs), ADRs, primitives and glossary changes, open review findings, the item's acceptance check at the `full` level (its trial on the base branch, assertions, assumptions and script), and a stack's design and PRs. Otherwise "Not started". Read-only. |
