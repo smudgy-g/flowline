@@ -41,3 +41,7 @@ What the built features don't do yet, or do with a known corner. [What's not bui
 ## Setup
 
 - `flowline setup sandbox` and `setup acceptance` have no templates per stack, and no declared toolchain to derive PATH and the allowlist from: the agent works them out from the repository and a sandbox try proves them. Add a template for a stack the agent keeps getting wrong.
+
+## Agents in sandboxes
+
+- Running Flowline from a development checkout (including `npm install --global .`, which links to it) mounts the whole checkout read-only into agent sandboxes, its `.git` and any `.env` included. Use an installed copy instead, for example to build Flowline with Flowline: `npm pack` and install the packed file.
