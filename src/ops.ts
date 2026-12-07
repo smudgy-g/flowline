@@ -28,7 +28,7 @@ import {
   stateRoot,
 } from "./config.ts";
 import { SHELL_KIT, templateTag } from "./kit.ts";
-import { sandbox } from "./sandbox.ts";
+import { admit, sandbox } from "./sandbox.ts";
 import { projectCommands } from "./project-commands.ts";
 import { gitHint, promptlessGit, taskGitEnv } from "./worktree-git.ts";
 import { tracker } from "./tracker.ts";
@@ -716,47 +716,54 @@ export async function ownsWorktree(worktree: string): Promise<boolean> {
   );
 }
 
-async function projectTemplate() {
+export async function projectTemplate() {
   const ref = `origin/${config.base}`;
   await run(client, "git", ["fetch", "origin", config.base]);
 
   const tag = templateTag(
     config.sandbox.kit,
     config.commands.setup,
+    config.commands.env,
     await run(client, "git", ["ls-tree", "-r", "-z", ref], {}, true),
   );
 
   const name = `flowline-${basename(stateRoot).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-$/, "")}:${tag}`;
 
-  if ((await sandbox.templates()).some((t) => t.name === name)) return name;
+  return admit(
+    join(stateRoot, "template.lock"),
+    async () => {
+      if ((await sandbox.templates()).some((t) => t.name === name)) return name;
 
-  info("Building this project's sandbox template…");
-  const item = `template-${tag}`;
-  const dir = `${worktrees}${item}`;
+      info("Building this project's sandbox template…");
+      const item = `template-${tag}`;
+      const dir = `${worktrees}${item}`;
 
-  await run(client, "git", ["-c", "core.hooksPath=/dev/null", "worktree", "add", "--detach", dir, ref]);
+      await run(client, "git", ["-c", "core.hooksPath=/dev/null", "worktree", "add", "--detach", dir, ref]);
 
-  try {
-    await sandbox.remove(item);
-    await sandbox.create(item, dir);
+      try {
+        await sandbox.remove(item);
+        await sandbox.create(item, dir);
 
-    if ((await sandbox.exec(item, ["node", "--version"], { timeoutMinutes: 1 })).code)
-      throw Error(
-        `The sandbox kit ${config.sandbox.kit} has no Node, which Flowline needs to run Pi in the sandbox. Use a kit with Node, for example ${SHELL_KIT}.`,
-      );
+        if ((await sandbox.exec(item, ["node", "--version"], { timeoutMinutes: 1 })).code)
+          throw Error(
+            `The sandbox kit ${config.sandbox.kit} has no Node, which Flowline needs to run Pi in the sandbox. Use a kit with Node, for example ${SHELL_KIT}.`,
+          );
 
-    const setup = await projectCommands(dir, config.commands.setup);
+        const setup = await projectCommands(dir, config.commands.setup);
 
-    if (!setup.ok) throw Error(`${setup.gate}: ${setup.output}`);
+        if (!setup.ok) throw Error(`${setup.gate}: ${setup.output}`);
 
-    await sandbox.saveTemplate(item, name);
-    await sandbox.pruneTemplates(name);
-  } finally {
-    await sandbox.remove(item);
-    await run(client, "git", ["worktree", "remove", "--force", dir]);
-  }
+        await sandbox.saveTemplate(item, name);
+        await sandbox.pruneTemplates(name);
+      } finally {
+        await sandbox.remove(item);
+        await run(client, "git", ["worktree", "remove", "--force", dir]);
+      }
 
-  return name;
+      return name;
+    },
+    5000,
+  );
 }
 
 export async function prepareSandbox(item: string, worktree: string) {

@@ -9,7 +9,7 @@ import { config, projectRoot, stateRoot } from "./config.ts";
 import { databaseUrl } from "./database.ts";
 import { realOps, realStackOps } from "./ops.ts";
 import { BOARD_ORIGINS, createFactory, laneState, list } from "./runs.ts";
-import { sandbox } from "./sandbox.ts";
+import { itemSandbox, sandbox } from "./sandbox.ts";
 
 export async function startBoard(
   port = Number(process.env.PORT) || 4111,
@@ -76,7 +76,7 @@ async function pruneSandboxes(factory: ReturnType<typeof createFactory>) {
     }
 
     for (const box of await sandbox.list()) {
-      const m = /^fx-(uat-)?(.+)$/.exec(box.name);
+      const m = itemSandbox(box.name);
 
       if (!m || live.has(m[2])) continue;
 

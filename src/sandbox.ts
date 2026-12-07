@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { mkdir, realpath } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
@@ -41,17 +42,34 @@ const id = (item: string, offline = false) => {
 };
 
 // The CLI and board are separate processes. SQLite releases this short admission lock even if its owner dies.
-async function admit<T>(file: string, op: () => Promise<T>) {
+export async function admit<T>(
+  file: string,
+  op: () => Promise<T>,
+  retryMs = 0,
+) {
   await mkdir(dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
 
   try {
-    db.exec("BEGIN IMMEDIATE");
+    for (;;)
+      try {
+        db.exec("BEGIN IMMEDIATE");
+        break;
+      } catch (error) {
+        if (!retryMs || (error as { errcode?: number }).errcode !== 5)
+          throw error;
+
+        await sleep(retryMs);
+      }
+
     return await op();
   } finally {
     db.close();
   }
 }
+
+export const itemSandbox = (name: string) =>
+  /^fx-(uat-)?(?!template-)(.+)$/.exec(name);
 
 export function sandboxClient(
   call: Cli = cli,

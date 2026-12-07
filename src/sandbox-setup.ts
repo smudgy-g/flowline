@@ -1,6 +1,7 @@
 // `flowline setup sandbox|acceptance|docs` and `flowline assets`. An agent reads the repository (CI, version files,
 // lockfiles, Dockerfiles) and proposes scripts and settings; Flowline tries them in real sandboxes on the base branch,
 // gives the agent what failed, and writes into .factory/ only when you say so. Docs are only checked, never run.
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import {
   cp,
@@ -14,6 +15,7 @@ import {
 import { basename, dirname, isAbsolute, join } from "node:path";
 import {
   Config,
+  config,
   HOSTNAME,
   installRoot,
   projectRoot,
@@ -21,7 +23,11 @@ import {
 } from "./config.ts";
 import { SHELL_KIT } from "./kit.ts";
 import { sandboxClient } from "./sandbox.ts";
-import { offlineAcceptance, withSetupCheckout } from "./ops.ts";
+import {
+  offlineAcceptance,
+  projectTemplate,
+  withSetupCheckout,
+} from "./ops.ts";
 import {
   CONTEXT_PATH,
   parsePrimitives,
@@ -580,8 +586,8 @@ async function propose(
   );
 }
 
-export function setupSandbox(deps?: Deps, kit?: string) {
-  return propose(
+export async function setupSandbox(deps?: Deps, kit?: string) {
+  await propose(
     {
       name: "sandbox-setup",
       kit,
@@ -607,6 +613,16 @@ export function setupSandbox(deps?: Deps, kit?: string) {
     undefined,
     deps,
   );
+
+  if (deps || process.exitCode) return;
+
+  try {
+    execFileSync("git", ["diff", "--quiet", `origin/${config.base}`, "--", ".factory/config.json", SCRIPT], { cwd: projectRoot });
+  } catch {
+    return info("The first item builds the sandbox template once this setup is pushed.");
+  }
+
+  info(`Sandbox template: ${await projectTemplate()}`);
 }
 
 /** The proposed catalog must parse; nothing runs. */
