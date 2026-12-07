@@ -13,6 +13,7 @@
 //   flowline server start [--attach]      serve this repo's board in the background, on its own port;
 //                                         --attach (-a) keeps it in this terminal (Ctrl-C stops it)
 //   flowline server stop                  stop this repo's server
+//   flowline pi <args>                    run the Pi that Flowline pins, e.g. `flowline pi --list-models`
 //   flowline mcp                          MCP server on stdio for your own agent: docs, templates, items and their runs
 //   flowline skills install               add the work-item skill to .claude/skills, so your agent knows the flow
 //   flowline model <role> <provider/model>  switch planner/coder/review/tester, even while the board runs
@@ -36,6 +37,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import type { RunView } from "./runs.ts";
@@ -102,7 +104,7 @@ async function usage() {
     source
       .split("\n")
       .filter((l) => l.startsWith("//"))
-      .slice(0, 34)
+      .slice(0, 35)
       .join("\n")
       .replaceAll("// ", "")
       .replace(/^\/\//gm, ""),
@@ -110,6 +112,13 @@ async function usage() {
 }
 
 async function main() {
+  if (process.argv[2] === "pi") {
+    const { spawnSync } = await import("node:child_process");
+    const pi = new URL("bundle/cli.js", import.meta.resolve("@earendil-works/pi-coding-agent"));
+    process.exitCode = spawnSync(process.execPath, [fileURLToPath(pi), ...process.argv.slice(3)], { stdio: "inherit" }).status ?? 1;
+    return;
+  }
+
   const { positionals, values } = parseArgs({
     allowPositionals: true,
     options: {
