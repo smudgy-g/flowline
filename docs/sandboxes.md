@@ -67,7 +67,7 @@ Tested 2026-12-07 on the laptop (sbx 0.55.0, shell kit `docker.io/sbx/shell:1.0.
 
 ### Flowline's runner inside a sandbox
 
-Tested 2026-12-07 on the laptop (sbx 0.55.0, shell kit `docker.io/sbx/shell:1.0.3`: Node v24.22.2, git 2.47.3; Pi 1.8.0 needs Node 22.19 or newer), on a throwaway project with no credentials, from a template. The Flowline checkout, the item's records and the project's `.git` were mounted read-only (`sbx list` shows them in `workspaces` with a `:ro` suffix). `scripts/factory-pi.mjs` ran from the mounted install and loaded Pi; the coder role read the changed files with git and stopped at "Pi model/auth unavailable", as no credential was there. Inside, `git status` worked through the worktree's `.git` pointer, `git commit` failed on the read-only index lock, and writing to the install failed. `runCheck` ran the check commands with `commands.env`; the coder's `checked-tree` record could not be written (its `git add` needs the read-only `.git`, and the records are read-only).
+Tested 2026-12-07 on the laptop (sbx 0.55.0, shell kit `docker.io/sbx/shell:1.0.3`: Node v24.22.2, git 2.47.3; Pi 1.8.0 needs Node 22.19 or newer), on a throwaway project with no credentials, from a template. The Flowline checkout, the item's records and the project's `.git` were mounted read-only (`sbx list` shows them in `workspaces` with a `:ro` suffix). `scripts/factory-pi.mjs` ran from the mounted install and loaded Pi; the coder role read the changed files with git and stopped at "Pi model/auth unavailable", as no credential was there. Inside, `git status` worked through the worktree's `.git` pointer, `git commit` failed on the read-only index lock, and writing to the install failed. `runCheck` ran the check commands with `commands.env`.
 
 ### Sandbox templates
 
@@ -78,3 +78,7 @@ Tested 2026-12-07 on the laptop, on a clone of a pnpm project with no credential
 - **From the template:** create 5.7 s, setup 5.3 s (about 11 s), with Pi already installed. Setup succeeded with no network allowed, from the warm pnpm store. A gates-style reset (`git clean -fdX`, then setup) took 5.1 s.
 - **Size:** the template itself was about 880 MB (Node 263 MB, Pi 171 MB, the pnpm store 116 MB); each sandbox created from it about 6.5 MB.
 - Local templates need `--pull never`. Name the pinned kit with `-t`, or the shell kit resolves to latest. `sbx template rm` needs `--force` while sandboxes or images reference it. The first `create` from a template leaves an assembled kit image (`sandbox-kit-assembled:<hash>`) with the template's image ID; remove it with the template. A sandbox created from a template that was then removed still stopped, started and ran.
+
+### Gates in a fresh sandbox
+
+Tested 2026-12-07 on the laptop (sbx 0.55.0, shell kit `docker.io/sbx/shell:1.0.3`) with Flowline's `runGates` on a throwaway project, no credentials. The first run built the template, then cleaned a planted ignored file, kept `AGENTS.md`, ran setup, autofix, check and gates in `fx-<item>-gates` (`git status` worked there through the read-only `.git`) and removed it: 29 s. A second run reused the template, failed at check and still removed the sandbox: 13 s. A 63-character sandbox name (`fx-` + 54 + `-gates`) was accepted.

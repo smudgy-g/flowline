@@ -155,30 +155,6 @@ test('fallback walks configured models only for selected provider errors and kee
   assert.deepEqual(used, [])
 })
 
-test('content tree changes with any tracked or untracked edit, not with ignored files', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'tree-'))
-  const tree = () => execFileSync('bash', [join(import.meta.dirname, 'content-tree.sh')], { cwd: dir, encoding: 'utf8' }).trim()
-  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: dir })
-
-  try {
-    git('init', '-q')
-    writeFileSync(join(dir, '.gitignore'), 'ignored/\n')
-    writeFileSync(join(dir, 'a.ts'), 'one')
-    git('add', '-A'); git('commit', '-qm', 'base')
-    const base = tree()
-    assert.equal(tree(), base)
-    mkdirSync(join(dir, 'ignored'))
-    writeFileSync(join(dir, 'ignored/checks.log'), 'log')
-    assert.equal(tree(), base)
-    writeFileSync(join(dir, 'a.ts'), 'two, of a different length') // same size within the same second looks unchanged to git
-    const edited = tree()
-    assert.notEqual(edited, base)
-    writeFileSync(join(dir, 'b.ts'), 'new')
-    assert.notEqual(tree(), edited)
-    execFileSync('git', ['diff', '--quiet', '--cached'], { cwd: dir }) // the real index is untouched
-  } finally { rmSync(dir, { recursive: true, force: true }) }
-})
-
 test('check runs the commands it is given on the changed code, with their env; model output is capped at 64,000 tokens', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'check-'))
   const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: dir })

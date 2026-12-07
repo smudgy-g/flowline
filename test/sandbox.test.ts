@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import './workflow-profile.ts';
-import { admit, itemSandbox, piAuth, placeholder, readOnlyMounts, sandboxClient, secretArgs, signedIn } from '../src/sandbox.ts';
+import { admit, piAuth, placeholder, readOnlyMounts, sandboxClient, secretArgs, signedIn, staleSandbox } from '../src/sandbox.ts';
 import { homedir } from 'node:os';
 import { templateTag } from '../src/kit.ts';
 
@@ -85,11 +85,19 @@ test('the template tag follows the kit, setup, env and lockfiles only; pruning k
   assert.deepEqual(calls.slice(-2), [['stop', 'fx-template-bbb'], ['template', 'save', 'fx-template-bbb', 'flowline-p:bbb']]);
 });
 
-test('cleanup reads item sandboxes, never template builds', () => {
-  assert.deepEqual([...itemSandbox('fx-42-test')!].slice(1), [undefined, '42-test']);
-  assert.deepEqual([...itemSandbox('fx-uat-42-test')!].slice(1), ['uat-', '42-test']);
-  assert.equal(itemSandbox('fx-template-0123456789abcdef'), null);
-  assert.equal(itemSandbox('other'), null);
+test('cleanup removes the sandboxes of items no run holds, gates leftovers included, never template builds', () => {
+  const stale = (name: string, mount: string, live: string[] = []) => staleSandbox({ name, workspaces: [mount] }, new Set(live), '/wt/', '/state/cache');
+  assert.deepEqual(stale('fx-42-test', '/wt/42-test'), { item: '42-test', offline: false });
+  assert.equal(stale('fx-42-test', '/wt/42-test', ['42-test']), undefined);
+  assert.deepEqual(stale('fx-42-test-gates', '/wt/42-test'), { item: '42-test-gates', offline: false });
+  assert.equal(stale('fx-42-test-gates', '/wt/42-test', ['42-test']), undefined);
+  assert.deepEqual(stale('fx-42-fix-gates', '/wt/42-fix-gates'), { item: '42-fix-gates', offline: false });
+  assert.equal(stale('fx-42-fix-gates', '/wt/42-fix-gates', ['42-fix-gates']), undefined);
+  assert.deepEqual(stale('fx-uat-42-test', '/state/cache/run-1/scratch'), { item: '42-test', offline: true });
+  assert.equal(stale('fx-uat-42-test', '/state/cache/run-1/scratch', ['42-test']), undefined);
+  assert.equal(stale('fx-42-test', '/elsewhere/42-test'), undefined);
+  assert.equal(stale('fx-template-0123456789abcdef', '/wt/template-0123456789abcdef'), undefined);
+  assert.equal(stale('other', '/wt/other'), undefined);
 });
 
 test('the template tag follows every common lockfile, anywhere in the tree', () => {

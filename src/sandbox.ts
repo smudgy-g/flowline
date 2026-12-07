@@ -36,7 +36,7 @@ const rows = z.array(
 const id = (item: string, offline = false) => {
   if (
     !/^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/.test(item) ||
-    item.length > 54
+    item.replace(/-gates$/, "").length > 54
   )
     throw Error("Invalid sandbox work item");
 
@@ -172,8 +172,18 @@ export const piAuth = (name: string, access: Access[]) =>
     ]),
   );
 
-export const itemSandbox = (name: string) =>
-  /^fx-(uat-)?(?!template-)(.+)$/.exec(name);
+export function staleSandbox(box: { name: string; workspaces?: string[] }, live: Set<string>, worktrees: string, cache: string) {
+  const m = /^fx-(uat-)?(?!template-)(.+)$/.exec(box.name);
+  const mount = box.workspaces?.[0];
+
+  if (!m) return;
+
+  if (m[1]) return !live.has(m[2]) && mount?.startsWith(`${cache}/run-`) && mount.endsWith("/scratch") ? { item: m[2], offline: true } : undefined;
+
+  const item = m[2].endsWith("-gates") && mount === `${worktrees}${m[2].slice(0, -6)}` ? m[2].slice(0, -6) : m[2];
+
+  return !live.has(item) && mount === `${worktrees}${item}` ? { item: m[2], offline: false } : undefined;
+}
 
 export function sandboxClient(
   call: Cli = cli,
