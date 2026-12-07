@@ -29,7 +29,7 @@ flowline skills install  # adds the work-item skill to .claude/skills, so your a
 
 Each work item runs in **its own Docker Sandbox** (`sbx`): a microVM with its own kernel and Docker engine. The factory itself — board, run database, git, credentials and the Pi agents — stays on your machine. Every command that executes project code (install, fixes, checks, tests, preview, acceptance) runs inside the item's sandbox, so agent-written code never runs on your host and one work item cannot touch another.
 
-Start with [the config and first-work-item guide](docs/config.md); [the full setup walkthrough](docs/setup.md) covers the machine, acceptance adapter and troubleshooting; [MCP for your own agent](docs/mcp.md) lets the agent you already use read the project's docs, file work items, and read or correct them while they run. [What's planned](docs/future.md); [known limits](docs/limits.md).
+Start with [the config and first-work-item guide](docs/config.md); [the full setup walkthrough](docs/setup.md) covers the machine, acceptance adapter and troubleshooting; [MCP for your own agent](docs/mcp.md) lets the agent you already use read the project's docs, file work items, and read or correct them while they run. [What's planned](docs/roadmap.md); [known limits](docs/limits.md).
 
 ## What lives where
 
@@ -73,4 +73,4 @@ A machine Docker Sandboxes supports (Ubuntu 24.04+ with KVM, Apple-silicon macOS
 
 ## Development
 
-`pnpm run format` fixes blank-line spacing in TypeScript/JavaScript and formats the README, `docs/`, and the board HTML without wrapping prose. `pnpm run check` enforces those rules, type-checks, and runs the tests with fake side effects. [docs/internals.md](docs/internals.md) is the implementation map. [Future improvements](docs/future.md) lists ideas not yet supported.
+`pnpm run format` fixes blank-line spacing in TypeScript/JavaScript and formats the README, `docs/`, and the board HTML without wrapping prose. `pnpm run check` enforces those rules, type-checks, and runs the tests with fake side effects. [docs/internals.md](docs/internals.md) is the implementation map. [The roadmap](docs/roadmap.md) lists agreed work and ideas not yet supported.

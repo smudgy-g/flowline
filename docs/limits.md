@@ -1,6 +1,6 @@
 # Known limits
 
-What the built features don't do yet, or do with a known corner. [What's not built at all](future.md).
+What the built features don't do yet, or do with a known corner. [What's not built at all](roadmap.md).
 
 ## The planner checks a given plan
 
