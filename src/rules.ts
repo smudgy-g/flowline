@@ -1172,15 +1172,19 @@ export function trialOf(
 ): Pick<ItemCheck, "trial" | "detail"> {
   if (verdict instanceof Error) return { trial: "cannot-run", detail: verdict.message };
 
-  const result = verdict.checks?.[name];
-
-  if (!result)
-    return {
-      trial: "cannot-run",
-      detail: `The acceptance adapter did not report running it: its checks section must run each $CHECKS/*/run (flowline setup acceptance). ${verdict.detail}`,
-    };
+  requireReported(verdict, [name]);
+  const result = verdict.checks![name];
 
   return { trial: result === "fail" ? "fails" : result === "pass" ? "passes" : "cannot-run", detail: verdict.detail };
+}
+
+export function requireReported(report: UatReport, names: string[]) {
+  const missing = names.filter((name) => !report.checks?.[name]);
+
+  if (missing.length)
+    throw new Error(
+      `The acceptance adapter did not report running ${missing.join(", ")}: its checks section must run each $CHECKS/*/run (flowline setup acceptance). ${report.detail}`,
+    );
 }
 
 /** The tester's reply: its assertions and assumptions, from its last ```json block. */

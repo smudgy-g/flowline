@@ -691,13 +691,13 @@ test("itemChanges names the title and sections a correction changed; comments do
   );
 });
 
-test("the tester's trial: failing on the base branch is right; passing is flagged; an unreported or broken check can't run", () => {
+test("the tester's trial: failing on the base branch is right; passing is flagged; a broken check can't run; an unreported one throws", () => {
   const verdict = (checks?: Record<string, "pass" | "fail" | "error">) => ({ ref: "main", commit: "c", pass: false, detail: "D", ...(checks && { checks }) });
 
   assert.deepEqual(trialOf(verdict({ "7-x": "fail" }), "7-x"), { trial: "fails", detail: "D" });
   assert.deepEqual(trialOf(verdict({ "7-x": "pass" }), "7-x"), { trial: "passes", detail: "D" });
   assert.equal(trialOf(verdict({ "7-x": "error" }), "7-x").trial, "cannot-run");
-  assert.match(trialOf(verdict(), "7-x").detail, /did not report running it: its checks section must run each \$CHECKS\/\*\/run/);
+  assert.throws(() => trialOf(verdict(), "7-x"), /did not report running 7-x: its checks section must run each \$CHECKS\/\*\/run/);
   assert.deepEqual(trialOf(new Error("sbx create failed"), "7-x"), { trial: "cannot-run", detail: "sbx create failed" });
   assert.equal(TRIAL_NOTES.passes, "already passes on the base branch — it does not test this change");
   assert.equal(checkHash({ b: "2", a: "1" }), checkHash({ a: "1", b: "2" }));

@@ -86,6 +86,7 @@ function fakeWorld() {
     /** The base branch's merged checks, the regression checks each UAT run was given, and those that fail. */
     merged: {} as Record<string, Record<string, string>>,
     uatRegression: [] as string[][],
+    adapterSkipsChecks: false,
     failing: [] as string[],
     /** The item's checks Flowline committed to the regression suite. */
     checkCommits: [] as Array<{ item: string; hash: string; covers: string[] }>,
@@ -185,7 +186,7 @@ function fakeWorld() {
         commit: world.pushed,
         pass: kind === "passed" && !failing.length,
         detail: kind === "client" ? "customer inquiry timed out" : failing.length ? `${failing.join(", ")} failed` : "Passed",
-        checks: {
+        checks: world.adapterSkipsChecks ? undefined : {
           ...Object.fromEntries(Object.keys(regression).map((name) => [name, failing.includes(name) ? "fail" : "pass"])),
           ...(check && { [branch]: kind === "passed" ? "pass" : "fail" }),
         },
@@ -521,10 +522,10 @@ test("a failing regression check goes back to the coder; failing twice it stops 
   assert.equal(v.status, "success");
 });
 
-test("the check's trial: one that passes on the base branch is flagged, one the adapter can't run is reported", async () => {
+test("the check's trial: one that passes on the base branch is flagged, one that errors is reported", async () => {
   for (const [trial, said] of [
     ["pass", "it already passes on the base branch — it does not test this change"],
-    ["unreported", "it could not run on the base branch"],
+    ["error", "it could not run on the base branch"],
   ] as const) {
     const { ops, world } = fakeWorld();
     world.issueBody = FULL;
@@ -536,6 +537,49 @@ test("the check's trial: one that passes on the base branch is flagged, one the 
     assert.ok(world.history.includes(`The tester wrote the check: ${said}`));
     assert.equal((await card(fx(), runIdFor("33")))!.lane!.check!.trial, trial === "pass" ? "passes" : "cannot-run");
   }
+});
+
+test("a trial the adapter did not report stops the run before the plan approval; retry with --baseline picks up the fixed adapter", async () => {
+  const { ops, world } = fakeWorld();
+  world.issueBody = FULL;
+  world.trial = "unreported";
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+  const id = runIdFor("35");
+
+  let v = await start(fx(), "35");
+  assert.equal(v.waiting?.kind, "error");
+  assert.match(v.waiting!.message, /did not report running 35-[\w-]+: its checks section must run each \$CHECKS\/\*\/run \(flowline setup acceptance\)/);
+
+  world.trial = "fail";
+  v = await resume(fx(), id, { retry: true, baseline: "a".repeat(40) });
+  assert.equal(v.waiting?.kind, "plan-approval");
+  assert.equal((await laneState(fx(), id))!.baseline, "a".repeat(40));
+  assert.equal((await laneState(fx(), id))!.check!.trial, "fails");
+});
+
+test("a UAT the adapter passed without reporting the item's check stops for the human instead of going back to the coder", async () => {
+  const { ops, calls, world } = fakeWorld();
+  world.issueBody = FULL;
+  world.uatResults = ["passed", "passed"];
+  world.adapterSkipsChecks = true;
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+  const id = runIdFor("36");
+
+  await start(fx(), "36");
+  await resume(fx(), id, { approve: true });
+  let v = await resume(fx(), id, { approve: true });
+  assert.equal(v.waiting?.kind, "error");
+  assert.match(v.waiting!.message, /did not report running 36-[\w-]+: its checks section must run each \$CHECKS\/\*\/run \(flowline setup acceptance\)/);
+  assert.ok(!calls.includes("pr"));
+  assert.ok(!world.history.some((h) => h.startsWith("UAT passed")));
+
+  world.adapterSkipsChecks = false;
+  const coders = calls.filter((c) => c === "pi coder").length;
+  v = await resume(fx(), id, { retry: true });
+  assert.equal(v.status, "success");
+  assert.equal(calls.filter((c) => c === "pi coder").length, coders, "the coder is not sent round");
 });
 
 test("at the plan approval the check goes back to the tester alone, or the developer edits it; the plan waits as it was", async () => {

@@ -83,6 +83,7 @@ import {
   parseTester,
   testerPrompt,
   trialOf,
+  requireReported,
   CHECKS_PATH,
   coversOf,
   selectRegression,
@@ -1002,6 +1003,11 @@ export function createFastLane(ops: Ops) {
       // At `full` the tester writes the item's check alongside, from the item alone; again for a corrected item or a
       // send-back to both. Every wait below has it first.
       const testerNote = resumeData?.reject && resumeData.to === "both" ? resumeData.reject : "";
+
+      if (resumeData?.retry && resumeData.baseline) {
+        state = await moveBaseline(state, resumeData.baseline);
+        await setState(state);
+      }
 
       const testing =
         levelOf(state) === "full" && (!state.check || testerNote || corrected.length)
@@ -1987,10 +1993,12 @@ export function createFastLane(ops: Ops) {
         config.acceptance.runAllWhen,
       );
 
+      const withCheck = level === "full" && !!state.check?.approved;
+
       const { run, report } = await ops.runUat(
         state.workItem,
         state.baseline,
-        level === "full" && state.check?.approved ? state.check.hash : undefined,
+        withCheck ? state.check!.hash : undefined,
         Object.fromEntries(Object.keys(regression).map((name) => [name, merged[name]])),
       );
 
@@ -1998,6 +2006,8 @@ export function createFastLane(ops: Ops) {
         throw new Error(
           `UAT tested ${report.commit}, expected ${state.pushedSha}`,
         );
+
+      if (report.pass) requireReported(report, [...(withCheck ? [state.workItem] : []), ...Object.keys(regression)]);
 
       await ops.record(
         state.worktree,
