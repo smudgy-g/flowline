@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-test("the tester writes its check in its own sandbox from the template, with tester-only credentials and no item records, and both sandbox and checkout go afterwards", async t => {
+test("the tester writes its check in its own sandbox from the template, with tester-only credentials and no item records, and both sandbox and checkout go afterwards; the board removes a leftover checkout", async t => {
   const root = await mkdtemp(join(tmpdir(), "factory-tester-"));
   const previous = { path: process.env.PATH };
   t.after(async () => {
@@ -83,4 +83,12 @@ esac\n`, { mode: 0o755 });
   await assert.rejects(realOps.writeCheck("42-item", "main", "write the check", false), /sbx create/);
   assert.ok((await readFile(join(root, "dispatched"), "utf8")).endsWith("secret set-custom fx-42-item-tester\nsecret rm fx-42-item-tester\n"), "a sandbox that could not be created leaves no secrets");
   assert.deepEqual((await readdir(join(root, "trees"))).filter((d) => d.startsWith("tester-")), []);
+
+  await assert.rejects(realOps.writeCheck("a".repeat(54), "main", "write the check", false), /more than the 53/);
+
+  const { removeTesterCheckouts } = await import("../src/ops.ts");
+  for (const d of ["tester-1", "tester-2"]) git("worktree", "add", "-q", "--detach", join(root, "trees", d), "origin/main");
+  await removeTesterCheckouts(new Set([join(root, "trees", "tester-2")]));
+  assert.deepEqual((await readdir(join(root, "trees"))).filter((d) => d.startsWith("tester-")), ["tester-2"], "a leftover checkout goes, one a kept sandbox mounts stays");
+  assert.ok(!git("worktree", "list").toString().includes("tester-1"), "its git registration goes too");
 });
