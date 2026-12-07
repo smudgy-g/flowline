@@ -52,6 +52,7 @@ import {
   membersText,
   SECTIONS,
   type StackMember,
+  type MemberPr,
   tagged,
   MAX_PLAN_REVISIONS,
   PLAN_REVIEWERS,
@@ -177,6 +178,7 @@ export type Ops = {
   removeWorktree(worktree: string, workItem: string): Promise<void>;
   /** A stack member split into more PRs: the stack inserts `parts` after it when it finishes. */
   recordSplit(base: string, member: string, parts: StackMember[]): Promise<void>;
+  recordMemberPr(base: string, member: string, pr: Omit<MemberPr, "title">): Promise<void>;
   /**
    * The project's ADRs, ADR template, primitives catalog and glossary (each with its retired file) at a base-branch
    * commit, pinned like the
@@ -2129,23 +2131,30 @@ export function createFastLane(ops: Ops) {
           );
       }
 
-      const body = prBody((await ops.knowledge(state.baseline)).prTemplate, {
-        issue: state.issue!,
-        plan: state.plan!,
-        report: state.uatReport,
-        uatRun: state.uatRun,
+      const facts = {
         lowNotes: state.lowNotes,
-        level: levelOf(state),
         written: state.prSections,
         sensitive: state.sensitive,
         reliedOn: state.reliedOn,
         adrs: state.adrs,
         friction: await ops.frictionOf(state.worktree).catch(() => null),
+      };
+
+      const body = prBody((await ops.knowledge(state.baseline)).prTemplate, {
+        ...facts,
+        issue: state.issue!,
+        plan: state.plan!,
+        report: state.uatReport,
+        uatRun: state.uatRun,
+        level: levelOf(state),
       });
 
       const prUrl =
         state.prUrl ||
         (await ops.openDraftPr(state.worktree, state.issue!.title, body));
+
+      if (state.base !== config.base)
+        await ops.recordMemberPr(state.base, state.issue!.number, { ...facts, url: prUrl, summary: state.plan!.summary });
 
       await setState({ ...state, prUrl });
 

@@ -729,3 +729,24 @@ test("regression selection: a merged check runs when its covers match a changed 
   assert.deepEqual(selectRegression(merged, ["README.md"], []), {});
   assert.deepEqual(Object.keys(selectRegression(merged, ["pnpm-lock.yaml"], ["**/pnpm-lock.yaml"])), ["10-page", "11-api"]);
 });
+
+test("PR body of a stack: each coder section lists the members, the facts combine theirs by member, it closes the stack's item and stays under GitHub's limit", async () => {
+  const { prBody, addFriction } = await import("../src/rules.ts");
+  const template = await readFile(new URL("../templates/pr.md", import.meta.url), "utf8");
+  const issue = { number: "7", title: "Offers", body: "### Why\n\nRetyping\n\n### Outcome\n\nImported offers", url: "", author: "", comments: [] };
+
+  const members = [
+    { number: "8", title: "Database", byHand: true },
+    { number: "9", title: "Read", url: "https://github.com/x/pull/3", summary: "Plan.", lowNotes: ["- low a.ts:1: n"], reliedOn: ["0002"] },
+    { number: "10", title: "Review", written: { Summary: "Mine." }, friction: addFriction(null, { reported: [{ role: "coder", kind: "missing-doc", text: "t" }] }) },
+  ];
+
+  const body = prBody(template, { issue, stack: { members, acceptance: "Passed on abc." } });
+
+  assert.match(body, /^## Intent\n\nImported offers\n\n## Why\n\nRetyping\n\n## Summary\n\n### 1\. #8 Database \(by hand\)\n\n### 2\. #9 Read\n\nhttps:\/\/github\.com\/x\/pull\/3\n\nPlan\.\n\n### 3\. #10 Review\n\nMine\.\n\n## Verification\n\nPassed on abc\.\n\n## Sensitive files\n\nNone\.\n\n## Low review notes\n\n\*\*#9 Read\*\*\n\n- low a\.ts:1: n\n\n## ADRs\n\n\*\*#9 Read\*\*\n\n- Relied on: 0002\n\n## Friction\n\n\*\*#10 Review\*\*\n\n- coder, missing-doc: t\n\nCloses #7\n\n/);
+
+  const many = Array.from({ length: 300 }, (_, i) => ({ number: String(i), title: "T".repeat(200), url: "u", written: { Summary: "s".repeat(10_000) }, sensitive: ["f".repeat(500)] }));
+  assert.ok(prBody(template, { issue, stack: { members: many, acceptance: "a".repeat(10_000) } }).length < 65_536);
+
+  assert.match(prBody("{{issue}}", { issue, stack: { members, acceptance: "" } }), /^Closes #7\n\n## PRs\n\n### 1\. #8 Database \(by hand\)\n\n### 2\. #9 Read/, "a template without coder sections still lists the PRs");
+});

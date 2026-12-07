@@ -46,6 +46,8 @@ import {
   workItemName,
   DESIGN_REVIEWERS,
   StackMember,
+  prBody,
+  type MemberPr,
   type Issue,
 } from "./rules.ts";
 
@@ -80,6 +82,8 @@ export type StackOps = {
   splitOf(branch: string, member: string): Promise<Array<StackMember | string>>;
   issueOpen(number: string): Promise<boolean>;
   closeIssue(number: string, comment: string): Promise<void>;
+  memberPr(branch: string, member: string): Promise<Omit<MemberPr, "title"> | null>;
+  prTemplate(): Promise<string>;
   openStackPr(branch: string, title: string, body: string): Promise<string>;
   /** Adds an entry to the stack's written history (members read it). */
   record(branch: string, title: string, body?: string): Promise<void>;
@@ -681,13 +685,6 @@ export function createStack(ops: StackOps, members: Members) {
     async ({ state, setState }) => {
       const issue = state.issue as Issue;
 
-      const list = state.members
-        .map(
-          (m, i) =>
-            `${i + 1}. #${m.number} ${m.title}${m.byHand ? " (by hand)" : ""}`,
-        )
-        .join("\n");
-
       // The stack's approved check joins the regression suite in a commit of its own, on the commit it passed.
       if (levelOf(state) === "full" && state.check?.approved && state.final?.pass && !state.checkCommit && !state.prUrl) {
         state = {
@@ -705,7 +702,20 @@ export function createStack(ops: StackOps, members: Members) {
         (await ops.openStackPr(
           state.branch,
           issue.title,
-          `## Summary\nThe stack for #${issue.number}: ${issue.title}\n\n## PRs\n${list}\n\n## Final check\n${state.final ? finalNote(state.final) : "Not acceptance-tested: acceptance is off for this stack."}\n\nCloses #${issue.number}\n\nHuman review required; no auto-merge.`,
+          prBody(await ops.prTemplate(), {
+            issue,
+            stack: {
+              members: await Promise.all(
+                state.members.map(async (m) => ({
+                  ...(m.number && !m.byHand ? await ops.memberPr(state.branch, m.number) : null),
+                  number: m.number,
+                  title: m.title,
+                  byHand: m.byHand,
+                })),
+              ),
+              acceptance: state.final ? finalNote(state.final) : "Not acceptance-tested: acceptance is off for this stack.",
+            },
+          }),
         ));
 
       if (opened) await ops.record(state.branch, "Stack PR opened", prUrl);

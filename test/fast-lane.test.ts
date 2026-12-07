@@ -49,6 +49,7 @@ function fakeWorld() {
     /** Sections written into the item (a split's PRs in order). */
     sections: [] as string[],
     splits: [] as string[],
+    memberPrs: [] as string[],
     claims: [] as number[],
     /** How many more coder calls edit the worktree (change its fingerprint). */
     coderEdits: Infinity,
@@ -234,6 +235,9 @@ function fakeWorld() {
       world.pushed = `adr${calls.length}`;
       return { head: world.pushed, skipped: world.skipped ?? [] };
     },
+    recordMemberPr: async (base, member, pr) => {
+      world.memberPrs.push(`${base} #${member}: ${pr.url}`);
+    },
     recordSplit: async (base, member, parts) => {
       world.splits.push(`${base} #${member}: ${parts.map((p) => `${p.title} [${p.acceptance?.join("; ")}]`).join(" | ")}`);
     },
@@ -361,7 +365,22 @@ test("acceptance off: no UAT; the change is delivered after its approval and the
   assert.ok(calls.includes("push"));
   assert.ok(world.history.includes("UAT skipped"));
   assert.match(prBody, /## Verification\n\n- Not acceptance-tested: acceptance is off for this item\./);
+  assert.deepEqual(world.memberPrs, [], "not a stack member");
   assert.equal((await card(fx(), id))!.lane!.acceptance!.level, "off");
+});
+
+test("a stack member's delivered PR is recorded for the stack's own PR", async () => {
+  const { ops, world } = fakeWorld();
+  world.issueBody = `${READY}\n\n### Acceptance mode\n\noff`;
+  ops.openDraftPr = async () => "https://github.com/x/pull/2";
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+
+  await start(fx(), "32", "stack/portal-dashboard");
+  await resume(fx(), runIdFor("32"), { plan });
+  await resume(fx(), runIdFor("32"), { approve: true });
+  assert.equal((await resume(fx(), runIdFor("32"), { approve: true })).status, "success");
+  assert.deepEqual(world.memberPrs, ["stack/portal-dashboard #32: https://github.com/x/pull/2"]);
 });
 
 const FULL = `${READY}\n\n### Implementation plan\n\n1. Add the Slack timeout in server/a.ts\n\n### Acceptance mode\n\nfull`;
@@ -1251,6 +1270,8 @@ function stackFakes(world: ReturnType<typeof fakeWorld>["world"]) {
     splitOf: async () => [],
     issueOpen: async () => true,
     closeIssue: async () => {},
+    memberPr: async () => null,
+    prTemplate: async () => PR_TEMPLATE,
     openStackPr: async () => "",
     record: async () => {},
     saveDesign: async (_branch: string, design: string) => { designs.push(design); },
