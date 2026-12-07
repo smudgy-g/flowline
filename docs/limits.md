@@ -46,3 +46,18 @@ What the built features don't do yet, or do with a known corner. [What's not bui
 
 - Running Flowline from a development checkout (including `npm install --global .`, which links to it) mounts the whole checkout read-only into agent sandboxes, its `.git` and any `.env` included. Use an installed copy instead, for example to build Flowline with Flowline: `npm pack` and install the packed file.
 - A global sbx secret (one `sbx secret ls` shows with scope `(global)`, the default for `sbx secret set` and `set-custom` without `--sandbox`) is shared by sbx with every sandbox, the gates' and other projects' included, outside Flowline's per-sandbox scoping. Flowline sets only sandbox-scoped secrets; remove a global one you don't want agents to use.
+- An agent can still change its own sandbox outside the worktree; that only fools its own `check`, not the gates, which run in a fresh sandbox.
+- The after-step checks see only files git shows (tracked, or untracked and not ignored) and the records copy: ignored files (`node_modules`, build output), and symlinks among them, are not checked. The gates' `git clean -fdX` deletes them before the gates run.
+- A step refused for what it changed leaves the change in the worktree, and every later step of the item fails until it is undone or the item is removed.
+- Ignored files put in a worktree by hand (a `.env`, for example) are deleted before each gate run.
+- The gates sandbox has no project secrets until project secrets are built; tests should use fake values.
+- Credentials a program uses itself, rather than sends over HTTP, can't be swapped in by sbx's proxy.
+- Subscriptions other than Anthropic and Codex get a plain placeholder in the sandbox; their token shapes are untested.
+- An API key stored in Pi as a `$VAR` reference counts as a stored credential, so it is not refused, though sbx's service may not see the variable.
+- The project's sandbox template is rebuilt when the files `commands.setup` names change, not when a file those scripts load in turn changes.
+- A board that starts while a CLI process is mid-way through a stack's tester step, a stack's design review or a `flowline setup` agent can remove that sandbox and its checkout, as it can a gates or acceptance sandbox in use.
+- The count of a sandbox's users is per process: working on the same item from the board and the CLI at once could stop its sandbox early.
+- In a stack's standard lane, the design reviewers may spend tokens before the stack tester's sandbox fails on a missing login.
+- When `flowline setup update` tries a different kit, the setup agent still runs in the project's current kit.
+- The setup agent's sandbox, from the bare kit, has no Node check: a kit without Node fails with the kit's own error.
+- Running `scripts/factory-pi.mjs` by hand on the host offers bash there; no Flowline path does this.

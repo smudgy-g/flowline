@@ -5,7 +5,7 @@ description: Read a repository and write the two docs Flowline's agents read wit
 
 # Docs setup
 
-Flowline's planner, coder and reviewers read these two files with every work item, so they reuse what exists and use the project's words. You can read the repository but not run anything, and you may write only these two files, and `AGENTS.md` when the prompt asks for it. A human reads them before they are written.
+Flowline's planner, coder and reviewers read these two files with every work item, so they reuse what exists and use the project's words. You work in a sandbox of your own with bash, and you may change only these two files, and `AGENTS.md` when the prompt asks for it. A human reads them before they are written.
 
 The prompt says which case you are in:
 

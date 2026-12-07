@@ -7,7 +7,7 @@ description: Write a Flowline project's offline acceptance plumbing - a staging 
 
 After review, Flowline judges the pushed commit with `.factory/acceptance/run.sh`, taken from the base branch, in a fresh sandbox with **no network at all** and without running `commands.setup`. Everything it needs must already be in the assets directory, which is staged beforehand by `.factory/acceptance/stage.sh`. Read the sandbox setup (`.factory/sandbox-setup.sh` and `commands` in `.factory/config.json`) first: acceptance needs the same toolchain, obtained differently.
 
-Both scripts run in the same kind of sandbox: Linux x86_64, user `agent` (home `/home/agent`), bash, curl, tar, gzip, git, python3, GNU coreutils and a Docker engine, but no Node, package managers or `xz`. You cannot run anything yourself: Flowline runs what you write and tells you what failed.
+Both scripts run in the same kind of sandbox: Linux x86_64, user `agent` (home `/home/agent`), bash, curl, tar, gzip, git, python3, GNU coreutils and a Docker engine, but no Node, package managers or `xz`. You work in a sandbox of the bare kit with bash and only the project's current allowlist; Flowline runs the scripts you write in their own sandboxes and tells you what failed.
 
 ## 1. `.factory/acceptance/stage.sh`
 

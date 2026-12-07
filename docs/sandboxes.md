@@ -30,7 +30,7 @@ What worked: a staging sandbox with only registry access pulled the browser and 
 
 ## Coding agents inside a sandbox
 
-Tested on the laptop (sbx 0.55.0, Claude Code 2.1.335 in the `claude` kit), so these hold for that host only. Flowline does not run agents in sandboxes yet ([roadmap](roadmap.md), [spec](specs/agents-in-sandbox.md)).
+Tested on the laptop (sbx 0.55.0, Claude Code 2.1.335 in the `claude` kit), so these hold for that host only. Flowline runs Pi, not Claude Code, in its sandboxes ([below](#pi-inside-a-sandbox), [how](internals.md#how-it-works)).
 
 **What worked:**
 
