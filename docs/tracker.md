@@ -17,6 +17,7 @@ The factory runs `<command> <verb> [args…]` from the project root with that `e
 | --- | --- | --- | --- |
 | `list` | — | — | `[{ "id", "title", "url", "stack": bool, "type"? }]`, only unclaimed, startable items |
 | `read` | `id` | — | `{ "id", "title", "body", "url", "author", "comments": [string], "type"? }` |
+| `types` | — | — | `[{ "id", "type" }]`, open items that have a type; optional |
 | `claim` | `id` `owner` | — | `{ "ok": true }`, or exit nonzero if another owner holds it |
 | `release` | `id` | — | `{ "ok": true }` |
 | `comment` | `id` | text | `{ "ok": true }` |
@@ -30,7 +31,7 @@ The factory runs `<command> <verb> [args…]` from the project root with that `e
 
 `id` is a string the adapter chooses and the factory only echoes, matching `[A-Za-z0-9._-]{1,64}` so it is safe in a branch name, a path and a run id. The factory derives the work item name, branch, worktree and sandbox from it, so an id must stay stable for the life of an item. Opaque ids are the point: `AUTH-14`, `health-endpoint` and `312` cannot be mistaken for each other, where bare numbers from two trackers would collide. The factory records its repo and tracker in `owner.json` in its state directory on first start and refuses to start against a different pair, so stale worktrees and sandboxes can never be matched to another tracker's ids.
 
-`type` is the item's kind: `feature`, `bug` or `chore`. It is optional everywhere: an adapter that leaves it out still works, and its cards show no type. The tracker stays its source of truth: the board asks `list` and `read` again at each refresh, so a type changed in the tracker shows on the card without restarting anything.
+`type` is the item's kind: `feature`, `bug` or `chore`. It is optional everywhere: an adapter that leaves it out still works, and its cards show no type. The tracker stays its source of truth: the board asks `list` and `read` again at each refresh, so a type changed in the tracker shows on the card without restarting anything. For running cards the board asks `types` once a minute for every item at once; an adapter without it exits nonzero as for any unknown verb, and the board falls back to one `read` per running card.
 
 Only `read` output reaches an agent, and only after the adapter has filtered by author: trust stays the adapter's job, because only it knows who its authors are.
 

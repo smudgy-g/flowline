@@ -88,6 +88,13 @@ switch (verb) {
     break
   }
 
+  case 'types':
+    say(readdirSync(dir('items'))
+      .filter(f => f.endsWith('.md') && !existsSync(join(dir('items'), `${basename(f, '.md')}.closed`)))
+      .map(f => ({ id: basename(f, '.md'), type: typeOf(read(basename(f, '.md'))) }))
+      .filter(i => i.type))
+    break
+
   case 'claim': {
     const [n, owner] = [id(args[0]), args[1] ?? 'factory']
     const file = join(dir('claims'), n)
