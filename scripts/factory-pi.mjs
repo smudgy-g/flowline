@@ -272,6 +272,33 @@ export async function promptWithFallback(session, instruction, policy, selectMod
   return model
 }
 
+/** How each provider the item's roles may use is signed in on this host, read without any credential. */
+export async function providerAccess(policies = JSON.parse(process.env.FACTORY_MODEL_POLICIES ?? '{}')) {
+  const dist = piDist()
+  const sdk = await import(pathToFileURL(join(dist, 'index.js')).href)
+  const { ReadOnlyAuthStorage } = await import(pathToFileURL(join(dist, 'core/auth-storage.js')).href)
+  const runtime = await sdk.ModelRuntime.create({ credentials: new ReadOnlyAuthStorage(), refreshOnCreate: false })
+
+  const providers = new Set(['planner', 'coder', 'review'].flatMap(role => {
+    const policy = modelPolicy(policies[role], MODELS[role])
+    return [policy.primary, ...policy.fallbacks].map(spec => modelSpec(spec)[0])
+  }))
+
+  const access = []
+
+  for (const provider of providers) {
+    const auth = await runtime.checkAuth(provider)
+
+    if (!auth) continue
+
+    const hosts = [...new Set(runtime.getModels(provider).map(model => new URL(model.baseUrl).hostname))]
+    const accountId = provider === 'openai-codex' ? sdk.readStoredCredential(provider)?.accountId : undefined
+    access.push({ provider, kind: auth.type, hosts, ...(accountId ? { accountId } : {}) })
+  }
+
+  return access
+}
+
 export function requireSkills(loader, names) {
   const skills = loader.getSkills().skills
   return names.map(name => {
@@ -375,5 +402,6 @@ export function ignoreCancelledStreams() {
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname)) {
   ignoreCancelledStreams()
-  main().catch(error => { console.error(error); process.exitCode = 1 })
+  ;(process.argv[2] === 'access' ? providerAccess().then(access => process.stdout.write(JSON.stringify(access))) : main())
+    .catch(error => { console.error(error); process.exitCode = 1 })
 }
