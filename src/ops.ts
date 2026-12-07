@@ -27,7 +27,8 @@ import {
   projectRoot,
   stateRoot,
 } from "./config.ts";
-import { sandbox } from "./sandbox.ts";
+import { PI, SHELL_KIT, templateTag } from "./kit.ts";
+import { sandbox, sandboxClient } from "./sandbox.ts";
 import { projectCommands } from "./project-commands.ts";
 import { gitHint, promptlessGit, taskGitEnv } from "./worktree-git.ts";
 import { tracker } from "./tracker.ts";
@@ -715,6 +716,62 @@ export async function ownsWorktree(worktree: string): Promise<boolean> {
   );
 }
 
+async function projectTemplate() {
+  const ref = `origin/${config.base}`;
+  await run(client, "git", ["fetch", "origin", config.base]);
+
+  const tag = templateTag(
+    config.sandbox.kit,
+    config.commands.setup,
+    await run(client, "git", ["ls-tree", "-r", "-z", ref], {}, true),
+  );
+
+  const name = `flowline-${basename(stateRoot).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-$/, "")}:${tag}`;
+
+  if ((await sandbox.templates()).some((t) => t.name === name)) return name;
+
+  info("Building this project's sandbox template…");
+  const item = `template-${tag}`;
+  const dir = `${worktrees}${item}`;
+
+  const builder = sandboxClient(undefined, {
+    ...config.sandbox,
+    allowlist: [...config.sandbox.allowlist, "registry.npmjs.org"],
+  });
+
+  await run(client, "git", ["-c", "core.hooksPath=/dev/null", "worktree", "add", "--detach", dir, ref]);
+
+  try {
+    await builder.remove(item);
+    await builder.create(item, dir);
+
+    if ((await builder.exec(item, ["node", "--version"], { timeoutMinutes: 1 })).code)
+      throw Error(
+        `The sandbox kit ${config.sandbox.kit} has no Node, which Flowline needs to run Pi in the sandbox. Use a kit with Node, for example ${SHELL_KIT}.`,
+      );
+
+    const pi = await builder.exec(
+      item,
+      ["sh", "-c", `npm install --global --prefix "$HOME/.npm-global" ${PI}`],
+      { timeoutMinutes: 10 },
+    );
+
+    if (pi.code) throw Error(`Installing Pi in the sandbox failed:\n${pi.output.slice(-3000)}`);
+
+    const setup = await projectCommands(dir, config.commands.setup);
+
+    if (!setup.ok) throw Error(`${setup.gate}: ${setup.output}`);
+
+    await builder.saveTemplate(item, name);
+    await builder.pruneTemplates(name);
+  } finally {
+    await builder.remove(item);
+    await run(client, "git", ["worktree", "remove", "--force", dir]);
+  }
+
+  return name;
+}
+
 export async function prepareSandbox(item: string, worktree: string) {
   if (!(await ownsWorktree(worktree)))
     throw Error("Worktree is not registered to this factory");
@@ -722,7 +779,8 @@ export async function prepareSandbox(item: string, worktree: string) {
   await checkWorktree(worktree);
   const existing = (await sandbox.list()).find((s) => s.name === `fx-${item}`);
 
-  if (!existing) await sandbox.create(item, worktree);
+  if (!existing)
+    await sandbox.create(item, worktree, false, [], [], await projectTemplate());
   else if (
     existing.workspaces?.length !== 1 ||
     existing.workspaces[0] !== worktree

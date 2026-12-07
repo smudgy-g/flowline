@@ -68,7 +68,7 @@ Tested 2026-12-07 on the laptop (sbx 0.55.0, shell kit `docker.io/sbx/shell:1.0.
 Tested 2026-12-07 on the laptop, on a clone of a pnpm project with no credentials in the sandbox.
 
 - **Cold:** create 5.9 s, setup 17.5 s (it downloads Node and pnpm into the sandbox home, then runs `pnpm install`), Pi's npm install 23.1 s: about 47 s.
-- **Saving:** `sbx template save` took about 65 s, and prompts when stdin is not a terminal.
+- **Saving:** `sbx template save` took about 65 s, and prompts when stdin is not a terminal; with `--no-input` it fails instead. The prompt asks to stop the running sandbox: `sbx stop` first, and `sbx --no-input template save` then saves without asking (sbx 0.55.0, 2026-12-07). Removing the sandbox afterwards keeps the template. No flag or environment variable skips the prompt, and `script -qc` is not needed.
 - **From the template:** create 5.7 s, setup 5.3 s (about 11 s), with Pi already installed. Setup succeeded with no network allowed, from the warm pnpm store. A gates-style reset (`git clean -fdX`, then setup) took 5.1 s.
 - **Size:** the template itself was about 880 MB (Node 263 MB, Pi 171 MB, the pnpm store 116 MB); each sandbox created from it about 6.5 MB.
-- Local templates need `--pull never`. Name the pinned kit with `-t`, or the shell kit resolves to latest. `sbx template rm` needs `--force` while sandboxes or images reference it, and saving leaves an assembled kit image to remove too.
+- Local templates need `--pull never`. Name the pinned kit with `-t`, or the shell kit resolves to latest. `sbx template rm` needs `--force` while sandboxes or images reference it. The first `create` from a template leaves an assembled kit image (`sandbox-kit-assembled:<hash>`) with the template's image ID; remove it with the template. A sandbox created from a template that was then removed still stopped, started and ran.

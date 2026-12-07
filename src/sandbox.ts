@@ -77,14 +77,34 @@ export function sandboxClient(
       throw Error("Sandbox capacity reached; stop an idle sandbox and retry");
   };
 
+  const templates = async () =>
+    z
+      .array(z.object({ id: z.string(), repository: z.string(), tag: z.string() }))
+      .parse(JSON.parse(await must(["template", "ls", "--json"])))
+      .map((t) => ({ ...t, name: `${t.repository.split("/").pop()}:${t.tag}` }));
+
   return {
     list,
+    templates,
+    async pruneTemplates(keep: string) {
+      const all = await templates();
+      const kept = all.find((t) => t.name === keep)?.id;
+      const repository = keep.split(":")[0];
+
+      for (const t of all)
+        if (
+          t.id !== kept &&
+          all.some((o) => o.id === t.id && o.name.startsWith(`${repository}:`))
+        )
+          await must(["template", "rm", "--force", `${t.repository}:${t.tag}`]);
+    },
     async create(
       item: string,
       worktree: string,
       offline = false,
       readOnly: string[] = [],
       writable: string[] = [],
+      template?: string,
     ) {
       const name = id(item, offline);
 
@@ -144,6 +164,7 @@ export function sandboxClient(
           "--static-mcp",
           "none",
           ...(offline ? ["--deny-network", "**"] : []),
+          ...(template ? ["--pull", "never", "-t", template] : []),
           settings.kit,
           worktree,
           ...writable,
@@ -230,6 +251,10 @@ export function sandboxClient(
       } catch {
         return [];
       }
+    },
+    async saveTemplate(item: string, name: string) {
+      await must(["stop", id(item)]);
+      await must(["template", "save", id(item), name]);
     },
     stop: (item: string, offline = false) =>
       admit(lock, () => must(["stop", id(item, offline)])),

@@ -53,4 +53,4 @@ Trying a real run end to end needs a working model. The projects' configured mod
 
 ## Open
 
-No design points are open. In implementation: a non-interactive `sbx template save` (decision 5).
+No design points are open. `sbx template save` runs non-interactively once the sandbox is stopped ([findings](../sandboxes.md#sandbox-templates)).
