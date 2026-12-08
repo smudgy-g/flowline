@@ -19,7 +19,11 @@ test("gates run in a fresh sandbox from the template after cleaning ignored file
   const profile = JSON.parse(await readFile(new URL("../examples/go.factory.json", import.meta.url), "utf8"));
   profile.worktrees = "../trees";
   Object.assign(profile.commands, { setup: [["setup"]], autofix: [["fix", "{changedCode}"]], check: [["vet"]], gates: [["suite"], ["never"]] });
-  profile.secrets = { SUPABASE_KEY: { hosts: ["api.supabase.co"] }, ITEM_KEY: { hosts: ["api.stripe.com"], sandboxes: ["item"] } };
+  profile.secrets = {
+    SUPABASE_KEY: { hosts: ["api.supabase.co"] },
+    ITEM_KEY: { hosts: ["api.stripe.com"], sandboxes: ["item"] },
+    GATES_KEY: { hosts: ["api.gates.example"], sandboxes: ["gates"] },
+  };
   const base = join(root, "base");
   const worktree = join(root, "trees", "42-item");
   await mkdir(base);
@@ -58,21 +62,22 @@ esac\n`, { mode: 0o755 });
   process.env.FACTORY_STATE = join(root, "state");
   process.env.PATH = `${root}:${previous.path}`;
   await mkdir(join(root, "state"), { recursive: true });
-  await writeFile(join(root, "state/secrets.json"), JSON.stringify({ SUPABASE_KEY: ["false"] }));
+  await writeFile(join(root, "state/secrets.json"), JSON.stringify({ SUPABASE_KEY: ["false"], ITEM_KEY: ["true"], GATES_KEY: ["true"] }));
   const { realOps, removeTask } = await import("../src/ops.ts");
 
   await assert.rejects(realOps.runGates(worktree), /declares the project secret SUPABASE_KEY.*`flowline secret set SUPABASE_KEY`/);
   assert.ok(!existsSync(join(root, "dispatched")), "a secret with no value on this machine stops the gates before any sandbox is made");
 
-  await writeFile(join(root, "state/secrets.json"), JSON.stringify({ SUPABASE_KEY: ["true"] }));
+  await writeFile(join(root, "state/secrets.json"), JSON.stringify({ SUPABASE_KEY: ["true"], ITEM_KEY: ["true"], GATES_KEY: ["true"] }));
   const result = await realOps.runGates(worktree);
   assert.deepEqual(result, { ok: false, gate: "suite", blocked: ["files.pythonhosted.org"], output: "\n\nThe sandbox blocked: files.pythonhosted.org. If this command needs them, add those hostnames to sandbox.allowlist in .factory/config.json." }, "a failure names the hosts the proxy refused");
   const dispatched = (await readFile(join(root, "dispatched"), "utf8")).split("\n");
   const gates = dispatched.slice(dispatched.findIndex((l) => l.startsWith("secret set-custom fx-42-item-gates")));
   assert.deepEqual(gates, [
     "secret set-custom fx-42-item-gates api.supabase.co SUPABASE_KEY",
+    "secret set-custom fx-42-item-gates api.gates.example GATES_KEY",
     `create fx-42-item-gates ${worktree} ${base}/.git:ro`,
-    `allow fx-42-item-gates ${[...profile.sandbox.allowlist, "api.supabase.co"].join(",")}`,
+    `allow fx-42-item-gates ${[...profile.sandbox.allowlist, "api.supabase.co", "api.gates.example"].join(",")}`,
     "fx-42-item-gates ran setup",
     "fx-42-item-gates ran fix main.go",
     "fx-42-item-gates ran vet",
@@ -82,6 +87,15 @@ esac\n`, { mode: 0o755 });
     "",
   ], "the gates sandbox gets the secrets that name it and their hosts, then setup, autofix, check and the failing gate; never past it; stopped once, then removed");
   assert.ok(dispatched.some((l) => l.startsWith("save fx-template-")), "the gates sandbox comes from the project template");
+  assert.deepEqual(
+    dispatched.filter((l) => /^(secret|allow) .*fx-template-/.test(l)).map((l) => l.replace(/fx-template-\w+/, "fx-template")),
+    [
+      "secret set-custom fx-template api.supabase.co SUPABASE_KEY",
+      "secret set-custom fx-template api.stripe.com ITEM_KEY",
+      `allow fx-template ${[...profile.sandbox.allowlist, "api.supabase.co", "api.stripe.com"].join(",")}`,
+    ],
+    "the template build runs the item's setup, so it gets the item's secrets and their hosts, and not the gates-only one",
+  );
   assert.ok(!existsSync(join(worktree, "build/planted")), "ignored files are cleaned before the gates");
   assert.ok(existsSync(join(worktree, "AGENTS.md")) && existsSync(join(worktree, ".agents/skills/core/SKILL.md")), "Flowline's AGENTS.md and skills stay");
 
