@@ -6,9 +6,8 @@ Ideas and agreed work, not supported features or a delivery promise. Flowline cu
 
 Agreed, in this order.
 
-1. **Project secrets:** secrets for the project's own commands and tests, through sandbox-scoped `sbx secret` placeholders, reusing the mechanism agents' model credentials use ([how](internals.md#how-it-works)). [Spec](specs/project-secrets.md).
-2. **Guided setup:** `flowline setup` runs every step in order and stops only where it needs you. [Spec](specs/guided-setup.md).
-3. **Replace Mastra with a small step runner:** a proposal, not yet gone through. Flowline uses only Mastra's workflows (steps in order, a step that waits for a human and resumes after a restart) and its storage for run snapshots, about 107 MB of dependencies. A runner of a few hundred lines in `runs.ts` would replace it, keeping the step code and the `runs.ts` functions the tests drive (`createFactory`, `start`, `resume`, `view`).
+1. **Guided setup:** `flowline setup` runs every step in order and stops only where it needs you. [Spec](specs/guided-setup.md).
+2. **Replace Mastra with a small step runner:** a proposal, not yet gone through. Flowline uses only Mastra's workflows (steps in order, a step that waits for a human and resumes after a restart) and its storage for run snapshots, about 107 MB of dependencies. A runner of a few hundred lines in `runs.ts` would replace it, keeping the step code and the `runs.ts` functions the tests drive (`createFactory`, `start`, `resume`, `view`).
 
 ## Ideas
 
