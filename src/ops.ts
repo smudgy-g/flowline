@@ -31,7 +31,7 @@ import {
   stateRoot,
 } from "./config.ts";
 import { SHELL_KIT, templateTag } from "./kit.ts";
-import { admit, checkItemName, piAuth, placeholder, readOnlyMounts, sandbox, secretArgs, signedIn, type Access } from "./sandbox.ts";
+import { admit, checkItemName, piAuth, placeholder, projectSecrets, readOnlyMounts, sandbox, secretArgs, signedIn, type Access, type SandboxSecret } from "./sandbox.ts";
 import { projectCommands, usingSandbox } from "./project-commands.ts";
 import { gitHint, promptlessGit, remoteCredential, taskGitEnv } from "./worktree-git.ts";
 import { tracker } from "./tracker.ts";
@@ -864,16 +864,29 @@ const modelAccess = async (roles: string[] = []) =>
     ),
   );
 
-async function createAgentSandbox(item: string, worktree: string, mounts: string[], access: Access[], bare = false) {
+async function createWithSecrets(name: string, secrets: SandboxSecret[], create: (hosts: string[]) => Promise<void>) {
+  for (const s of secrets) await sandbox.secret(s.args);
+
+  await create(secrets.flatMap((s) => s.hosts)).catch(async (error) => {
+    for (const s of secrets) await sandbox.secret(["secret", "rm", "--sandbox", name, "--placeholder", s.placeholder, "-f"]);
+    throw error;
+  });
+}
+
+const modelSecrets = (name: string, access: Access[]): SandboxSecret[] =>
+  access.map((a) => ({
+    hosts: a.hosts,
+    placeholder: placeholder(name, a),
+    args: secretArgs(name, a, [process.execPath, process.argv[1]]),
+  }));
+
+async function createAgentSandbox(item: string, worktree: string, mounts: string[], access: Access[], bare = false, secrets: SandboxSecret[] = []) {
   const name = `fx-${item}`;
   const template = bare ? undefined : await projectTemplate();
 
-  for (const a of access) await sandbox.secret(secretArgs(name, a, [process.execPath, process.argv[1]]));
-
-  await sandbox.create(item, worktree, false, mounts, [], template, access.flatMap((a) => a.hosts)).catch(async (error) => {
-    for (const a of access) await sandbox.secret(["secret", "rm", "--sandbox", name, "--placeholder", placeholder(name, a), "-f"]);
-    throw error;
-  });
+  await createWithSecrets(name, [...modelSecrets(name, access), ...secrets], (hosts) =>
+    sandbox.create(item, worktree, false, mounts, [], template, hosts),
+  );
 
   const auth = await sandbox.exec(item, ["sh", "-c", 'mkdir -p ~/.pi/agent && printf %s "$FACTORY_PI_AUTH" > ~/.pi/agent/auth.json'], {
     env: { FACTORY_PI_AUTH: JSON.stringify(piAuth(name, access)) },
@@ -884,9 +897,11 @@ async function createAgentSandbox(item: string, worktree: string, mounts: string
 }
 
 async function checkoutSandbox(item: string, dir: string, role: string, bare = false, readable = config.readable) {
+  const secrets = role === "tester" ? await projectSecrets(`fx-${item}`, "tester") : [];
+
   await refuseRemoteCredential();
   await sandbox.remove(item);
-  await createAgentSandbox(item, dir, await agentMounts([await gitRoot(dir)], readable), await modelAccess([role]), bare);
+  await createAgentSandbox(item, dir, await agentMounts([await gitRoot(dir)], readable), await modelAccess([role]), bare, secrets);
 }
 
 export async function prepareSandbox(item: string, worktree: string, tester = false) {
@@ -901,19 +916,21 @@ export async function prepareSandbox(item: string, worktree: string, tester = fa
   const mounts = await agentMounts([historyDir(worktree), await gitRoot(worktree)]);
   const name = `fx-${item}`;
   const access = await modelAccess();
+  const secrets = await projectSecrets(name, "item");
 
   const existing = (await sandbox.list()).find((s) => s.name === name);
 
   const current =
     existing?.workspaces?.join("\n") === [worktree, ...mounts.map((p) => `${p}:ro`)].join("\n") &&
-    (await sandbox.placeholders(item)).sort().join("\n") === access.map((a) => placeholder(name, a)).sort().join("\n");
+    (await sandbox.placeholders(item)).sort().join("\n") ===
+      [...access.map((a) => placeholder(name, a)), ...secrets.map((s) => s.placeholder)].sort().join("\n");
 
   if (existing && !current) {
     info(`Recreating sandbox ${name} with Flowline's read-only mounts and model credentials`);
     await sandbox.remove(item);
   }
 
-  if (!current) await createAgentSandbox(item, worktree, mounts, access);
+  if (!current) await createAgentSandbox(item, worktree, mounts, access, false, secrets);
 
   const setup = await projectCommands(worktree, config.commands.setup);
 
@@ -1825,12 +1842,16 @@ export const realOps: Ops = {
     await mkdir(historyDir(worktree), { recursive: true });
     const log = (text: string) => appendFile(checksLog(worktree), text);
     const item = `${basename(worktree)}-gates`;
+    const secrets = await projectSecrets(`fx-${item}`, "gates");
 
     await run(worktree, "git", ["clean", "-fdX", "-e", "!/AGENTS.md", "-e", "!/.agents/skills/**", "-e", "!/.agents/artefacts/stack/**"]);
     await sandbox.remove(item);
 
     try {
-      await sandbox.create(item, worktree, false, [await realpath(await gitRoot(worktree))], [], await projectTemplate());
+      const mounts = [await realpath(await gitRoot(worktree))];
+      const template = await projectTemplate();
+
+      await createWithSecrets(`fx-${item}`, secrets, (hosts) => sandbox.create(item, worktree, false, mounts, [], template, hosts));
 
       return await usingSandbox(item, async () => {
         const setup = await projectCommands(worktree, config.commands.setup, [], log, item);

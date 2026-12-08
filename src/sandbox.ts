@@ -234,6 +234,37 @@ export function secretStatus(
   );
 }
 
+export type SandboxSecret = {
+  hosts: string[];
+  placeholder: string;
+  args: string[];
+};
+
+export async function projectSecrets(
+  sandbox: string,
+  kind: "item" | "gates" | "tester",
+  secrets = config.secrets,
+  status: (names: string[]) => ReturnType<typeof secretStatus> = secretStatus,
+): Promise<SandboxSecret[]> {
+  const declared = Object.entries(secrets).filter(([, s]) =>
+    s.sandboxes.includes(kind),
+  );
+
+  const resolved = await status(declared.map(([name]) => name));
+  const missing = resolved.filter((s) => !s.resolved).map((s) => s.name);
+
+  if (missing.length)
+    throw Error(
+      `.factory/config.json declares the project secret${missing.length > 1 ? "s" : ""} ${missing.join(", ")}, which this machine has no value for. Run ${missing.map((n) => `\`flowline secret set ${n}\``).join(", ")}, then retry.`,
+    );
+
+  return declared.map(([name, secret], i) => ({
+    hosts: secret.hosts,
+    placeholder: secretPlaceholder(sandbox, name),
+    args: projectSecretArgs(sandbox, name, secret, resolved[i].command),
+  }));
+}
+
 export const piAuth = (name: string, access: Access[]) =>
   Object.fromEntries(
     access.map((a) => [
