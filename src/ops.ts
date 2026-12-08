@@ -1,5 +1,5 @@
 // The fast lane's real side effects, ported from extensions/behaviors/agent_task.ts, uat.ts and uat_integrity.ts.
-// Pi gets no shell: everything that touches git, the network or approvals happens here.
+// Agents work in their sandboxes; commits, pushes and approvals happen here.
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
