@@ -17,6 +17,10 @@
 //   flowline mcp                          MCP server on stdio for your own agent: docs, templates, items and their runs
 //   flowline skills install               add the work-item skill to .claude/skills, so your agent knows the flow
 //   flowline model <role> <provider/model>  switch planner/coder/review/tester, even while the board runs
+//   flowline secret set <NAME>            store this machine's value for a secret declared in .factory/config.json:
+//                                         typed, never shown, kept in the credential store found here
+//   flowline secret list                  every declared secret, where its value comes from, and whether it resolves here
+//   flowline secret rm <NAME>             forget this machine's value for it
 //   flowline check <item|file>            is a work item ready to start? names what is missing (read-only)
 //   flowline check docs                   a bad catalog or glossary, and catalog paths and ADR links in .factory/docs/ that no longer resolve
 //   flowline start <item>                 start a run for a work item
@@ -104,7 +108,7 @@ async function usage() {
     source
       .split("\n")
       .filter((l) => l.startsWith("//"))
-      .slice(0, 35)
+      .slice(0, 39)
       .join("\n")
       .replaceAll("// ", "")
       .replace(/^\/\//gm, ""),
@@ -209,6 +213,18 @@ async function main() {
     if (!report.pass) process.exitCode = 1;
 
     return;
+  }
+
+  if (command === "secret") {
+    const { listSecrets, removeSecret, setSecret } = await import("./secrets.ts");
+
+    if (issueArg === "list" && !rest.length) return listSecrets();
+
+    if (issueArg === "set" && rest.length === 1) return setSecret(rest[0]);
+
+    if (issueArg === "rm" && rest.length === 1) return removeSecret(rest[0]);
+
+    throw new Error("Usage: flowline secret set <NAME> | flowline secret list | flowline secret rm <NAME>");
   }
 
   if (command === "mcp") return (await import("./mcp.ts")).serve();
