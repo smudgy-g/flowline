@@ -128,7 +128,7 @@ export type Ops = {
   fingerprint(worktree: string): Promise<string>;
   /** The change's size as the PR limit counts it (measureChange in ops.ts), biggest file first. */
   changeSize(worktree: string): Promise<{ lines: number; files: FileSize[] }>;
-  /** The task's whole change as a patch, for reviewers, who have no shell. */
+  /** The task's whole change as a patch, given to the reviewers. */
   diff(worktree: string): Promise<string>;
   runGates(
     worktree: string,
