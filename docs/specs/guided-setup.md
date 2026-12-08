@@ -30,4 +30,4 @@ Decided 2026-12-07:
 
 ## Open
 
-- A project secrets step (`flowline setup secrets`): it depends on the project secrets work, which is not designed yet.
+- A project secrets step (`flowline setup secrets`): built here, on top of the commands [project-secrets.md](project-secrets.md) builds, as one more entry in the step list.
