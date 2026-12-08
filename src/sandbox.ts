@@ -1,12 +1,13 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, realpath } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { homedir } from "node:os";
-import { dirname, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { config, stateRoot } from "./config.ts";
+import { config, installRoot, stateRoot } from "./config.ts";
 
 type Result = { code: number; output: string; stdout?: string };
 type Cli = (argv: string[]) => Promise<Result>;
@@ -158,6 +159,79 @@ export function secretArgs(name: string, a: Access, flowline: string[]) {
     "--refresh",
     "15m",
   ];
+}
+
+const recordedCommands = z.record(
+  z.string(),
+  z.array(z.string().min(1)).min(1),
+);
+
+export function secretCommand(name: string, dir = stateRoot) {
+  const settings = `${dir}/secrets.json`;
+
+  const recorded = existsSync(settings)
+    ? recordedCommands.parse(JSON.parse(readFileSync(settings, "utf8")))[name]
+    : undefined;
+
+  return (
+    recorded ?? [
+      process.execPath,
+      join(installRoot, "scripts/flowline-secret.mjs"),
+      `${dir}/secrets.env`,
+      name,
+    ]
+  );
+}
+
+export const secretPlaceholder = (sandbox: string, name: string) =>
+  `flowline-${createHash("sha256").update(`${sandbox}/${name}`).digest("hex").slice(0, 40)}`;
+
+export function projectSecretArgs(
+  sandbox: string,
+  name: string,
+  secret: { hosts: string[]; header?: string },
+  command: string[],
+) {
+  if (!/^[A-Z][A-Z0-9_]*$/.test(name) || command.some((p) => /['"]/.test(p)))
+    throw Error(`Invalid project secret: ${name}`);
+
+  return [
+    "secret",
+    "set-custom",
+    "--sandbox",
+    sandbox,
+    ...secret.hosts.flatMap((h) => ["--host", h]),
+    "--env",
+    name,
+    "--placeholder",
+    secretPlaceholder(sandbox, name),
+    ...(secret.header ? ["--header", secret.header] : []),
+    "--command",
+    command.map((p) => `'${p}'`).join(" "),
+    "--refresh",
+    "15m",
+  ];
+}
+
+const succeeds = (command: string[]) =>
+  new Promise<boolean>((done) =>
+    execFile(command[0], command.slice(1), { timeout: 30_000 }, (err) =>
+      done(!err),
+    ),
+  );
+
+export function secretStatus(
+  names: string[] = Object.keys(config.secrets),
+  run = succeeds,
+  dir = stateRoot,
+) {
+  return Promise.all(
+    names.map(async (name) => {
+      const command = secretCommand(name, dir);
+
+      return { name, command, resolved: await run(command) };
+    }),
+  );
 }
 
 export const piAuth = (name: string, access: Access[]) =>

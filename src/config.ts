@@ -136,6 +136,22 @@ export const Config = z.strictObject({
     allowlist: z.array(z.string().regex(HOSTNAME)).default([]),
     maxConcurrent: z.number().int().positive(),
   }),
+  secrets: z
+    .record(
+      z.string().regex(/^[A-Z][A-Z0-9_]*$/),
+      z.strictObject({
+        hosts: z.array(z.string().regex(HOSTNAME)).min(1),
+        header: z
+          .string()
+          .regex(/^[A-Za-z0-9][A-Za-z0-9-]*$/)
+          .optional(),
+        sandboxes: z
+          .array(z.enum(["item", "gates", "tester"]))
+          .min(1)
+          .default(["item", "gates"]),
+      }),
+    )
+    .default({}),
   /**
    * Where work items come from and where a finished change goes (docs/tracker.md). A bare name is one of the
    * factory's own adapters (`local`, the default, or `github`); anything else is your command, run from the project.
@@ -314,6 +330,7 @@ export const config = {
   worktrees: `${raw.worktrees ? at(raw.worktrees) : join(stateRoot, "worktrees")}/`,
   paths: raw.paths,
   sandbox: raw.sandbox,
+  secrets: raw.secrets,
   tracker: { ...raw.tracker, command: trackerCommand(raw.tracker.command) },
   commands: raw.commands,
   acceptance: {
