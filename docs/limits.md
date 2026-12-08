@@ -55,8 +55,6 @@ What the built features don't do yet, or do with a known corner. [What's not bui
 - The after-step checks see only files git shows (tracked, or untracked and not ignored) and the records copy: ignored files (`node_modules`, build output), and symlinks among them, are not checked. The gates' `git clean -fdX` deletes them before the gates run.
 - A step refused for what it changed leaves the change in the worktree, and every later step of the item fails until it is undone or the item is removed.
 - Ignored files put in a worktree by hand (a `.env`, for example) are deleted before each gate run.
-- The gates sandbox has no project secrets until project secrets are built; tests should use fake values.
-- Credentials a program uses itself, rather than sends over HTTP, can't be swapped in by sbx's proxy.
 - Subscriptions other than Anthropic and Codex get a plain placeholder in the sandbox; their token shapes are untested.
 - An API key stored in Pi as a `$VAR` reference counts as a stored credential, so it is not refused, though sbx's service may not see the variable.
 - The project's sandbox template is rebuilt when the files `commands.setup` names change, not when a file those scripts load in turn changes.
@@ -66,3 +64,14 @@ What the built features don't do yet, or do with a known corner. [What's not bui
 - When `flowline setup update` tries a different kit, the setup agent still runs in the project's current kit.
 - The setup agent's sandbox, from the bare kit, has no Node check: a kit without Node fails with the kit's own error.
 - Running `scripts/factory-pi.mjs` by hand on the host offers bash there; no Flowline path does this.
+
+## Project secrets
+
+- A secret that is not sent as an HTTP request header — a database password, an SSH or signing key, or any credential a program uses itself — cannot be used in a sandbox: sbx's proxy only swaps header values. Tests use fake values.
+- The acceptance sandbox has no network, so it never has a project secret, whatever a declaration names.
+- Sandboxes have only been run on Linux, so no project secret has reached a sandbox on macOS or Windows.
+- The CI matrix runs `pnpm run check` on `ubuntu-latest` and `macos-latest` only; the Windows runner installs dependencies and probes PowerShell SecretManagement, since the suite's bash fakes cannot run there.
+- On Windows only PowerShell SecretManagement is tried; there is no DPAPI path.
+- With no credential store on the machine, the fallback file `~/.local/state/flowline/<project>/secrets.env` holds the value in plain text, protected by file permissions alone.
+- `flowline secret list` runs each secret's lookup command, so a locked store may prompt for its password.
+- A placeholder belongs to one sandbox. If `commands.setup` bakes `$SECRET` into a file while the project's sandbox template is built, that file keeps the deleted template sandbox's placeholder, so every item sandbox built from the template sends a dead string (a 401) until the template is rebuilt. Declaring or changing a secret does not rebuild it.

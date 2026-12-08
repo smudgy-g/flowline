@@ -153,6 +153,22 @@ If the setup prompts are unfamiliar, start with the [field-by-field config and w
 
 Everything else has a default: `base` is your current branch at setup, `tracker` is the local one, and skills are the factory's `core` pack.
 
+### A project secret's value on this machine
+
+`.factory/config.json` declares which secrets the project's commands may use and the hosts they may be sent to ([how](config.md#a-secret-the-projects-commands-need)); the value itself stays on your machine, and Flowline never stores it.
+
+```sh
+flowline secret set SUPABASE_KEY   # type it once; the echo is off
+flowline secret list               # each declared secret, where its value comes from, ✓ or ✗ here
+flowline secret rm SUPABASE_KEY    # forget this machine's value
+```
+
+`flowline secret set <NAME>` probes this machine for a credential store and uses the first that answers, in this order: 1Password (`op whoami`), `pass`, the GitHub CLI (only when every declared host is GitHub's, and then `gh auth token` is only read, so nothing is typed or stored), libsecret (`secret-tool`), the macOS keychain (`security`) and PowerShell SecretManagement. 1Password asks which vault, `Private` by default. The value you type is read back out of the store and compared with what you typed; if they differ the entry is removed and nothing is recorded. What is recorded is that store's lookup command, in `~/.local/state/flowline/<project>/secrets.json`. With no store on this machine it says so and falls back to `NAME=value` in `~/.local/state/flowline/<project>/secrets.env`, which holds the value in plain text; both files are readable by you alone and sit in this machine's state folder, never in the repository. Typing a secret needs a terminal: without one nothing is read, and the error names the fallback file to write by hand. Setting a name the config does not declare warns and stores it anyway; until it is declared, no sandbox gets it.
+
+Flowline sees the value once, as you type it, and never again: what reaches a sandbox is the lookup command, which sbx runs on the host every 15 minutes, swapping the value into requests to the declared hosts ([how](internals.md)). So a rotated secret is picked up without `flowline secret set` being run again.
+
+`flowline secret list` shows each declared secret, where its value comes from (the lookup command, or the fallback file) and whether it resolves here. It runs each lookup command to find out, so a locked store may prompt you. `flowline secret rm <NAME>` forgets the value: the store's own entry where it can, the recorded command and the fallback line. Declaring a secret stays a hand edit of `.factory/config.json`, reviewed like `sandbox.allowlist`; these commands only hold this machine's value for it.
+
 ## 6. A work item
 
 With the local tracker a work item is a Markdown file in your repository. Its first `# ` heading is the title; the id is the file name, so `.factory/items/basket-discount.md` is item `basket-discount`.
@@ -261,6 +277,7 @@ Every one of these came up during a real setup.
 | `The sandbox kit … has no Node, which Flowline needs to run Pi` | Agents run Pi inside the sandbox, so the kit itself needs Node; `setup` is too late | Use a kit with Node, such as the pinned `shell` kit |
 | `… in …/.git/config carries a credential` | Agents can read the project's `.git/config`: a remote URL with a password or a user name of 20 characters or more, or any `extraheader`, is refused | Use an SSH remote or a credential helper (`gh auth setup-git`) |
 | `… which Pi has no login for` or `Pi takes the API key for … from …` | A configured model's provider (named with its models) has no login, or its key comes from an environment variable sbx's service may not see. Item runs, `flowline setup` steps (the planner's model) and stack design reviews check this before their sandbox is made | `flowline pi auth login <provider>`, or `flowline model <role> <provider/model>`; then **Retry** or run the setup step again |
+| `… declares the project secret X, which this machine has no value for` | A secret declared in `.factory/config.json` does not resolve here, so the sandbox is not created | `flowline secret set X` (and `flowline secret list` to see the rest) |
 | `tar … xz: Cannot exec` inside a sandbox | The kit has no `xz` | Fetch the `.tar.gz` build |
 | `Work item X already has a run` | A run exists, including a failed one | `flowline status X`, then `retry`; clean up to start over |
 | `This state belongs to <repo> via <tracker>` | The state directory was built against a different repo or tracker | Inspect the state directory before clearing it; this deletes runs |
