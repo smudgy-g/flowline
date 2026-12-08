@@ -803,15 +803,17 @@ export async function projectTemplate() {
     async () => {
       if ((await sandbox.templates()).some((t) => t.name === name)) return name;
 
-      info("Building this project's sandbox template…");
       const item = `template-${tag}`;
       const dir = `${worktrees}${item}`;
+      const secrets = await projectSecrets(`fx-${item}`, "item");
+
+      info("Building this project's sandbox template…");
 
       await run(client, "git", ["-c", "core.hooksPath=/dev/null", "worktree", "add", "--detach", dir, ref]);
 
       try {
         await sandbox.remove(item);
-        await sandbox.create(item, dir);
+        await createWithSecrets(`fx-${item}`, secrets, (hosts) => sandbox.create(item, dir, false, [], [], undefined, hosts));
 
         if ((await sandbox.exec(item, ["node", "--version"], { timeoutMinutes: 1 })).code)
           throw Error(
