@@ -18,6 +18,9 @@ test("the tester writes its check in its own sandbox from the template, with tes
   const profile = JSON.parse(await readFile(new URL("../examples/go.factory.json", import.meta.url), "utf8"));
   profile.worktrees = "../trees";
   Object.assign(profile.commands, { setup: [["setup"]] });
+  profile.secrets = { SUPABASE_KEY: { hosts: ["api.supabase.co"] }, TESTER_KEY: { hosts: ["api.tester.example"], sandboxes: ["tester"] } };
+  await mkdir(join(root, "state"), { recursive: true });
+  await writeFile(join(root, "state/secrets.json"), JSON.stringify({ SUPABASE_KEY: ["true"], TESTER_KEY: ["true"] }));
   const base = join(root, "base");
   await mkdir(base);
   await mkdir(join(root, "trees"));
@@ -40,7 +43,7 @@ case "$1" in
 list) echo "[$(sed 's/.*/{"name":"&","status":"running"}/' boxes | paste -sd,)]";;
 "template") [[ $2 == ls ]] && echo '[]'; true;;
 policy) [[ $2 == ls ]] && echo '{"rules":[{"id":"default-deny-all","scope":"global","resource_type":"network","decision":"deny"}]}'; true;;
-secret) echo "secret $2 $4" >>dispatched;;
+secret) [[ $2 == set-custom ]] && echo "secret $2 $4 $6" >>dispatched || echo "secret $2 $4" >>dispatched;;
 create) [[ -e nocreate && $3 == *-tester ]] && exit 1; [[ \${12} == --pull ]] && echo "create $3 \${*:17}" >>dispatched || echo "create $3 bare \${*:13}" >>dispatched; echo "$3" >>boxes;;
 exec) shift; wd=; while [[ $1 == --env || $1 == --workdir ]]; do [[ $1 == --workdir ]] && wd=$2; shift 2; done; box=$1; shift 6
   if [[ $2 != *factory-pi.mjs ]]; then echo "$box ran $1" >>dispatched; exit; fi
@@ -66,14 +69,15 @@ esac\n`, { mode: 0o755 });
   assert.ok(!create.includes("/items/"), "no item records");
   assert.deepEqual(tester.filter((l) => !l.startsWith("create")), [
     "access tester",
-    "secret set-custom fx-42-item-tester",
+    "secret set-custom fx-42-item-tester api.anthropic.com",
+    "secret set-custom fx-42-item-tester api.tester.example",
     "fx-42-item-tester ran sh",
     "fx-42-item-tester ran setup",
     "fx-42-item-tester ran pi tester",
     "stop fx-42-item-tester",
     "rm fx-42-item-tester",
     "",
-  ], "credentials for the tester's models only, setup, then the runner with bash; stopped once, then removed");
+  ], "credentials for the tester's models and the secrets that name its sandbox, setup, then the runner with bash; stopped once, then removed");
   assert.deepEqual((await readdir(join(root, "trees"))).filter((d) => d.startsWith("tester-")), [], "the checkout is removed");
 
   await writeFile(join(root, "evil"), "");
@@ -84,7 +88,9 @@ esac\n`, { mode: 0o755 });
 
   await writeFile(join(root, "nocreate"), "");
   await assert.rejects(realOps.writeCheck("42-item", "main", "write the check", false), /sbx create/);
-  assert.ok((await readFile(join(root, "dispatched"), "utf8")).endsWith("secret set-custom fx-42-item-tester\nsecret rm fx-42-item-tester\n"), "a sandbox that could not be created leaves no secrets");
+  assert.ok((await readFile(join(root, "dispatched"), "utf8")).endsWith(
+    ["secret set-custom fx-42-item-tester api.anthropic.com", "secret set-custom fx-42-item-tester api.tester.example", "secret rm fx-42-item-tester", "secret rm fx-42-item-tester", ""].join("\n"),
+  ), "a sandbox that could not be created leaves no secrets, model or project");
   assert.deepEqual((await readdir(join(root, "trees"))).filter((d) => d.startsWith("tester-")), []);
 
   await assert.rejects(realOps.writeCheck("a".repeat(54), "main", "write the check", false), /more than the 53/);
@@ -105,14 +111,14 @@ esac\n`, { mode: 0o755 });
   assert.match(review.find((l) => l.startsWith("create"))!, new RegExp(`^create fx-42-item-review ${root}/trees/review-\\d+ .+:ro ${base}/.git:ro$`));
   assert.deepEqual(review.filter((l) => !l.startsWith("create")), [
     "access review",
-    "secret set-custom fx-42-item-review",
+    "secret set-custom fx-42-item-review api.anthropic.com",
     "fx-42-item-review ran sh",
     "fx-42-item-review ran pi review",
     "fx-42-item-review ran pi review",
     "stop fx-42-item-review",
     "rm fx-42-item-review",
     "",
-  ], "credentials for the review's models only; parallel reviewers share the sandbox, stopped after the last, then removed");
+  ], "credentials for the review's models only, no project secret; parallel reviewers share the sandbox, stopped after the last, then removed");
   assert.deepEqual(await checkouts(), []);
   await assert.rejects(realStackOps.withReviewCheckout("a".repeat(54), (call) => call("review")), /more than the 53/);
 
@@ -122,7 +128,7 @@ esac\n`, { mode: 0o755 });
   assert.match(setup.find((l) => l.startsWith("create"))!, new RegExp(`^create fx-setup-\\d+ bare ${root}/trees/setup-\\d+ .+:ro ${base}/.git:ro$`), "the bare kit, with the install and the project's .git read-only");
   assert.deepEqual(setup.filter((l) => !l.startsWith("create")).map((l) => l.replace(/setup-\d+/, "setup-N")), [
     "access planner",
-    "secret set-custom fx-setup-N",
+    "secret set-custom fx-setup-N api.anthropic.com",
     "fx-setup-N ran sh",
     "fx-setup-N ran pi setup",
     "stop fx-setup-N",
@@ -147,5 +153,5 @@ esac\n`, { mode: 0o755 });
   await rm(join(root, "notester"));
   await realOps.provision("43-item", "main", true);
   const log = (await readFile(join(root, "dispatched"), "utf8")).split("\n");
-  assert.deepEqual(log.slice(log.lastIndexOf("access tester")).filter((l) => !l.includes("template-")).map((l) => l.split(" ").slice(0, 3).join(" ")), ["access tester", "access ", "secret set-custom fx-43-item", `create fx-43-item ${root}/trees/43-item`, "fx-43-item ran sh", "fx-43-item ran setup", "stop fx-43-item", ""], "the tester's logins are checked, then the item's sandbox is made and set up");
+  assert.deepEqual(log.slice(log.lastIndexOf("access tester")).filter((l) => !l.includes("template-")).map((l) => l.split(" ").slice(0, 3).join(" ")), ["access tester", "access ", "secret set-custom fx-43-item", "secret set-custom fx-43-item", `create fx-43-item ${root}/trees/43-item`, "fx-43-item ran sh", "fx-43-item ran setup", "stop fx-43-item", ""], "the tester's logins are checked, then the item's sandbox is made with its model credentials and project secrets, and set up");
 });

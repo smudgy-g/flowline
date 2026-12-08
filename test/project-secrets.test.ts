@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import './workflow-profile.ts';
 import { Config } from '../src/config.ts';
-import { projectSecretArgs, secretCommand, secretPlaceholder, secretStatus } from '../src/sandbox.ts';
+import { projectSecretArgs, projectSecrets, secretCommand, secretPlaceholder, secretStatus } from '../src/sandbox.ts';
 
 const helper = resolve(import.meta.dirname, '../scripts/flowline-secret.mjs');
 
@@ -94,4 +94,35 @@ test('a secret resolves here when its command succeeds or the fallback file hold
   const faked = await secretStatus(['WORKING_KEY'], async c => { asked.push(c); return true; }, dir);
   assert.deepEqual(asked, [['true']]);
   assert.deepEqual(faked, [{ name: 'WORKING_KEY', command: ['true'], resolved: true }]);
+});
+
+test('a sandbox is given the secrets that name it, and an unresolved one stops it with the command to fix it', async () => {
+  const { secrets } = Config.parse(profile({
+    SUPABASE_KEY: { hosts: ['api.supabase.co'] },
+    STRIPE_KEY: { hosts: ['api.stripe.com'], header: 'X-Stripe-Key', sandboxes: ['item', 'tester'] },
+  }));
+
+  const asked: string[][] = [];
+
+  const resolves = async (names: string[]) => { asked.push(names); return names.map(name => ({ name, command: ['op', 'read', `op://${name}`], resolved: true })); };
+
+  const gates = await projectSecrets('fx-42-test-gates', 'gates', secrets, resolves);
+
+  assert.deepEqual(gates, [{
+    hosts: ['api.supabase.co'],
+    placeholder: secretPlaceholder('fx-42-test-gates', 'SUPABASE_KEY'),
+    args: projectSecretArgs('fx-42-test-gates', 'SUPABASE_KEY', secrets.SUPABASE_KEY, ['op', 'read', 'op://SUPABASE_KEY']),
+  }]);
+  assert.deepEqual(asked, [['SUPABASE_KEY']]);
+  assert.deepEqual((await projectSecrets('fx-42-test', 'item', secrets, resolves)).map(s => s.placeholder),
+    ['SUPABASE_KEY', 'STRIPE_KEY'].map(name => secretPlaceholder('fx-42-test', name)));
+  assert.deepEqual((await projectSecrets('fx-42-test-tester', 'tester', secrets, resolves)).map(s => s.hosts), [['api.stripe.com']]);
+  assert.deepEqual(await projectSecrets('fx-42-test', 'item', {}, resolves), []);
+
+  const broken = async (names: string[]) => names.map(name => ({ name, command: ['false'], resolved: name !== 'SUPABASE_KEY' }));
+
+  await assert.rejects(projectSecrets('fx-42-test', 'item', secrets, broken),
+    /declares the project secret SUPABASE_KEY, which this machine has no value for\. Run `flowline secret set SUPABASE_KEY`/);
+  await assert.rejects(projectSecrets('fx-42-test-gates', 'gates', secrets, async names => names.map(name => ({ name, command: ['false'], resolved: false }))),
+    /secret SUPABASE_KEY/);
 });
