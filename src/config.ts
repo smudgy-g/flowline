@@ -319,7 +319,7 @@ export async function setModel(
 
     return writeJson(settingsFile, {
       ...settings,
-      models: { ...settings.models, [role]: kept(settings.models[role]) },
+      models: { ...settings.models, [role]: kept(currentModels()[role]) },
     });
   }
 

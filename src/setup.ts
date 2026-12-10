@@ -273,7 +273,10 @@ async function askEditor(file: string) {
     return; // An unreadable config is the board's to report.
   }
 
-  const settings = await import("./config.ts").catch(() => undefined);
+  const settings = await import("./config.ts").catch((error) => {
+    warn((error as Error).message);
+    return undefined;
+  });
 
   if (!settings || config.editor || settings.localSettings().editor) return;
 
