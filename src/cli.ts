@@ -12,6 +12,7 @@
 //   flowline acceptance --all             run every merged check (.factory/acceptance/checks/) on the base branch's tip
 //   flowline server start [--attach]      serve this repo's board in the background, on its own port;
 //                                         --attach (-a) keeps it in this terminal (Ctrl-C stops it)
+//   flowline server status                the board's URL, or that it is not running
 //   flowline server stop                  stop this repo's server
 //   flowline pi <args>                    run the Pi that Flowline pins, e.g. `flowline pi --list-models`
 //   flowline mcp                          MCP server on stdio for your own agent: docs, templates, items and their runs
@@ -25,7 +26,8 @@
 //   flowline check <item|file>            is a work item ready to start? names what is missing (read-only)
 //   flowline check docs                   a bad catalog or glossary, and catalog paths and ADR links in .factory/docs/ that no longer resolve
 //   flowline start <item>                 start a run for a work item
-//   flowline status [<item>]              list runs, or show what one is waiting for
+//   flowline status [<item>]              this project: the board, setup still to do, local overrides, then the
+//                                         runs; with an item, what that run is waiting for
 //   flowline inspect <item> [--diff]      the item's worktree, sandbox and changed files; --diff prints the diff
 //   flowline preview <item> [--port N]    run commands.preview in the item's sandbox, published on 127.0.0.1
 //   flowline plan <item> --summary S --tests T   driver: record the agreed plan
@@ -105,11 +107,12 @@ async function usage() {
     "utf8",
   ).catch(() => readFile(new URL(import.meta.url), "utf8"));
 
+  const afterShebang = source.split("\n").slice(1);
+  const end = afterShebang.findIndex((l) => !l.startsWith("//"));
+
   console.log(
-    source
-      .split("\n")
-      .filter((l) => l.startsWith("//"))
-      .slice(0, 40)
+    afterShebang
+      .slice(0, end)
       .join("\n")
       .replaceAll("// ", "")
       .replace(/^\/\//gm, ""),
@@ -168,6 +171,15 @@ async function main() {
   if (command === "setup")
     return (await import("./setup.ts")).setup(values.base);
 
+  if (command === "status" && !issueArg) {
+    const root = (await import("./project-root.ts")).findProjectRoot();
+
+    if (!root || !existsSync(join(root, ".factory/config.json")))
+      return console.log(
+        "No .factory/config.json here or above: run `flowline setup` to set this repository up.",
+      );
+  }
+
   if (!command || command === "help" || command === "--help") return usage();
 
   if (command === "model") {
@@ -204,11 +216,14 @@ async function main() {
     if (issueArg === "start" && !rest.length)
       return values.attach ? server.boardAttach() : server.boardStart();
 
+    if (issueArg === "status" && !rest.length)
+      return console.log(await (await import("./status.ts")).boardLine());
+
     if (issueArg === "stop" && !rest.length) return server.boardStop();
 
     if (issueArg === "_serve") return server.boardServe();
 
-    throw new Error("Usage: flowline server start [--attach] | flowline server stop");
+    throw new Error("Usage: flowline server start [--attach] | flowline server status | flowline server stop");
   }
 
   if (command === "acceptance") {
@@ -355,7 +370,16 @@ async function main() {
       return print(await start(factory, issue));
 
     case "status": {
-      if (!issueArg) return print(await list(factory));
+      if (!issueArg) {
+        const runs = await list(factory);
+
+        if (!values.json) {
+          const { statusHeader } = await import("./status.ts");
+          console.log((await statusHeader()) + (runs.length ? "\n" : ""));
+        }
+
+        return print(runs);
+      }
 
       needIssue();
       const v = await view(factory, id);

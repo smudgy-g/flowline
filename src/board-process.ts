@@ -10,7 +10,7 @@ import { startBoard } from './server.ts';
 
 const recordFile = join(stateRoot, 'board.json');
 type Record = { pid: number; port: number; identity: string };
-const url = (port: number) => `http://localhost:${port}/`;
+export const boardUrl = (port: number) => `http://localhost:${port}/`;
 
 /** The board started for this project, if it is still the one running. */
 export async function owned(): Promise<Record | null> {
@@ -29,7 +29,7 @@ export async function boardStart() {
   // shortcut: simultaneous starts for the same repo may race; add an interprocess lock if operators need that.
   const running = await owned();
 
-  if (running) return console.log(`Already running: ${url(running.port)} (${projectRoot})`);
+  if (running) return console.log(`Already running: ${boardUrl(running.port)} (${projectRoot})`);
 
   await mkdir(stateRoot, { recursive: true });
   const log = openSync(join(stateRoot, 'board.log'), 'a');
@@ -60,17 +60,17 @@ export async function boardStart() {
   }
 
   child.disconnect(); child.unref();
-  console.log(`${config.repo} · ${projectRoot}\n${url(result.port)}`);
+  console.log(`${config.repo} · ${projectRoot}\n${boardUrl(result.port)}`);
 }
 
 /** `flowline server start --attach`: this terminal's server, recorded like a background one; Ctrl-C stops it. */
 export async function boardAttach() {
   const running = await owned();
 
-  if (running) return console.log(`Already running: ${url(running.port)} (${projectRoot})`);
+  if (running) return console.log(`Already running: ${boardUrl(running.port)} (${projectRoot})`);
 
   const port = await boardServe();
-  console.log(`${config.repo} · ${projectRoot}\n${url(port)}`);
+  console.log(`${config.repo} · ${projectRoot}\n${boardUrl(port)}`);
 }
 
 export async function boardServe() {
@@ -121,5 +121,5 @@ export async function boardStop() {
 
   process.kill(record.pid, 'SIGTERM');
   await rm(recordFile, { force: true });
-  console.log(`Stopped ${url(record.port)} (${projectRoot})`);
+  console.log(`Stopped ${boardUrl(record.port)} (${projectRoot})`);
 }

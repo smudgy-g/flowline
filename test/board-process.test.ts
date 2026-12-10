@@ -26,7 +26,7 @@ test('bare `flowline server` prints its usage and fails', async () => {
   const error = await exec(process.execPath, [cli, 'server'], { cwd: root, env: { ...process.env, FACTORY_PROJECT: root, FACTORY_STATE: join(root, 'state') } }).catch(e => e);
   await rm(root, { recursive: true, force: true });
   assert.equal(error.code, 1);
-  assert.match(error.stderr, /Usage: flowline server start \[--attach\] \| flowline server stop/);
+  assert.match(error.stderr, /Usage: flowline server start \[--attach\] \| flowline server status \| flowline server stop/);
 });
 
 test('an attached server records its port like a background one, and forgets it on Ctrl-C', async t => {
