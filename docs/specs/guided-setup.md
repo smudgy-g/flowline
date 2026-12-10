@@ -38,8 +38,8 @@ Decided 2026-12-09:
 
 Decided 2026-12-10:
 
-- `flowline status` becomes the project's overview: a short header, then the run list it prints today. The header says the board's URL or that it is not running, the setup steps still to do, and the local overrides in effect — each line only when it is news, so a set-up project with no overrides looks exactly as it does today. `flowline status <item>` is unchanged, and a project with no `.factory/config.json` is told to run `flowline setup` rather than shown a config error. `flowline server status` prints the board line alone. The full config stays out of it; a `flowline config` command is an idea, not agreed.
-- The setup part of that header is one function, which slice 5's `setup_status` wraps rather than reimplements.
+- `flowline status` becomes the project's overview: a short header, then the run list it prints today. The header says the board's URL or that it is not running, the setup steps still to do, and the local overrides in effect. The board line is always there, since "not running" is news too; the other two are silent when there is nothing to say, so a set-up project with no overrides shows one line above its runs. `flowline status <item>` is unchanged, and a project with no `.factory/config.json` is told to run `flowline setup` rather than shown a config error. `flowline server status` prints the board line alone. The full config stays out of it; a `flowline config` command is an idea, not agreed.
+- The setup part of that header is one function, which the `setup_status` slice wraps rather than reimplements.
 
 ## Build order
 
