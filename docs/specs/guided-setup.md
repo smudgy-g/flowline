@@ -36,15 +36,21 @@ Decided 2026-12-09:
 - The editor is personal, never a team choice: the editor question stays where it is, inside the project step, and writes `editor` to the local settings. `editor` in `.factory/config.json` keeps working (local wins over it), but setup no longer writes one and the docs stop offering it as team config.
 - `flowline model <role> <provider/model>` takes a scope: `--team` writes `.factory/config.json`, `--local` writes this machine's `settings.json`. The layer is always named rather than inferred, so it is plain which file a change went to. Without a flag it writes the team config as it does today, and says so when a local override for that role is in effect and will keep winning. The models step asks the same question in words.
 
+Decided 2026-12-10:
+
+- `flowline status` becomes the project's overview: a short header, then the run list it prints today. The header says the board's URL or that it is not running, the setup steps still to do, and the local overrides in effect — each line only when it is news, so a set-up project with no overrides looks exactly as it does today. `flowline status <item>` is unchanged, and a project with no `.factory/config.json` is told to run `flowline setup` rather than shown a config error. `flowline server status` prints the board line alone. The full config stays out of it; a `flowline config` command is an idea, not agreed.
+- The setup part of that header is one function, which slice 5's `setup_status` wraps rather than reimplements.
+
 ## Build order
 
 One slice per entry, in order; each ships on its own. `runSteps` and the `Step` type in `src/setup.ts` are the spine, and `withSetupCheckout`, `tryProposal` and `tryAcceptance` in `src/sandbox-setup.ts` already do the sandbox tries.
 
 1. **Every step is a `Step`.** Machine and project join sandbox, acceptance and docs in `steps()`, each with its own `done()`, instead of running inline in `setup()`; the Next list is built from the same list. No new step yet. Proves the shape and leaves `flowline setup` behaving as it does today.
-2. **Local settings.** `settings.json` in the state folder, layered over `.factory/config.json` for `models` and `editor` only, read wherever the config is read (including the hot-reloaded `currentModels`). The editor question writes it, `flowline model` takes `--team` and `--local`, and the board and `flowline status` show an override in effect.
-3. **Sign-in and models.** The step: the providers the models in effect need, `flowline pi auth check` per provider, `flowline pi auth login <provider>` attached to the terminal, then a model per role from `flowline pi --list-models` when nothing names them. `flowline setup agents` and `flowline setup models` as commands, with `--model <role>=<provider/model>`.
-4. **Secrets.** `flowline setup secrets` over the `flowline secret` commands, done when every declared secret resolves here.
-5. **`setup_status` over MCP.** The step list as a read-only checklist, from the same `steps()`: a new entry in `tools` in `src/mcp.ts`.
-6. **`try_setup` over MCP.** `kind` `sandbox` or `acceptance`, over the project checkout's files, on `tryProposal` and `tryAcceptance`; writes nothing.
+2. **Local settings.** `settings.json` in the state folder, layered over `.factory/config.json` for `models` and `editor` only, read wherever the config is read (including the hot-reloaded `currentModels`). The editor question writes it, and `flowline model` takes `--team` and `--local`.
+3. **The status overview.** `flowline status`'s header (board, steps outstanding, local overrides) and `flowline server status`, on slice 1's step list and slice 2's settings.
+4. **Sign-in and models.** The step: the providers the models in effect need, `flowline pi auth check` per provider, `flowline pi auth login <provider>` attached to the terminal, then a model per role from `flowline pi --list-models` when nothing names them. `flowline setup agents` and `flowline setup models` as commands, with `--model <role>=<provider/model>`.
+5. **Secrets.** `flowline setup secrets` over the `flowline secret` commands, done when every declared secret resolves here.
+6. **`setup_status` over MCP.** The checklist the status header already builds, as a new entry in `tools` in `src/mcp.ts`.
+7. **`try_setup` over MCP.** `kind` `sandbox` or `acceptance`, over the project checkout's files, on `tryProposal` and `tryAcceptance`; writes nothing.
 
-The docs change with the slice that earns it: `setup.md` for the steps, `config.md` for the editor and `--team`/`--local`, `mcp.md` for the two tools. The spec is deleted after 6.
+The docs change with the slice that earns it: `setup.md` for the steps, `config.md` for the editor and `--team`/`--local`, `mcp.md` for the two tools. The spec is deleted after 7.
