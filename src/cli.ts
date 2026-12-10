@@ -187,14 +187,13 @@ async function main() {
 
     await setModel(role, rest[0], values.local ? "local" : "team");
 
-    console.log(
-      `${role} will use ${rest[0]} on its next call, from ${values.local ? settingsFile : ".factory/config.json"}. Retry a waiting run from the board; no restart needed.`,
-    );
+    const file = values.local ? settingsFile : ".factory/config.json";
 
-    if (override)
-      console.log(
-        `Your local ${typeof override === "string" ? override : override.primary} for ${role} in ${settingsFile} keeps winning here: change it with \`flowline model ${role} <provider/model> --local\`.`,
-      );
+    console.log(
+      override
+        ? `${role} is now ${rest[0]} in ${file}, but your local ${typeof override === "string" ? override : override.primary} for ${role} in ${settingsFile} keeps winning on this machine: change that with \`flowline model ${role} <provider/model> --local\`.`
+        : `${role} will use ${rest[0]} on its next call, from ${file}. Retry a waiting run from the board; no restart needed.`,
+    );
 
     return;
   }
