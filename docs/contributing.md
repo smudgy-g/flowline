@@ -19,7 +19,7 @@ Suggest designs and get the developer's agreement before writing them into a spe
 
 ## Making changes
 
-Changes are made by subagents, one per slice or fix. The main session briefs them, reviews their reports and talks decisions through with the developer. Subagents commit by path on `main` and never push. Run `pnpm install --frozen-lockfile` and `pnpm run check` before shipping, as [AGENTS.md](../AGENTS.md) says.
+Changes are made by subagents, one per slice or fix, and each one is reviewed by a second subagent before the next slice starts: a reviewer that reads the diff against the spec and the docs, and reports rather than edits. The main session briefs them both, reviews their reports and talks decisions through with the developer. Subagents commit by path on `main` and never push. Run `pnpm install --frozen-lockfile` and `pnpm run check` before shipping, as [AGENTS.md](../AGENTS.md) says.
 
 ## No code comments
 
