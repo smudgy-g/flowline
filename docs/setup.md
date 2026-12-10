@@ -82,7 +82,7 @@ cd ~/code/your-project
 flowline setup
 ```
 
-It reports what your machine is still missing, with ✓ or ✗ per check, then writes `.factory/config.json`, `.factory/items/` and `.factory/.gitignore`. One check is that git reaches `origin/<base>` the way Flowline runs it, without a terminal (`git ls-remote --heads origin <base>`); when it cannot, the ✗ says why (for example a key that needs its passphrase, [see Git over SSH](#git-over-ssh-from-the-board)).
+It reports what your machine is still missing, with ✓ or ✗ per check, then writes `.factory/config.json`, `.factory/items/` and `.factory/.gitignore`. After those writes it checks one more thing, with its own ✓ or ✗: that git reaches `origin/<base>` the way Flowline runs it, without a terminal (`git ls-remote --heads origin <base>`); when it cannot, the ✗ says why (for example a key that needs its passphrase, [see Git over SSH](#git-over-ssh-from-the-board)).
 
 Then, if `origin/<base>` is reachable, it offers the steps that need an agent, in order, each a yes/no question: `flowline setup sandbox`, `flowline setup acceptance`, `flowline setup docs`. A step already done shows ✓ and is not offered: sandbox when `commands.setup` is set and every `.sh` script it names exists, acceptance when `.factory/acceptance/run.sh` exists, docs when `.factory/docs/primitives.yaml` exists. A step that you decline at its write question, or that finds no working proposal, ends the chain, since the next one builds on it. Each step works on a fresh checkout of `origin/<base>` with your checkout's `.factory/config.json`, `acceptance/`, `docs/` and the `.factory/` scripts your commands name copied over it, so it sees what earlier steps wrote before you push them. Each step is still its own command, and running `flowline setup` again picks up where it stopped. It ends with a **Next** list: the files under `.factory/` (and an `AGENTS.md` setup docs wrote or an instructions file it added its section to) to commit and push, any step still to do, and `flowline server start`. `flowline setup --yes` runs every pending step without asking and writes each working proposal, for scripts and agents; without a terminal and without `--yes`, nothing is asked and nothing is offered.
 
@@ -200,11 +200,14 @@ Write it as a small spec of one reviewable PR (about 400 changed lines). Why, Ou
 ## 7. Run it
 
 ```sh
-flowline server start  # prints the board's URL, e.g. http://localhost:4111/
-flowline status
+flowline server start   # prints the board's URL, e.g. http://localhost:4111/
+flowline status         # this project: the board, any setup left, local overrides, then the runs
+flowline server status  # the board line on its own
 ```
 
-`flowline server start` serves the board in the background and chooses the first free port from 4111–4130 (or the explicit `PORT` you set). `flowline server start --attach` (`-a`) runs the same server in this terminal instead, until Ctrl-C. Either way it records its port in the project's machine-local state directory, so `flowline mcp` and `flowline server stop` find it. In another project, run the same command: it gets a separate board URL, state directory and process. `flowline server stop` stops **only the server of your current project**. Run it from that project's directory; it verifies the local server's identity before signalling its PID. Background startup logs are in the state directory as `board.log`. The board is bound to loopback and unauthenticated. Start it from a shell with your SSH agent set up so Git can use the unlocked key.
+`flowline status` is this project's overview. It opens with the board's URL or that it is not running, then the setup steps still to do, named as the commands that run them, then the local overrides in effect ([this machine's settings](config.md#this-machines-settings)): the roles with a local model and whether the editor is local. The last two lines appear only when there is something to say, so a project that is set up with no overrides shows the board line and its runs. `flowline status <item>` still shows what one run is waiting for, and `--json` prints the runs alone. In a repository with no `.factory/config.json` it says to run `flowline setup` instead.
+
+`flowline server start` serves the board in the background and chooses the first free port from 4111–4130 (or the explicit `PORT` you set). `flowline server start --attach` (`-a`) runs the same server in this terminal instead, until Ctrl-C. `flowline server status` prints that board's URL, or that it is not running: the same line `flowline status` opens with. Either way it records its port in the project's machine-local state directory, so `flowline mcp` and `flowline server stop` find it. In another project, run the same command: it gets a separate board URL, state directory and process. `flowline server stop` stops **only the server of your current project**. Run it from that project's directory; it verifies the local server's identity before signalling its PID. Background startup logs are in the state directory as `board.log`. The board is bound to loopback and unauthenticated. Start it from a shell with your SSH agent set up so Git can use the unlocked key.
 
 For a remote machine, put it in `~/.ssh/config` once, with the board's tunnel built in:
 

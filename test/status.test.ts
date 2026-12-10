@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { execFile, execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { promisify } from 'node:util';
+
+const cli = resolve(import.meta.dirname, '../src/cli.ts');
+const exec = promisify(execFile);
+
+const config = {
+  base: 'main',
+  paths: { tests: ['test/**'] },
+  sandbox: { kit: 'docker.io/sbx/shell:1.0.3', cpus: 2, memory: '2g', maxConcurrent: 1 },
+  commands: { changedCode: ['**/*'], setup: [['bash', 'tools/setup.sh']], gates: [['true']] },
+};
+
+/** A project every setup step calls done: a machine with sbx and its deny-all policy, and the files each later step writes. */
+async function setUpProject(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), 'flowline-status-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const state = join(root, 'state');
+  const bin = join(root, 'bin');
+
+  for (const dir of ['.factory/acceptance', '.factory/docs', 'tools', 'state', 'bin'])
+    await mkdir(join(root, dir), { recursive: true });
+
+  await writeFile(join(root, '.factory/config.json'), JSON.stringify(config));
+  await writeFile(join(root, '.factory/.gitignore'), 'assets/\nclaims/\n');
+  await writeFile(join(root, '.factory/acceptance/run.sh'), '');
+  await writeFile(join(root, '.factory/docs/primitives.yaml'), 'version: 1\n');
+  await writeFile(join(root, 'tools/setup.sh'), '');
+  await writeFile(join(bin, 'sbx'), '#!/bin/sh\nif [ "$1" = "--version" ]; then echo 0; else echo \'{"rules":[{"id":"default-deny-all","decision":"deny"}]}\'; fi\n');
+  await chmod(join(bin, 'sbx'), 0o755);
+
+  const options = {
+    cwd: root, encoding: 'utf8' as const,
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FACTORY_PROJECT: root, FACTORY_STATE: state },
+  };
+
+  return {
+    root,
+    state,
+    status: (args: string[] = ['status']) =>
+      execFileSync(process.execPath, [cli, ...args], { ...options, stdio: ['ignore', 'pipe', 'ignore'] }).trim(),
+    /** The run that answers while this process keeps serving the board's identity. */
+    statusWhileServing: async (args: string[] = ['status']) => (await exec(process.execPath, [cli, ...args], options)).stdout.trim(),
+  };
+}
+
+test('a set-up project with no overrides and no board shows the board line alone', async t => {
+  const p = await setUpProject(t);
+  assert.equal(p.status(), 'Board: not running (flowline server start)');
+  assert.equal(p.status(['status', '--json']), '[]', '--json stays the runs alone');
+});
+
+test('the header names each setup step still to do as the command that runs it', async t => {
+  const p = await setUpProject(t);
+  await rm(join(p.root, '.factory/acceptance/run.sh'));
+  await rm(join(p.root, '.factory/docs/primitives.yaml'));
+  assert.equal(p.status(), 'Board: not running (flowline server start)\nSetup: flowline setup acceptance, flowline setup docs');
+
+  // No sbx on PATH: the machine step is not done, and `flowline setup` is what runs it.
+  const bare = execFileSync(process.execPath, [cli, 'status'], {
+    cwd: p.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+    env: { ...process.env, PATH: '/nonexistent', FACTORY_PROJECT: p.root, FACTORY_STATE: p.state },
+  });
+
+  assert.match(bare, /\nSetup: flowline setup, flowline setup acceptance, flowline setup docs\n/);
+});
+
+test('the header says which roles have a local model and whether the editor is local', async t => {
+  const p = await setUpProject(t);
+  const settings = join(p.state, 'settings.json');
+  await writeFile(settings, JSON.stringify({ models: { planner: 'a/b', coder: 'c/d' }, editor: ['zed'] }));
+  assert.equal(p.status(), `Board: not running (flowline server start)\nLocal: planner and coder models, the editor (${settings})`);
+
+  await writeFile(settings, JSON.stringify({ editor: ['zed'] }));
+  assert.equal(p.status(), `Board: not running (flowline server start)\nLocal: the editor (${settings})`);
+
+  await writeFile(settings, JSON.stringify({ models: { planner: 'a/b' } }));
+  assert.equal(p.status(), `Board: not running (flowline server start)\nLocal: planner model (${settings})`);
+});
+
+test('the board line is this project\'s running board, and `flowline server status` prints it alone', async t => {
+  const p = await setUpProject(t);
+  const identity = 'test-identity';
+  const server = createServer((_, response) => response.end(JSON.stringify({ identity, pid: process.pid })));
+  t.after(() => server.close());
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+  const { port } = server.address() as { port: number };
+  await writeFile(join(p.state, 'board.json'), JSON.stringify({ pid: process.pid, port, identity }));
+  assert.equal(await p.statusWhileServing(), `Board: http://localhost:${port}/`);
+  assert.equal(await p.statusWhileServing(['server', 'status']), `Board: http://localhost:${port}/`);
+});
+
+test('a repository with no config is told to run flowline setup, not shown a config error', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'flowline-unset-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const status = execFileSync(process.execPath, [cli, 'status'], {
+    cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+    env: { ...process.env, FACTORY_PROJECT: root, FACTORY_STATE: join(root, 'state') },
+  });
+
+  assert.match(status, /No \.factory\/config\.json here or above: run `flowline setup` to set this repository up\./);
+});

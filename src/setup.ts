@@ -12,9 +12,10 @@ import { gitHint, promptlessGit } from "./worktree-git.ts";
 
 const installRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** `needs`: the step this one builds on, if any. */
+/** `command`: what runs this step on its own. `needs`: the step this one builds on, if any. `needsOrigin`: it works on a checkout of origin/<base>. */
 export type Step = {
   name: string;
+  command: string;
   needs?: string;
   needsOrigin?: boolean;
   done(): boolean;
@@ -35,6 +36,7 @@ const steps = (root: string, base: string): Step[] => {
   return [
     {
       name: "machine",
+      command: "flowline setup",
       done: () => checks(root).every(([, check]) => check()),
       run: async () => {
         for (const [what, check] of checks(root)) (check() ? ok : fail)(what);
@@ -42,6 +44,7 @@ const steps = (root: string, base: string): Step[] => {
     },
     {
       name: "project",
+      command: "flowline setup",
       done: () =>
         existsSync(join(root, ".factory/config.json")) &&
         existsSync(join(root, ".factory/.gitignore")),
@@ -49,6 +52,7 @@ const steps = (root: string, base: string): Step[] => {
     },
     {
       name: "sandbox",
+      command: "flowline setup sandbox",
       needsOrigin: true,
       // commands.setup is set, and every script it names is there.
       done: () => {
@@ -72,6 +76,7 @@ const steps = (root: string, base: string): Step[] => {
     },
     {
       name: "acceptance",
+      command: "flowline setup acceptance",
       needs: "sandbox",
       needsOrigin: true,
       done: () => existsSync(join(root, ".factory/acceptance/run.sh")),
@@ -79,12 +84,20 @@ const steps = (root: string, base: string): Step[] => {
     },
     {
       name: "docs",
+      command: "flowline setup docs",
       needsOrigin: true,
       done: () => existsSync(join(root, ".factory/docs/primitives.yaml")),
       run: async () => (await later()).setupDocs(),
     },
   ];
 };
+
+export const setupStatus = (root: string) =>
+  steps(root, currentBranch(root) ?? "main").map((step) => ({
+    name: step.name,
+    command: step.command,
+    done: step.done(),
+  }));
 
 /**
  * Offers each step that is not done, in order (`ask` says yes for `--yes`). A step that ran but is still not done,
@@ -182,7 +195,7 @@ export async function setup(baseArg?: string) {
 
   const base = baseArg ?? currentBranch(root) ?? "main";
   const list = steps(root, base);
-  const agents = list.filter((step) => step.needsOrigin);
+  const originGated = list.filter((step) => step.needsOrigin);
 
   for (const step of list) if (!step.needsOrigin) await step.run();
 
@@ -194,12 +207,12 @@ export async function setup(baseArg?: string) {
 
   if (unreachable)
     info(
-      `Not offering setup ${new Intl.ListFormat("en-GB").format(agents.map((step) => step.name))}: each works on a checkout of origin/${base}. Fix origin, then run \`flowline setup\` again.`,
+      `Not offering setup ${new Intl.ListFormat("en-GB").format(originGated.map((step) => step.name))}: each works on a checkout of origin/${base}. Fix origin, then run \`flowline setup\` again.`,
     );
-  else await runSteps(agents);
+  else await runSteps(originGated);
 
   const commit = changed(root);
-  const pending = agents.filter((step) => !step.done());
+  const pending = originGated.filter((step) => !step.done());
 
   note(
     [
@@ -209,7 +222,7 @@ export async function setup(baseArg?: string) {
             ...commit.map((file) => `  ${file}`),
           ]
         : []),
-      ...pending.map((step) => `flowline setup ${step.name}`),
+      ...pending.map((step) => step.command),
       "flowline server start",
       "",
       'Tracker: local. For GitHub Issues set "tracker": { "command": ["github"] } before the first run.',
@@ -355,6 +368,7 @@ const quiet = (cmd: string, args: string[], cwd: string) =>
     cwd,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
+    timeout: 30_000,
   }).trim();
 
 function currentBranch(root: string) {

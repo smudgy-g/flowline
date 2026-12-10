@@ -9,6 +9,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { pinned, SHELL_KIT } from "./kit.ts";
+import { findProjectRoot } from "./project-root.ts";
 import { ACCEPTANCE_LEVELS } from "./rules.ts";
 
 /** Where the factory's own code, skills and trackers live. */
@@ -29,18 +30,14 @@ export const PONYTAIL_SKILLS = ["ponytail", "ponytail-review"].map((name) =>
 
 /** The project this factory works on: the nearest ancestor of the working directory holding `.factory/config.json`. */
 export const projectRoot = (() => {
-  const asked = process.env.FACTORY_PROJECT;
+  const found = findProjectRoot();
 
-  if (asked) return resolve(asked);
+  if (!found)
+    throw new Error(
+      "No .factory/config.json here or above. Run `flowline setup` in your repository.",
+    );
 
-  for (let dir = process.cwd(); ; dir = dirname(dir)) {
-    if (existsSync(join(dir, ".factory/config.json"))) return dir;
-
-    if (dirname(dir) === dir)
-      throw new Error(
-        "No .factory/config.json here or above. Run `flowline setup` in your repository.",
-      );
-  }
+  return found;
 })();
 
 /**

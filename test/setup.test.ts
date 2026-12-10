@@ -65,7 +65,7 @@ test('setup offers each step not done, in order, skips the steps that need one s
   const done = new Set(['acceptance']);
 
   const step = (name: string, works = true): Step => ({
-    name, needs: name === 'acceptance' ? 'sandbox' : undefined, done: () => done.has(name),
+    name, command: `flowline setup ${name}`, needs: name === 'acceptance' ? 'sandbox' : undefined, done: () => done.has(name),
     run: async () => { calls.push(`run ${name}`);
 
  if (works) done.add(name); },
