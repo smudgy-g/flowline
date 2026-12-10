@@ -48,4 +48,3 @@ One slice per entry, in order; each ships on its own. `runSteps` and the `Step` 
 6. **`try_setup` over MCP.** `kind` `sandbox` or `acceptance`, over the project checkout's files, on `tryProposal` and `tryAcceptance`; writes nothing.
 
 The docs change with the slice that earns it: `setup.md` for the steps, `config.md` for the editor and `--team`/`--local`, `mcp.md` for the two tools. The spec is deleted after 6.
-
