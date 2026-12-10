@@ -28,6 +28,24 @@ Decided 2026-12-07:
 - Over MCP: `setup_status`, read-only, returns the checklist (each step done or missing, why, and the command to run). `try_setup` (`kind`: `sandbox` or `acceptance`) tries the setup files as they are in the project checkout, uncommitted edits included, in a throwaway sandbox of the base branch, the way `setup sandbox` and `setup acceptance` try a proposal; it returns pass, or the failing command, an excerpt of its output, blocked hosts and files left in the repository. It writes nothing: the developer's agent edits the files, and the developer reviews and commits them. It waits for the result at first; a long try may outlast the MCP client's timeout (`MCP_TOOL_TIMEOUT` in Claude Code). No step runs over MCP: this narrows "the same steps are offered over MCP".
 - Dropped for now: deriving PATH and allowlist from a declared toolchain, and templates per stack, meaning per-language starter setups, not the project's sbx sandbox template ([setup](../setup.md#4-the-sandbox-kit)) ([limits](../limits.md#setup)).
 
-## Open
+Decided 2026-12-09:
 
-- A project secrets step (`flowline setup secrets`): built here, on top of the `flowline secret` commands ([how](../setup.md#a-project-secrets-value-on-this-machine)), as one more entry in the step list.
+- A project secrets step (`flowline setup secrets`), now that project secrets are built: one more entry in the step list, after sign-in and models and before sandbox, since the sandbox template build runs `commands.setup` with the item's secrets. It stores a value per declared secret with `flowline secret set`, and declares nothing: `secrets` in `.factory/config.json` stays hand-edited, reviewed team config ([how](../config.md#a-secret-the-projects-commands-need)). Done when every declared secret resolves on this machine, as `flowline secret list` reports; a project that declares none is done and says so.
+- No server step: `flowline setup` sets the project up and starts nothing. The steps are machine, project, sign-in and models, secrets, sandbox, acceptance, docs; `flowline server start` stays the closing line of the Next list, as it is today, and `setup_status` names it the same way once every step is done. This narrows "steps in order" above.
+- **Local** is the word for this machine, as in localhost: `settings.json` is the local settings, and a value set there is a local override of the team's. Used in the flags, the prompts and the docs.
+- The editor is personal, never a team choice: the editor question stays where it is, inside the project step, and writes `editor` to the local settings. `editor` in `.factory/config.json` keeps working (local wins over it), but setup no longer writes one and the docs stop offering it as team config.
+- `flowline model <role> <provider/model>` takes a scope: `--team` writes `.factory/config.json`, `--local` writes this machine's `settings.json`. The layer is always named rather than inferred, so it is plain which file a change went to. Without a flag it writes the team config as it does today, and says so when a local override for that role is in effect and will keep winning. The models step asks the same question in words.
+
+## Build order
+
+One slice per entry, in order; each ships on its own. `runSteps` and the `Step` type in `src/setup.ts` are the spine, and `withSetupCheckout`, `tryProposal` and `tryAcceptance` in `src/sandbox-setup.ts` already do the sandbox tries.
+
+1. **Every step is a `Step`.** Machine and project join sandbox, acceptance and docs in `steps()`, each with its own `done()`, instead of running inline in `setup()`; the Next list is built from the same list. No new step yet. Proves the shape and leaves `flowline setup` behaving as it does today.
+2. **Local settings.** `settings.json` in the state folder, layered over `.factory/config.json` for `models` and `editor` only, read wherever the config is read (including the hot-reloaded `currentModels`). The editor question writes it, `flowline model` takes `--team` and `--local`, and the board and `flowline status` show an override in effect.
+3. **Sign-in and models.** The step: the providers the models in effect need, `flowline pi auth check` per provider, `flowline pi auth login <provider>` attached to the terminal, then a model per role from `flowline pi --list-models` when nothing names them. `flowline setup agents` and `flowline setup models` as commands, with `--model <role>=<provider/model>`.
+4. **Secrets.** `flowline setup secrets` over the `flowline secret` commands, done when every declared secret resolves here.
+5. **`setup_status` over MCP.** The step list as a read-only checklist, from the same `steps()`: a new entry in `tools` in `src/mcp.ts`.
+6. **`try_setup` over MCP.** `kind` `sandbox` or `acceptance`, over the project checkout's files, on `tryProposal` and `tryAcceptance`; writes nothing.
+
+The docs change with the slice that earns it: `setup.md` for the steps, `config.md` for the editor and `--team`/`--local`, `mcp.md` for the two tools. The spec is deleted after 6.
+
