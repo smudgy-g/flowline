@@ -170,7 +170,7 @@ async function writeProject(root: string, base: string) {
     ok(`.factory/config.json (base branch "${base}")`);
   }
 
-  await askEditor(config);
+  await askEditor(config, root);
 
   const ignore = join(dir, ".gitignore");
 
@@ -264,7 +264,7 @@ const onPath = (command: string) => {
 };
 
 /** Asks once: an editor already set, in this machine's settings or the team's config (or none chosen), is left alone. */
-async function askEditor(file: string) {
+async function askEditor(file: string, root: string) {
   let config;
 
   try {
@@ -278,7 +278,14 @@ async function askEditor(file: string) {
     return undefined;
   });
 
-  if (!settings || config.editor || settings.localSettings().editor) return;
+  if (!settings) return;
+
+  if (resolve(settings.projectRoot) !== resolve(root))
+    return warn(
+      `FACTORY_PROJECT is ${settings.projectRoot}, not ${root}: not asking about the editor, which would be written to the other project's settings`,
+    );
+
+  if (config.editor || settings.localSettings().editor) return;
 
   const editor = await choose<"code" | "zed" | "nvim" | "none">("The board's Open in editor uses", [
     { value: "code", label: "VS Code", hint: "extensions off" },

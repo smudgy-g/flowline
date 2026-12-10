@@ -58,6 +58,12 @@ test('setup ignores only local assets and claims, without overwriting existing i
   const denied = setup({ GIT_SSH_COMMAND: join(bin, 'ssh') });
   assert.match(denied, /✗ origin\/main is reachable without a prompt\ngit@ssh\.github\.com: Permission denied \(publickey\)\.\nFlowline runs git without a terminal, so it cannot ask for an SSH key's passphrase\. Load the key into your ssh-agent \(`ssh-add ~\/\.ssh\/<key>`\), then retry\./);
   assert.match(denied, /Not offering setup sandbox/);
+
+  const elsewhere = await mkdtemp(join(tmpdir(), 'factory-other-'));
+  t.after(() => rm(elsewhere, { recursive: true, force: true }));
+  await mkdir(join(elsewhere, '.factory'), { recursive: true });
+  await writeFile(join(elsewhere, '.factory/config.json'), await readFile(join(root, '.factory/config.json'), 'utf8'));
+  assert.match(setup({ FACTORY_PROJECT: elsewhere }), new RegExp(`FACTORY_PROJECT is ${elsewhere}, not ${root}: not asking about the editor`), 'the editor is never written to another project\'s settings');
 });
 
 test('setup offers each step not done, in order, skips the steps that need one still not done, and --yes asks nothing', async () => {
