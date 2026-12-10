@@ -26,6 +26,7 @@ test('setup ignores only local assets and claims, without overwriting existing i
   });
 
   const output = setup();
+  assert.match(output, /✗ sbx is installed[^]*✗ sbx has a deny-all network policy[^]*✓ \.factory\/config\.json \(base branch "main"\)/, 'the machine step reports, then the project step writes');
   assert.match(output, /✗ origin\/main is reachable without a prompt\nfatal: 'origin' does not appear/);
   assert.match(output, /Not offering setup sandbox, acceptance and docs/);
   assert.match(output, /\nNext\nCommit and push to main \(runs read origin\/main\):\n  \.factory\/\.gitignore\n  \.factory\/config\.json\nflowline setup sandbox\nflowline setup acceptance\nflowline setup docs\nflowline server start\n/);

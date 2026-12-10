@@ -13,7 +13,13 @@ import { gitHint, promptlessGit } from "./worktree-git.ts";
 const installRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** `needs`: the step this one builds on, if any. */
-export type Step = { name: string; needs?: string; done(): boolean; run(): Promise<void> };
+export type Step = {
+  name: string;
+  needs?: string;
+  needsOrigin?: boolean;
+  done(): boolean;
+  run(): Promise<void>;
+};
 
 const read = (file: string) => {
   try {
@@ -23,13 +29,27 @@ const read = (file: string) => {
   }
 };
 
-/** The steps after `.factory/` exists, in order, each done when what it writes is there. */
-const steps = (root: string): Step[] => {
+const steps = (root: string, base: string): Step[] => {
   const later = async () => import("./sandbox-setup.ts");
 
   return [
     {
+      name: "machine",
+      done: () => checks(root).every(([, check]) => check()),
+      run: async () => {
+        for (const [what, check] of checks(root)) (check() ? ok : fail)(what);
+      },
+    },
+    {
+      name: "project",
+      done: () =>
+        existsSync(join(root, ".factory/config.json")) &&
+        existsSync(join(root, ".factory/.gitignore")),
+      run: () => writeProject(root, base),
+    },
+    {
       name: "sandbox",
+      needsOrigin: true,
       // commands.setup is set, and every script it names is there.
       done: () => {
         try {
@@ -53,11 +73,13 @@ const steps = (root: string): Step[] => {
     {
       name: "acceptance",
       needs: "sandbox",
+      needsOrigin: true,
       done: () => existsSync(join(root, ".factory/acceptance/run.sh")),
       run: async () => (await later()).setupAcceptance(),
     },
     {
       name: "docs",
+      needsOrigin: true,
       done: () => existsSync(join(root, ".factory/docs/primitives.yaml")),
       run: async () => (await later()).setupDocs(),
     },
@@ -123,12 +145,8 @@ const template = (base: string) => ({
   },
 });
 
-export async function setup(baseArg?: string) {
-  const root = gitRoot();
+async function writeProject(root: string, base: string) {
   const dir = join(root, ".factory");
-  intro(`flowline setup · ${root}`);
-
-  const base = baseArg ?? currentBranch(root) ?? "main";
   const config = join(dir, "config.json");
 
   if (existsSync(config)) {
@@ -156,8 +174,17 @@ export async function setup(baseArg?: string) {
   }
 
   await mkdir(join(dir, "items"), { recursive: true });
+}
 
-  for (const [what, check] of checks(root)) (check() ? ok : fail)(what);
+export async function setup(baseArg?: string) {
+  const root = gitRoot();
+  intro(`flowline setup · ${root}`);
+
+  const base = baseArg ?? currentBranch(root) ?? "main";
+  const list = steps(root, base);
+  const agents = list.filter((step) => step.needsOrigin);
+
+  for (const step of list) if (!step.needsOrigin) await step.run();
 
   const unreachable = reach(root, base);
 
@@ -165,16 +192,14 @@ export async function setup(baseArg?: string) {
     fail(`origin/${base} is reachable without a prompt\n${unreachable}`);
   else ok(`origin/${base} is reachable without a prompt`);
 
-  const list = steps(root);
-
   if (unreachable)
     info(
-      `Not offering setup sandbox, acceptance and docs: each works on a checkout of origin/${base}. Fix origin, then run \`flowline setup\` again.`,
+      `Not offering setup ${new Intl.ListFormat("en-GB").format(agents.map((step) => step.name))}: each works on a checkout of origin/${base}. Fix origin, then run \`flowline setup\` again.`,
     );
-  else await runSteps(list);
+  else await runSteps(agents);
 
   const commit = changed(root);
-  const pending = list.filter((step) => !step.done());
+  const pending = agents.filter((step) => !step.done());
 
   note(
     [
