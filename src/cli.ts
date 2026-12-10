@@ -16,7 +16,8 @@
 //   flowline pi <args>                    run the Pi that Flowline pins, e.g. `flowline pi --list-models`
 //   flowline mcp                          MCP server on stdio for your own agent: docs, templates, items and their runs
 //   flowline skills install               add the work-item skill to .claude/skills, so your agent knows the flow
-//   flowline model <role> <provider/model>  switch planner/coder/review/tester, even while the board runs
+//   flowline model <role> <provider/model> [--team|--local]  switch planner/coder/review/tester, even while the
+//                                         board runs; --team (the default) writes .factory/config.json, --local this machine's settings
 //   flowline secret set <NAME>            store this machine's value for a secret declared in .factory/config.json:
 //                                         typed, never shown, kept in the credential store found here
 //   flowline secret list                  every declared secret, where its value comes from, and whether it resolves here
@@ -108,7 +109,7 @@ async function usage() {
     source
       .split("\n")
       .filter((l) => l.startsWith("//"))
-      .slice(0, 39)
+      .slice(0, 40)
       .join("\n")
       .replaceAll("// ", "")
       .replace(/^\/\//gm, ""),
@@ -138,6 +139,8 @@ async function main() {
       yes: { type: "boolean" },
       attach: { type: "boolean", short: "a" },
       all: { type: "boolean" },
+      team: { type: "boolean" },
+      local: { type: "boolean" },
     },
   });
 
@@ -171,20 +174,29 @@ async function main() {
     if (
       !["planner", "coder", "review", "tester"].includes(issueArg ?? "") ||
       !rest[0] ||
-      rest.length !== 1
+      rest.length !== 1 ||
+      (values.team && values.local)
     )
       throw new Error(
-        "Usage: flowline model <planner|coder|review|tester> <provider/model>",
+        "Usage: flowline model <planner|coder|review|tester> <provider/model> [--team|--local]",
       );
 
-    const { setModel } = await import("./config.ts");
-    await setModel(
-      issueArg as "planner" | "coder" | "review" | "tester",
-      rest[0],
+    const role = issueArg as "planner" | "coder" | "review" | "tester";
+    const { localSettings, setModel, settingsFile } = await import("./config.ts");
+    const override = values.local ? undefined : localSettings().models[role];
+
+    await setModel(role, rest[0], values.local ? "local" : "team");
+
+    console.log(
+      `${role} will use ${rest[0]} on its next call, from ${values.local ? settingsFile : ".factory/config.json"}. Retry a waiting run from the board; no restart needed.`,
     );
-    return console.log(
-      `${issueArg} will use ${rest[0]} on its next call. Retry a waiting run from the board; no restart needed.`,
-    );
+
+    if (override)
+      console.log(
+        `Your local ${typeof override === "string" ? override : override.primary} for ${role} in ${settingsFile} keeps winning here: change it with \`flowline model ${role} <provider/model> --local\`.`,
+      );
+
+    return;
   }
 
   if (command === "server") {

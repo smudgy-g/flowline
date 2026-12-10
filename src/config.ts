@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { rename, writeFile } from "node:fs/promises";
+import { mkdir, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -239,10 +239,33 @@ export const Config = z.strictObject({
     .prefault({}),
 });
 
-const configFile = join(projectRoot, ".factory/config.json");
-const parsed = Config.safeParse(JSON.parse(readFileSync(configFile, "utf8")));
+const Settings = z.strictObject({
+  models: Models.prefault({}),
+  editor: Command.optional(),
+});
 
-if (!parsed.success) {
+const configFile = join(projectRoot, ".factory/config.json");
+export const settingsFile = join(stateRoot, "settings.json");
+
+function validate<T extends z.ZodType>(
+  schema: T,
+  file: string,
+  text: string,
+): z.infer<T> {
+  let json;
+
+  try {
+    json = JSON.parse(text);
+  } catch (error) {
+    throw new Error(
+      `Invalid ${file}: not JSON (${(error as Error).message})\nSettings: docs/config.md`,
+    );
+  }
+
+  const parsed = schema.safeParse(json);
+
+  if (parsed.success) return parsed.data;
+
   const problems = parsed.error.issues.map((i) => {
     const at = i.path.join(".");
 
@@ -254,34 +277,65 @@ if (!parsed.success) {
   });
 
   throw new Error(
-    `Invalid ${configFile}:\n  ${problems.join("\n  ")}\nSettings: docs/config.md`,
+    `Invalid ${file}:\n  ${problems.join("\n  ")}\nSettings: docs/config.md`,
   );
 }
 
-const raw = parsed.data;
+const raw = validate(Config, configFile, readFileSync(configFile, "utf8"));
+
+export function localSettings() {
+  return existsSync(settingsFile)
+    ? validate(Settings, settingsFile, readFileSync(settingsFile, "utf8"))
+    : Settings.parse({});
+}
+
+const teamModels = () =>
+  Models.parse(JSON.parse(readFileSync(configFile, "utf8")).models ?? {});
 
 /** Reload only model choices: changing base, tracker or sandbox settings still requires a board restart. */
 export function currentModels() {
-  return Models.parse(
-    JSON.parse(readFileSync(configFile, "utf8")).models ?? {},
-  );
+  return { ...teamModels(), ...localSettings().models };
 }
 
-export async function setModel(role: ModelRole, model: string) {
+const writeJson = async (file: string, value: unknown) => {
+  const temp = `${file}.${process.pid}.tmp`;
+  await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`);
+  await rename(temp, file);
+};
+
+export async function setModel(
+  role: ModelRole,
+  model: string,
+  scope: "team" | "local" = "team",
+) {
   Role.parse(role);
   Model.parse(model);
+
+  const kept = (previous: z.infer<typeof ModelChoice> | undefined) =>
+    typeof previous === "string" || !previous
+      ? model
+      : { ...previous, primary: model };
+
+  if (scope === "local") {
+    const settings = localSettings();
+    await mkdir(stateRoot, { recursive: true });
+
+    return writeJson(settingsFile, {
+      ...settings,
+      models: { ...settings.models, [role]: kept(settings.models[role]) },
+    });
+  }
+
   const profile = JSON.parse(readFileSync(configFile, "utf8"));
-  const previous = currentModels()[role];
-  profile.models = {
-    ...currentModels(),
-    [role]:
-      typeof previous === "string" || !previous
-        ? model
-        : { ...previous, primary: model },
-  };
-  const temp = `${configFile}.${process.pid}.tmp`;
-  await writeFile(temp, `${JSON.stringify(profile, null, 2)}\n`);
-  await rename(temp, configFile);
+  const models = teamModels();
+  profile.models = { ...models, [role]: kept(models[role]) };
+  await writeJson(configFile, profile);
+}
+
+export async function setLocalEditor(editor: string[]) {
+  const settings = Settings.parse({ ...localSettings(), editor });
+  await mkdir(stateRoot, { recursive: true });
+  await writeJson(settingsFile, settings);
 }
 
 const git = (...args: string[]) =>
@@ -345,6 +399,6 @@ export const config = {
     ),
   },
   readable: raw.readable.map(at),
-  editor: raw.editor,
+  editor: localSettings().editor ?? raw.editor,
   pullRequests: raw.pullRequests,
 };

@@ -8,7 +8,7 @@ Three directories matter:
 | --- | --- |
 | the installed package | the factory's code, skills and tracker adapters |
 | `.factory/` in your repo | config, the acceptance adapter, work items with the local tracker, and decisions (`docs/adrs/`) |
-| `~/.local/state/flowline/<project>/` | the run database, logs and records for this checkout |
+| `~/.local/state/flowline/<project>/` | the run database, logs and records for this checkout, and `settings.json`: this machine's own `models` and `editor`, each a local override of the team's config ([how](config.md#this-machines-settings)) |
 
 ## 1. Prepare a machine for sandboxes (once per host)
 
@@ -49,10 +49,11 @@ To switch the model for one role **while the board is still running**:
 flowline pi --list-models                        # choose a model your account can use
 flowline model planner openai-codex/gpt-6.2-sol
 # The project now has "models": { "planner": "openai-codex/gpt-6.2-sol" } in .factory/config.json.
+# Add --local to change it on this machine alone, in ~/.local/state/flowline/<project>/settings.json.
 # Return to the board and press Retry on the paused card. No board restart or new run.
 ```
 
-Use `coder`, `review`, or `tester` in place of `planner` at their respective steps. Only the `models` section is re-read at each agent call; other config changes still need a board restart. Models are ordinary project config, not credentials: choose a provider you have already signed into. An uncommitted change here affects the host's next agent call without changing the pinned acceptance inputs. Commit the config later if the new model should be the team's default.
+Use `coder`, `review`, or `tester` in place of `planner` at their respective steps. The scope is named, never inferred: `--team` writes `.factory/config.json`, `--local` writes [this machine's settings](config.md#this-machines-settings), and without a flag it writes the team's config and tells you when a local override for that role will keep winning. Only the `models` section is re-read at each agent call; other config changes still need a board restart. Models are ordinary project config, not credentials: choose a provider you have already signed into. An uncommitted change here affects the host's next agent call without changing the pinned acceptance inputs. Commit the config later if the new model should be the team's default.
 
 ```sh
 flowline pi auth check --provider anthropic  # checks credentials, not remaining quota

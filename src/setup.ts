@@ -250,7 +250,7 @@ const onPath = (command: string) => {
   }
 };
 
-/** Asks once: a config with an editor (or none chosen) is left alone. */
+/** Asks once: an editor already set, in this machine's settings or the team's config (or none chosen), is left alone. */
 async function askEditor(file: string) {
   let config;
 
@@ -260,7 +260,9 @@ async function askEditor(file: string) {
     return; // An unreadable config is the board's to report.
   }
 
-  if (config.editor) return;
+  const settings = await import("./config.ts").catch(() => undefined);
+
+  if (!settings || config.editor || settings.localSettings().editor) return;
 
   const editor = await choose<"code" | "zed" | "nvim" | "none">("The board's Open in editor uses", [
     { value: "code", label: "VS Code", hint: "extensions off" },
@@ -274,10 +276,10 @@ async function askEditor(file: string) {
   const command = editorCommand(editor);
 
   if (!command)
-    return warn("No terminal for Neovim: set $TERMINAL, or set editor in .factory/config.json by hand");
+    return warn(`No terminal for Neovim: set $TERMINAL, or set editor in ${settings.settingsFile} by hand`);
 
-  await writeFile(file, `${JSON.stringify({ ...config, editor: command }, null, 2)}\n`);
-  ok(`editor: ${command.join(" ")}`);
+  await settings.setLocalEditor(command);
+  ok(`editor: ${command.join(" ")} (this machine's settings)`);
 }
 
 /** The path of a `git status --porcelain` line ("XY path"), even one whose leading space was trimmed. */

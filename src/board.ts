@@ -772,7 +772,7 @@ export function boardRoutes(factory: () => Factory) {
       handler: async (c) => {
         const lane = await laneState(factory(), runIdFor(itemId(c.req.param("issue"))));
 
-        if (!config.editor) return c.json({ error: "No editor set: add editor to .factory/config.json" }, 400);
+        if (!config.editor) return c.json({ error: "No editor set: run `flowline setup` to choose one" }, 400);
 
         if (!lane?.worktree) return c.json({ error: "No worktree yet" }, 404);
 
