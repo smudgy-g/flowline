@@ -87,8 +87,9 @@ test('flowline model writes the scope it is given, and says when a local overrid
   await writeFile(p.settings, JSON.stringify({ models: { planner: 'local/planner', coder: { primary: 'local/coder', fallbacks: ['local/spare'] } } }));
 
   const team = p.run(['model', 'planner', 'provider/new']);
-  assert.match(team, /planner will use provider\/new on its next call, from \.factory\/config\.json/);
-  assert.match(team, /Your local local\/planner for planner in .*settings\.json keeps winning here/);
+  assert.match(team, /planner is now provider\/new in \.factory\/config\.json/);
+  assert.doesNotMatch(team, /will use provider\/new on its next call/, 'the local override is what it will use');
+  assert.match(team, /your local local\/planner for planner in .*settings\.json keeps winning on this machine/);
   assert.equal((await p.teamConfig()).models.planner, 'provider/new');
   assert.equal((await p.localSettings()).models.planner, 'local/planner', 'the team write leaves this machine alone');
 
