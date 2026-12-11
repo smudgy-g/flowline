@@ -52,14 +52,26 @@ function piCommand(args: string[]): [string, string[]] {
 function piRead(args: string[]) {
   const [command, argv] = piCommand(args);
 
+  try {
+    return runPi(command, argv);
+  } catch (error) {
+    const stderr = (error as { stderr?: Buffer | string }).stderr?.toString().trim();
+
+    throw new Error(
+      `flowline pi ${args.join(" ")} failed${stderr ? `:\n${stderr}` : ""}`,
+    );
+  }
+}
+
+function runPi(command: string, argv: string[]) {
   return execFileSync(command, argv, {
     encoding: "utf8",
     env: {
       ...process.env,
       FACTORY_MODEL_POLICIES: JSON.stringify(currentModels()),
     },
-    stdio: ["ignore", "pipe", "ignore"],
-    timeout: 120_000,
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: 30_000,
   });
 }
 
@@ -134,8 +146,8 @@ export const rolesWithoutLogin = (
   used: Record<string, string[]>,
   missing: string[],
 ) =>
-  ROLES.filter((role) =>
-    used[role]?.some((model) => missing.includes(model.split("/")[0])),
+  ROLES.filter(
+    (role) => used[role]?.[0] && missing.includes(used[role][0].split("/")[0]),
   );
 
 export async function chooseModels(

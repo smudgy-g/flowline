@@ -46,7 +46,7 @@ What the built features don't do yet, or do with a known corner. [What's not bui
 ## Setup
 
 - `flowline setup sandbox` and `setup acceptance` have no templates per stack, and no declared toolchain to derive PATH and the allowlist from: the agent works them out from the repository and a sandbox try proves them. Add a template for a stack the agent keeps getting wrong.
-- Whether the sign-in step is done is read from Pi's own credential store, never by refreshing a credential or calling a provider, so it says a login is there and not that the account still has quota. Reading it costs a second or so: `flowline setup`, `flowline setup models` and `flowline status` each pay it once.
+- Whether the sign-in step is done is read from Pi's own credential store, never by refreshing a credential or calling a provider, so it says a login is there and not that the account still has quota. Reading it costs a second or so, which `flowline status` pays on every run, and `flowline setup` and `flowline setup models` once or twice as they check whether the step is done.
 
 ## Agents in sandboxes
 

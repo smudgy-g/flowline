@@ -68,7 +68,7 @@ test('setup ignores only local assets and claims, without overwriting existing i
   t.after(() => rm(elsewhere, { recursive: true, force: true }));
   await mkdir(join(elsewhere, '.factory'), { recursive: true });
   await writeFile(join(elsewhere, '.factory/config.json'), await readFile(join(root, '.factory/config.json'), 'utf8'));
-  assert.match(setup({ FACTORY_PROJECT: elsewhere }), new RegExp(`FACTORY_PROJECT is ${elsewhere}, not ${root}: not asking about the editor`), 'the editor is never written to another project\'s settings');
+  assert.throws(() => setup({ FACTORY_PROJECT: elsewhere }), new RegExp(`This is ${root}, but Flowline's project is ${elsewhere}`), 'setup refuses rather than write into another project');
 });
 
 test('setup offers each step not done, in order, skips the steps that need one still not done, and --yes asks nothing', async () => {
