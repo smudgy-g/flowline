@@ -42,10 +42,15 @@ What the built features don't do yet, or do with a known corner. [What's not bui
 ## Board
 
 - A board shows one factory only, its own; there is no view of several factories at once. Its API sends no CORS headers, so only the board's own page can read it from a browser.
+- `flowline mcp` talks to this project's board when one is running, and otherwise to whatever is on port 4111 (or `PORT`), which may be another project's board ([spec](specs/mcp-finds-its-board.md)).
 
 ## Setup
 
 - `flowline setup sandbox` and `setup acceptance` have no templates per stack, and no declared toolchain to derive PATH and the allowlist from: the agent works them out from the repository and a sandbox try proves them. Add a template for a stack the agent keeps getting wrong.
+- Run Flowline's commands from the project checkout. A task worktree is a checkout too, so a command run inside one treats the worktree as the project: its own state folder, no runs listed, a second board on another port, and `flowline setup` would write `.factory/` into the task branch. Nothing is corrupted, since both the project and its state are read from the same wrong place, but nothing you expect is there ([spec](specs/commands-in-a-worktree.md)).
+- `flowline setup models --model <role>=<model>` writes the team's config and, unlike `flowline model`, does not say when a local override for that role keeps winning.
+- A host without `sbx` installed shows `Setup: flowline setup` in `flowline status` for ever: the machine step reports what is missing, and no `flowline` command installs it ([how](setup.md#1-prepare-a-machine-for-sandboxes-once-per-host)).
+- Models are read from the table `flowline pi --list-models` prints. A Pi that formats it differently reads as no usable models, and the step says to sign in rather than that it could not read Pi's output.
 - Whether the sign-in step is done is read from Pi's own credential store, never by refreshing a credential or calling a provider, so it says a login is there and not that the account still has quota. Reading it costs a second or so, which `flowline status` pays on every run, and `flowline setup` and `flowline setup models` once or twice as they check whether the step is done.
 
 ## Agents in sandboxes
