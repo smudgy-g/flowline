@@ -7,6 +7,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SHELL_KIT } from "./kit.ts";
+import { findProjectRoot } from "./project-root.ts";
 import { choose, fail, info, intro, note, ok, outro, warn, yesNo } from "./ui.ts";
 import { gitHint, promptlessGit } from "./worktree-git.ts";
 
@@ -206,6 +207,13 @@ async function writeProject(root: string, base: string) {
 
 export async function setup(baseArg?: string) {
   const root = gitRoot();
+  const elsewhere = findProjectRoot();
+
+  if (elsewhere && resolve(elsewhere) !== resolve(root))
+    throw new Error(
+      `This is ${root}, but Flowline's project is ${elsewhere} (FACTORY_PROJECT, or a .factory/config.json above this one): setup would write into the other one. Run it from there, or without FACTORY_PROJECT.`,
+    );
+
   intro(`flowline setup · ${root}`);
 
   const base = baseArg ?? currentBranch(root) ?? "main";
@@ -298,14 +306,7 @@ async function askEditor(file: string, root: string) {
     return undefined;
   });
 
-  if (!settings) return;
-
-  if (resolve(settings.projectRoot) !== resolve(root))
-    return warn(
-      `FACTORY_PROJECT is ${settings.projectRoot}, not ${root}: not asking about the editor, which would be written to the other project's settings`,
-    );
-
-  if (config.editor || settings.localSettings().editor) return;
+  if (!settings || config.editor || settings.localSettings().editor) return;
 
   const editor = await choose<"code" | "zed" | "nvim" | "none">("The board's Open in editor uses", [
     { value: "code", label: "VS Code", hint: "extensions off" },
