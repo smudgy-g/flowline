@@ -55,6 +55,16 @@ What it costs, named so it is not discovered late: credentials in a sandbox are 
 
 Mastra is no guide here, incidentally: its agents are in-process model calls with an API key, so it has no harness layer to swap and no subscription to borrow. The question only exists because Flowline treats the coding agent as another program, which is also what makes the answer possible.
 
+## Thinner by shape
+
+None of the decisions above make Flowline smaller. Dropping Mastra removes about 107 MB of dependencies and adds a few hundred lines; a harness swap moves work between programs. The weight is in the factory's own code, and it is concentrated: `fast-lane.ts`, `ops.ts` and `rules.ts` are about 6,300 of roughly 13,700 lines in `src/`. These three ideas cut into that, and none of them is blocked by the engine, the harness or the octopus. They are design ideas borrowed from how Mastra declares things, not a reason to keep Mastra.
+
+- **Structured output instead of hand-written parsers:** a large part of `rules.ts` reads prose an agent wrote and turns it into objects: `parsePlan`, `parseFindings`, `parseSteps`, `parseCheck`, `parseUnfinished`, `parsePrSections`, `parseProposedPrs`, `parseTester`, `parseFriction`. If a role could declare a zod schema and the harness returned JSON matching it, most of that becomes one `parse()` call, with better errors than a missing heading gives today. Two conditions decide how far it goes: reliable JSON is a per-harness capability, so the [harness adapter](#bring-your-own-agent-harness) has to declare whether it has it and the prose parser stays as the fallback; and some sections are the human-readable artefact (a plan, a pull request body), so those keep their prose and gain a schema only around it. Start with the roles nobody reads raw: findings, check results, proposed pull requests.
+- **Roles as declarations, not functions:** each role is assembled by hand in `ops.ts` today, building its environment, calling `pi()` and parsing the reply. A role could instead be data (model, skills, write scope, prompt, output schema) with one executor that runs any of them. It deletes the repetition around the prompts, not the prompts, and it makes the harness adapter almost free, because every role already looks the same from outside.
+- **One adapter shape for everything:** tracker and acceptance are adapters already; storage, harness and, far off, [steps](#ideas) would be the same kind of thing: a declared capability, a small contract, a conformance test. Fewer concepts to hold, and a project extends Flowline the same way wherever it reaches in.
+
+Worth doing in that order. The first removes real code, and it is the one that makes the other two cheaper.
+
 ## Ideas
 
 - **Settings for this machine, beside the project's:** personal choices in `~/.local/state/flowline/<project>/settings.json`, layered over `.factory/config.json`. The first version (models and editor, in the state folder) is part of guided setup; a board settings page and other settings are ideas.
