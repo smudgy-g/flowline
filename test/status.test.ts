@@ -34,10 +34,13 @@ async function setUpProject(t: TestContext) {
   await writeFile(join(root, 'tools/setup.sh'), '');
   await writeFile(join(bin, 'sbx'), '#!/bin/sh\nif [ "$1" = "--version" ]; then echo 0; else echo \'{"rules":[{"id":"default-deny-all","decision":"deny"}]}\'; fi\n');
   await chmod(join(bin, 'sbx'), 0o755);
+  // A stand-in for Pi: every provider the models use is signed in, without reading a real login.
+  await writeFile(join(bin, 'pi'), '#!/bin/sh\necho \'[{"provider":"anthropic","kind":"oauth","hosts":["api.anthropic.com"],"source":"stored credential"}]\'\n');
+  await chmod(join(bin, 'pi'), 0o755);
 
   const options = {
     cwd: root, encoding: 'utf8' as const,
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FACTORY_PROJECT: root, FACTORY_STATE: state },
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FACTORY_PROJECT: root, FACTORY_STATE: state, FACTORY_PI: join(bin, 'pi') },
   };
 
   return {
@@ -65,7 +68,7 @@ test('the header names each setup step still to do as the command that runs it',
   // No sbx on PATH: the machine step is not done, and `flowline setup` is what runs it.
   const bare = execFileSync(process.execPath, [cli, 'status'], {
     cwd: p.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
-    env: { ...process.env, PATH: '/nonexistent', FACTORY_PROJECT: p.root, FACTORY_STATE: p.state },
+    env: { ...process.env, PATH: '/nonexistent', FACTORY_PROJECT: p.root, FACTORY_STATE: p.state, FACTORY_PI: join(p.root, 'bin/pi') },
   });
 
   assert.match(bare, /\nSetup: flowline setup, flowline setup acceptance, flowline setup docs\n/);

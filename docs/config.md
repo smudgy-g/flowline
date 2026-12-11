@@ -106,7 +106,7 @@ By default, fallbacks run on `usage-limit`, `rate-limit`, or `unavailable` error
 
 `~/.local/state/flowline/<project>/settings.json` holds what is yours rather than the team's: `models` (per role, the same shape as above) and `editor`, and nothing else. Each is a **local** override: where it sets a role's model, or an editor, that wins over `.factory/config.json`; where it leaves one out, the team's config stands. It sits in this machine's state folder, never in the repository, and its `models` are read afresh at every agent call, so a model changed here needs no board restart (a changed `editor` needs one, as the team's does). A `settings.json` that is not JSON, or that holds anything but those two settings, stops the commands that read it and names the file, as a bad `.factory/config.json` does.
 
-`flowline model <role> <provider/model>` names the scope it writes: `--team` writes `.factory/config.json` and `--local` writes `settings.json`. Without a flag it writes the team's config, as it always has, and says so when a local override for that role is in effect and will keep winning.
+`flowline model <role> <provider/model>` names the scope it writes: `--team` writes `.factory/config.json` and `--local` writes `settings.json`. Without a flag it writes the team's config, as it always has, and says so when a local override for that role is in effect and will keep winning. [`flowline setup models`](setup.md#sign-in-and-models) asks the same question in words for each model it writes.
 
 ## Write a first work item
 

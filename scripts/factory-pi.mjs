@@ -276,17 +276,21 @@ export async function promptWithFallback(session, instruction, policy, selectMod
   return model
 }
 
+/** Each role's models in effect as `provider/model`, primary first and fallbacks after, defaults included. */
+export function roleModels(policies = JSON.parse(process.env.FACTORY_MODEL_POLICIES ?? '{}'), roles = ['planner', 'coder', 'review']) {
+  return Object.fromEntries(roles.map(role => {
+    const policy = modelPolicy(policies[role], MODELS[role])
+    return [role, [policy.primary, ...policy.fallbacks].map(spec => modelSpec(spec).join('/'))]
+  }))
+}
+
 /** How each provider the item's roles may use is signed in on this host, read without any credential. */
 export async function providerAccess(policies = JSON.parse(process.env.FACTORY_MODEL_POLICIES ?? '{}'), roles = ['planner', 'coder', 'review']) {
   const dist = piDist()
   const sdk = await import(pathToFileURL(join(dist, 'index.js')).href)
   const { ReadOnlyAuthStorage } = await import(pathToFileURL(join(dist, 'core/auth-storage.js')).href)
   const runtime = await sdk.ModelRuntime.create({ credentials: new ReadOnlyAuthStorage(), refreshOnCreate: false })
-
-  const models = roles.flatMap(role => {
-    const policy = modelPolicy(policies[role], MODELS[role])
-    return [policy.primary, ...policy.fallbacks].map(spec => modelSpec(spec).join('/'))
-  })
+  const models = Object.values(roleModels(policies, roles)).flat()
 
   const providers = new Set(models.map(model => modelSpec(model)[0]))
 
@@ -408,6 +412,12 @@ export function ignoreCancelledStreams() {
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname)) {
   ignoreCancelledStreams()
-  ;(process.argv[2] === 'access' ? providerAccess(undefined, process.argv[3] && process.argv.slice(3)).then(access => process.stdout.write(JSON.stringify(access))) : main())
+  const roles = process.argv[3] && process.argv.slice(3)
+
+  const write = value => process.stdout.write(JSON.stringify(value))
+
+  ;(process.argv[2] === 'access' ? providerAccess(undefined, roles).then(write)
+    : process.argv[2] === 'role-models' ? Promise.resolve(write(roleModels(undefined, roles)))
+    : main())
     .catch(error => { console.error(error); process.exitCode = 1 })
 }

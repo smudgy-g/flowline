@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, symlinkSync, rmSync, writeFileSync,
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { authorizeTool, capOutput, coderSkills, deletePath, fallbackReason, loadFactoryResources, modelPolicy, MODELS, piDist, promptWithFallback, requireSkills, roleModel, runCheck } from './factory-pi.mjs'
+import { authorizeTool, capOutput, coderSkills, deletePath, fallbackReason, loadFactoryResources, modelPolicy, MODELS, piDist, promptWithFallback, requireSkills, roleModel, roleModels, runCheck } from './factory-pi.mjs'
 
 test('Pi SDK resolves from Flowline\'s own install', () => {
   assert.equal(piDist(), realpathSync(join(import.meta.dirname, '../node_modules/@earendil-works/pi-coding-agent/dist')))
@@ -128,6 +128,13 @@ test('provider limits and outages are classified without treating bad credential
 test('the setup agent defaults to the planner model its login is checked for', () => {
   assert.equal(roleModel('setup'), MODELS.planner)
   assert.equal(roleModel('coder'), MODELS.coder)
+})
+
+test('each role\'s models in effect name their provider, fallbacks and defaults included', () => {
+  assert.deepEqual(roleModels({ planner: { primary: 'anthropic/one', fallbacks: ['two'] } }, ['planner', 'tester']), {
+    planner: ['anthropic/one', 'openai-codex/two'],
+    tester: [`openai-codex/${MODELS.tester}`],
+  })
 })
 
 test('fallback walks configured models only for selected provider errors and keeps the session', async () => {
