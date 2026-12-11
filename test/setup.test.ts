@@ -20,16 +20,21 @@ test('setup ignores only local assets and claims, without overwriting existing i
   await mkdir(bin);
   await writeFile(join(bin, 'sbx'), '#!/bin/sh\nexit 1\n');
   await chmod(join(bin, 'sbx'), 0o755);
+  // A stand-in for Pi: no provider is signed in, and no real login is read.
+  await writeFile(join(bin, 'pi'), '#!/bin/sh\necho \'[{"provider":"anthropic","models":["anthropic/claude-opus-5-5"]}]\'\n');
+  await chmod(join(bin, 'pi'), 0o755);
 
   const setup = (env: Record<string, string> = {}) => execFileSync(process.execPath, [cli, 'setup'], {
-    cwd: root, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C', HOME: root, PATH: `${bin}:${process.env.PATH}`, ...env },
+    cwd: root, encoding: 'utf8',
+    env: { ...process.env, LC_ALL: 'C', HOME: root, PATH: `${bin}:${process.env.PATH}`, FACTORY_PI: join(bin, 'pi'), ...env },
   });
 
   const output = setup();
   assert.match(output, /✗ sbx is installed[^]*✗ sbx has a deny-all network policy[^]*✓ \.factory\/config\.json \(base branch "main"\)/, 'the machine step reports, then the project step writes');
   assert.match(output, /✗ origin\/main is reachable without a prompt\nfatal: 'origin' does not appear/);
-  assert.match(output, /Not offering setup sandbox, acceptance and docs/);
-  assert.match(output, /\nNext\nCommit and push to main \(runs read origin\/main\):\n  \.factory\/\.gitignore\n  \.factory\/config\.json\nflowline setup sandbox\nflowline setup acceptance\nflowline setup docs\nflowline server start\n/);
+  assert.match(output, /Not offering setup sandbox, acceptance and docs/, 'only the steps that need a checkout of origin are held back');
+  assert.match(output, /Skipped setup models\./, 'the sign-in step needs no origin, so it is still offered');
+  assert.match(output, /\nNext\nCommit and push to main \(runs read origin\/main\):\n  \.factory\/\.gitignore\n  \.factory\/config\.json\nflowline setup models\nflowline setup sandbox\nflowline setup acceptance\nflowline setup docs\nflowline server start\n/);
   assert.match(output, /Guide: https:\/\/github\.com\/smudgy-g\/flowline\/blob\/main\/docs\/config\.md/);
   assert.match(output, /Installed guide: .*docs\/config\.md/);
   assert.deepEqual(JSON.parse(await readFile(join(root, '.factory/config.json'), 'utf8')).tracker, { command: ['local'] });

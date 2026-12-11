@@ -15,7 +15,7 @@ export async function boardLine() {
 export async function statusHeader(root = projectRoot) {
   const toDo = [
     ...new Set(
-      setupStatus(root)
+      (await setupStatus(root))
         .filter((step) => !step.done)
         .map((step) => step.command),
     ),

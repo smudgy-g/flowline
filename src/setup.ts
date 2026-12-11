@@ -1,6 +1,6 @@
 // `flowline setup`: turn the repository you are standing in into a project this factory can work on. It writes
 // `.factory/`, never anything else, and refuses rather than overwrite what is already there. Then it offers the
-// steps that need an agent (`setup sandbox`, `acceptance`, `docs`), each also a command of its own.
+// steps it offers rather than runs (`setup models`, `sandbox`, `acceptance`, `docs`), each also a command of its own.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -12,13 +12,14 @@ import { gitHint, promptlessGit } from "./worktree-git.ts";
 
 const installRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** `command`: what runs this step on its own. `needs`: the step this one builds on, if any. `needsOrigin`: it works on a checkout of origin/<base>. */
+/** `command`: what runs this step on its own. `needs`: the step this one builds on, if any. `offered`: `flowline setup` asks before running it, rather than running it itself. `needsOrigin`: it works on a checkout of origin/<base>. */
 export type Step = {
   name: string;
   command: string;
   needs?: string;
+  offered?: boolean;
   needsOrigin?: boolean;
-  done(): boolean;
+  done(): boolean | Promise<boolean>;
   run(): Promise<void>;
 };
 
@@ -51,8 +52,18 @@ const steps = (root: string, base: string): Step[] => {
       run: () => writeProject(root, base),
     },
     {
+      name: "models",
+      command: "flowline setup models",
+      offered: true,
+      done: async () =>
+        existsSync(join(root, ".factory/config.json")) &&
+        (await import("./sign-in.ts")).modelProvidersSignedIn(),
+      run: async () => (await import("./sign-in.ts")).setupModels(),
+    },
+    {
       name: "sandbox",
       command: "flowline setup sandbox",
+      offered: true,
       needsOrigin: true,
       // commands.setup is set, and every script it names is there.
       done: () => {
@@ -78,6 +89,7 @@ const steps = (root: string, base: string): Step[] => {
       name: "acceptance",
       command: "flowline setup acceptance",
       needs: "sandbox",
+      offered: true,
       needsOrigin: true,
       done: () => existsSync(join(root, ".factory/acceptance/run.sh")),
       run: async () => (await later()).setupAcceptance(),
@@ -85,6 +97,7 @@ const steps = (root: string, base: string): Step[] => {
     {
       name: "docs",
       command: "flowline setup docs",
+      offered: true,
       needsOrigin: true,
       done: () => existsSync(join(root, ".factory/docs/primitives.yaml")),
       run: async () => (await later()).setupDocs(),
@@ -93,11 +106,13 @@ const steps = (root: string, base: string): Step[] => {
 };
 
 export const setupStatus = (root: string) =>
-  steps(root, currentBranch(root) ?? "main").map((step) => ({
-    name: step.name,
-    command: step.command,
-    done: step.done(),
-  }));
+  Promise.all(
+    steps(root, currentBranch(root) ?? "main").map(async (step) => ({
+      name: step.name,
+      command: step.command,
+      done: await step.done(),
+    })),
+  );
 
 /**
  * Offers each step that is not done, in order (`ask` says yes for `--yes`). A step that ran but is still not done,
@@ -110,7 +125,7 @@ export async function runSteps(
   const failed = new Set<string>();
 
   for (const step of list) {
-    if (step.done()) {
+    if (await step.done()) {
       ok(`setup ${step.name}: already done`);
       continue;
     }
@@ -128,7 +143,7 @@ export async function runSteps(
 
     await step.run();
 
-    if (!step.done()) failed.add(step.name);
+    if (!(await step.done())) failed.add(step.name);
   }
 }
 
@@ -195,9 +210,9 @@ export async function setup(baseArg?: string) {
 
   const base = baseArg ?? currentBranch(root) ?? "main";
   const list = steps(root, base);
-  const originGated = list.filter((step) => step.needsOrigin);
+  const offered = list.filter((step) => step.offered);
 
-  for (const step of list) if (!step.needsOrigin) await step.run();
+  for (const step of list) if (!step.offered) await step.run();
 
   const unreachable = reach(root, base);
 
@@ -207,12 +222,17 @@ export async function setup(baseArg?: string) {
 
   if (unreachable)
     info(
-      `Not offering setup ${new Intl.ListFormat("en-GB").format(originGated.map((step) => step.name))}: each works on a checkout of origin/${base}. Fix origin, then run \`flowline setup\` again.`,
+      `Not offering setup ${new Intl.ListFormat("en-GB").format(offered.filter((step) => step.needsOrigin).map((step) => step.name))}: each works on a checkout of origin/${base}. Fix origin, then run \`flowline setup\` again.`,
     );
-  else await runSteps(originGated);
+
+  await runSteps(
+    unreachable ? offered.filter((step) => !step.needsOrigin) : offered,
+  );
 
   const commit = changed(root);
-  const pending = originGated.filter((step) => !step.done());
+  const pending: Step[] = [];
+
+  for (const step of offered) if (!(await step.done())) pending.push(step);
 
   note(
     [

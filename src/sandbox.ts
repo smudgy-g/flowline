@@ -98,7 +98,11 @@ export type Access = {
   source?: string;
 };
 
-export function signedIn(access: (Access | { provider: string; kind?: undefined; models?: string[] })[]) {
+export type ProviderAccess =
+  | Access
+  | { provider: string; kind?: undefined; models?: string[] };
+
+export function signedIn(access: ProviderAccess[]) {
   const missing = access.flatMap((a) => (a.kind ? [] : [a.models?.length ? `${a.provider} (${a.models.join(", ")})` : a.provider]));
 
   if (missing.length)

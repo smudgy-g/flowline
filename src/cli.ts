@@ -4,6 +4,8 @@
 //
 //   flowline setup [--yes]                prepare this repository: .factory/, machine checks, then offers each
 //                                         setup step below not yet done (--yes runs them and writes, no questions)
+//   flowline setup models [--model <role>=<provider/model>]   sign in to the providers the models in effect use,
+//                                         and choose a model per role; `flowline setup agents` runs the same step
 //   flowline setup sandbox                an agent proposes the sandbox setup; tried in a sandbox, written if you agree
 //   flowline setup acceptance             the same for offline acceptance: a staging script and a starter adapter
 //   flowline setup docs                   an agent proposes .factory/docs/primitives.yaml and context.yaml; written if you agree
@@ -140,6 +142,7 @@ async function main() {
       diff: { type: "boolean" },
       port: { type: "string" },
       yes: { type: "boolean" },
+      model: { type: "string", multiple: true },
       attach: { type: "boolean", short: "a" },
       all: { type: "boolean" },
       team: { type: "boolean" },
@@ -152,6 +155,9 @@ async function main() {
   // `setup` is the one command that runs before a project is configured, so nothing that reads the config may be
   // imported until after it: every import below is deferred for that reason.
   if (command === "setup" && values.yes) (await import("./ui.ts")).assumeYes();
+
+  if (command === "setup" && (issueArg === "models" || issueArg === "agents"))
+    return (await import("./sign-in.ts")).setupModels({ models: values.model });
 
   if (command === "setup" && issueArg === "sandbox")
     return (await import("./sandbox-setup.ts")).setupSandbox();

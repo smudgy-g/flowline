@@ -1,0 +1,226 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  currentModels,
+  installRoot,
+  type ModelRole,
+  setModel,
+  settingsFile,
+} from "./config.ts";
+import { type ProviderAccess, signedIn } from "./sandbox.ts";
+import {
+  choose,
+  fail,
+  info,
+  interactive,
+  intro,
+  ok,
+  outro,
+  warn,
+  yesNo,
+} from "./ui.ts";
+
+const ROLES: ModelRole[] = ["planner", "coder", "review", "tester"];
+const HELPER_COMMANDS = ["access", "role-models"];
+
+type Questions = {
+  model(role: ModelRole, choices: string[]): Promise<string | undefined>;
+  scope(
+    role: ModelRole,
+    model: string,
+  ): Promise<"team" | "local" | undefined>;
+};
+
+function piCommand(args: string[]): [string, string[]] {
+  const standIn = process.env.FACTORY_PI;
+
+  if (standIn) return [standIn, args];
+
+  const program = HELPER_COMMANDS.includes(args[0])
+    ? join(installRoot, "scripts/factory-pi.mjs")
+    : fileURLToPath(
+        new URL(
+          "bundle/cli.js",
+          import.meta.resolve("@earendil-works/pi-coding-agent"),
+        ),
+      );
+
+  return [process.execPath, [program, ...args]];
+}
+
+function piRead(args: string[]) {
+  const [command, argv] = piCommand(args);
+
+  return execFileSync(command, argv, {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      FACTORY_MODEL_POLICIES: JSON.stringify(currentModels()),
+    },
+    stdio: ["ignore", "pipe", "ignore"],
+    timeout: 120_000,
+  });
+}
+
+const providerLogins = (): ProviderAccess[] =>
+  JSON.parse(piRead(["access", ...ROLES]));
+
+const roleModels = (): Record<ModelRole, string[]> =>
+  JSON.parse(piRead(["role-models", ...ROLES]));
+
+export function parseModelTable(listed: string) {
+  return listed
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/))
+    .filter(
+      (cells) =>
+        cells.length >= 6 &&
+        /^(?:yes|no)$/.test(cells.at(-1)!) &&
+        /^(?:yes|no)$/.test(cells.at(-2)!),
+    )
+    .map(([provider, model]) => `${provider}/${model}`);
+}
+
+function loginProblem(logins: ProviderAccess[]) {
+  try {
+    signedIn(logins);
+    return undefined;
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
+export function modelProvidersSignedIn() {
+  try {
+    return !loginProblem(providerLogins());
+  } catch {
+    return false;
+  }
+}
+
+const prompts: Questions = {
+  model: (role, choices) =>
+    choose(
+      `Which model should ${role} use?`,
+      choices.map((model) => ({ value: model, label: model })),
+    ),
+  scope: (role, model) =>
+    choose(`Set ${role} to ${model} for`, [
+      { value: "team" as const, label: "the team", hint: ".factory/config.json" },
+      {
+        value: "local" as const,
+        label: "this machine only",
+        hint: settingsFile,
+      },
+    ]),
+};
+
+const where = (scope: "team" | "local") =>
+  scope === "local" ? settingsFile : ".factory/config.json";
+
+function assignment(flag: string): [ModelRole, string] {
+  const [role, model] = flag.split("=");
+
+  if (!ROLES.includes(role as ModelRole) || !model)
+    throw new Error(
+      `Usage: flowline setup models --model <${ROLES.join("|")}>=<provider/model>`,
+    );
+
+  return [role as ModelRole, model];
+}
+
+export const rolesWithoutLogin = (
+  used: Record<string, string[]>,
+  missing: string[],
+) =>
+  ROLES.filter((role) =>
+    used[role]?.some((model) => missing.includes(model.split("/")[0])),
+  );
+
+export async function chooseModels(
+  roles: ModelRole[],
+  choices: string[],
+  questions: Questions = prompts,
+) {
+  for (const role of roles) {
+    const model = await questions.model(role, choices);
+
+    if (!model) continue;
+
+    const scope = await questions.scope(role, model);
+
+    if (!scope) continue;
+
+    await setModel(role, model, scope);
+    ok(`${role}: ${model} (${where(scope)})`);
+  }
+}
+
+export async function setupModels({
+  models = [],
+}: { models?: string[] } = {}) {
+  intro("flowline setup models");
+
+  for (const flag of models) {
+    const [role, model] = assignment(flag);
+    await setModel(role, model);
+    ok(`${role}: ${model} (${where("team")})`);
+  }
+
+  let logins = providerLogins();
+
+  const missing = () =>
+    logins.filter((login) => !login.kind).map((login) => login.provider);
+
+  for (const provider of missing()) {
+    const login = `flowline pi auth login ${provider}`;
+
+    if (interactive() && (await yesNo(`Sign in to ${provider} now? (${login})`)))
+      signIn(provider);
+    else info(`${provider} needs a login: run \`${login}\`.`);
+  }
+
+  if (missing().length) logins = providerLogins();
+
+  if (missing().length && interactive()) {
+    const choices = parseModelTable(piRead(["--list-models"]));
+
+    if (!choices.length)
+      warn(
+        "Pi lists no models you can use: sign in to a provider with `flowline pi auth login <provider>`.",
+      );
+    else {
+      await chooseModels(rolesWithoutLogin(roleModels(), missing()), choices);
+      logins = providerLogins();
+    }
+  }
+
+  if (!logins.length)
+    warn(
+      "Pi names no provider for the models in effect: choose one with `flowline model <role> <provider/model>`.",
+    );
+
+  for (const login of logins)
+    if (login.kind) ok(`${login.provider}: signed in`);
+    else
+      fail(
+        `${login.provider}: no login for ${(login.models ?? []).join(", ")}`,
+      );
+
+  const problem = loginProblem(logins);
+
+  outro(
+    problem ??
+      (logins.length
+        ? "Signed in to every provider the models in effect use."
+        : "No model in effect names a provider: nothing to sign in to."),
+  );
+}
+
+function signIn(provider: string) {
+  const [command, argv] = piCommand(["auth", "login", provider]);
+  const { status } = spawnSync(command, argv, { stdio: "inherit" });
+
+  if (status !== 0) fail(`flowline pi auth login ${provider} did not finish`);
+}
