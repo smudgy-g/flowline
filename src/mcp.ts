@@ -67,7 +67,9 @@ async function runOf(id: string) {
 
   const runs = await import("./runs.ts");
   // The board process may hold the same database open: libsql sets WAL and a busy timeout, and this only reads.
-  factory ??= runs.createFactory(realOps, (await import("./database.ts")).databaseUrl);
+  opening ??= (async () =>
+    runs.createFactory(realOps, (await import("./database.ts")).databaseUrl))();
+  const factory = await opening;
   const runId = runs.runIdFor(id);
   const v = await runs.view(factory, runId);
 
@@ -80,7 +82,7 @@ async function runOf(id: string) {
   };
 }
 
-let factory: import("./runs.ts").Factory | undefined;
+let opening: Promise<import("./runs.ts").Factory> | undefined;
 
 /**
  * Sends an action to the running board, as its card does: the run lives in the board process, so only the board

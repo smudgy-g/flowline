@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import test from "node:test";
 
 // The project's base branch holds one ADR, a catalog, a glossary and what each retired.
@@ -31,7 +32,7 @@ git("init", "-qb", "main");
 git("add", ".factory");
 git("commit", "-qm", "docs");
 
-const { handle, using } = await import("../src/mcp.ts");
+const { handle, serve, using } = await import("../src/mcp.ts");
 const { trackerClient } = await import("../src/tracker.ts");
 
 const call = async (name: string, args: object) =>
@@ -280,4 +281,61 @@ test("read_item shows the planner's check of a given plan: its questions, or rea
 
   using.runOf = waitingWith({ blocking: [], minor: [] });
   assert.match((await call("read_item", { id: "speed" })).result.content[0].text, /The planner's check: ready\./);
+});
+
+test("serve answers overlapping requests as each finishes, every reply carrying its own id", { timeout: 10_000 }, async () => {
+  let unblock!: () => void;
+  const blocked = new Promise<void>((resolve) => (unblock = resolve));
+
+  using.tracker = trackerClient(async (argv) => {
+    if (argv[1] === "slow") await blocked;
+
+    return JSON.stringify(ITEM);
+  });
+  using.runOf = async () => null;
+
+  const stdin = new Readable({ read() {} });
+
+  for (const id of ["slow", "quick"])
+    stdin.push(`${JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "read_item", arguments: { id } } })}\n`);
+
+  stdin.push(null);
+
+  const replies: { id: string; result: { content: { text: string }[] } }[] = [];
+  let replied: (() => void) | undefined;
+  const nextReply = () => new Promise<void>((resolve) => (replied = resolve));
+  const stdinWas = Object.getOwnPropertyDescriptor(process, "stdin")!;
+  const writeWas = process.stdout.write;
+  const logWas = console.log;
+
+  Object.defineProperty(process, "stdin", { value: stdin, configurable: true });
+
+  process.stdout.write = ((...args: Parameters<typeof writeWas>) => {
+    const [line] = args;
+
+    if (typeof line !== "string" || !line.startsWith('{"jsonrpc"')) return writeWas.apply(process.stdout, args);
+
+    replies.push(JSON.parse(line));
+    replied?.();
+    return true;
+  }) as typeof writeWas;
+
+  try {
+    const quick = nextReply();
+    await serve();
+    await quick;
+
+    assert.deepEqual(replies.map((r) => r.id), ["quick"], "the second request is answered while the first is still running");
+
+    const slow = nextReply();
+    unblock();
+    await slow;
+  } finally {
+    Object.defineProperty(process, "stdin", stdinWas);
+    process.stdout.write = writeWas;
+    console.log = logWas;
+  }
+
+  assert.deepEqual(replies.map((r) => r.id), ["quick", "slow"]);
+  assert.ok(replies.every((r) => r.result.content[0].text.startsWith("# Speed (speed)")));
 });
