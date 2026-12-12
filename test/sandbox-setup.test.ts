@@ -8,7 +8,9 @@ import test from 'node:test';
 import './workflow-profile.ts';
 import { projectRoot, stateRoot } from '../src/config.ts';
 import { overlayFactory } from '../src/ops.ts';
-import { addSection, blockedHosts, changesSummary, docsSummary, excerpt, FLOWLINE_SECTION, instructionsFile, merge, mergeAcceptance, setupDocs, setupFreshness, setupSandbox, stage, tryProposal, trySetup, withSection } from '../src/sandbox-setup.ts';
+import { addSection, blockedHosts, changesSummary, docsSummary, excerpt, FLOWLINE_SECTION, instructionsFile, merge, mergeAcceptance, reportTemplate, setupDocs, setupFreshness, setupSandbox, stage, tryProposal, trySetup, withSection } from '../src/sandbox-setup.ts';
+import { MissingSecrets } from '../src/sandbox.ts';
+import { runSteps, type Step } from '../src/setup.ts';
 
 const profile = {
   base: 'main', paths: { tests: ['test/**'] },
@@ -430,4 +432,39 @@ test('setup sandbox allows blocked hosts itself and tries again without the agen
   assert.equal(execs, 6);
   assert.equal(full, '', 'nothing offered');
   assert.deepEqual(JSON.parse(await readFile(join(stateRoot, 'sandbox-setup/.factory/sandbox-proposal.json'), 'utf8')).allowlist, ['registry.npmjs.org']);
+});
+
+test('with setup secrets declined, setup sandbox says the template waits for the secret rather than stopping setup', async (t) => {
+  const logs: string[] = [];
+  t.mock.method(console, 'log', (line: string) => logs.push(line));
+
+  let written = false;
+
+  const steps: Step[] = [
+    {
+      name: 'secrets', command: 'flowline setup secrets', doneWhen: 'every secret the config declares has a value on this machine', offered: true,
+      done: () => false, run: async () => {},
+    },
+    {
+      name: 'sandbox', command: 'flowline setup sandbox', doneWhen: 'commands.setup is set, and every script it names is there', needs: 'secrets', offered: true,
+      done: () => written,
+      run: async () => {
+        written = true;
+        await reportTemplate(async () => { throw new MissingSecrets(['SUPABASE_KEY']); });
+      },
+    },
+  ];
+
+  await runSteps(steps, async (question) => !question.includes('secrets'));
+
+  assert.match(logs.join('\n'), /Skipped setup secrets\./);
+  assert.match(logs.join('\n'), /No sandbox template yet: this machine has no value for SUPABASE_KEY\. Run `flowline setup secrets`, then `flowline setup sandbox` again\./);
+
+  const pending: string[] = [];
+  for (const step of steps) if (!(await step.done())) pending.push(step.command);
+  assert.deepEqual(pending, ['flowline setup secrets'], 'setup reaches its Next list, which still names the step');
+
+  logs.length = 0;
+  await reportTemplate(async () => { throw Error('sbx is not running'); });
+  assert.deepEqual(logs, ['No sandbox template yet: sbx is not running'], 'any other failure is reported too');
 });

@@ -238,6 +238,17 @@ export function secretStatus(
   );
 }
 
+export class MissingSecrets extends Error {
+  names: string[];
+
+  constructor(names: string[]) {
+    super(
+      `.factory/config.json declares the project secret${names.length > 1 ? "s" : ""} ${names.join(", ")}, which this machine has no value for. Run ${names.map((n) => `\`flowline secret set ${n}\``).join(", ")}, then retry.`,
+    );
+    this.names = names;
+  }
+}
+
 export type SandboxSecret = {
   hosts: string[];
   placeholder: string;
@@ -257,10 +268,7 @@ export async function projectSecrets(
   const resolved = await status(declared.map(([name]) => name));
   const missing = resolved.filter((s) => !s.resolved).map((s) => s.name);
 
-  if (missing.length)
-    throw Error(
-      `.factory/config.json declares the project secret${missing.length > 1 ? "s" : ""} ${missing.join(", ")}, which this machine has no value for. Run ${missing.map((n) => `\`flowline secret set ${n}\``).join(", ")}, then retry.`,
-    );
+  if (missing.length) throw new MissingSecrets(missing);
 
   return declared.map(([name, secret], i) => ({
     hosts: secret.hosts,

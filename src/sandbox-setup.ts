@@ -22,7 +22,7 @@ import {
   stateRoot,
 } from "./config.ts";
 import { SHELL_KIT } from "./kit.ts";
-import { sandboxClient } from "./sandbox.ts";
+import { MissingSecrets, sandboxClient } from "./sandbox.ts";
 import {
   offlineAcceptance,
   projectTemplate,
@@ -628,7 +628,19 @@ export async function setupSandbox(deps?: Deps, kit?: string) {
     return info("The first item builds the sandbox template once this setup is pushed.");
   }
 
-  info(`Sandbox template: ${await projectTemplate()}`);
+  await reportTemplate();
+}
+
+export async function reportTemplate(build = projectTemplate) {
+  try {
+    info(`Sandbox template: ${await build()}`);
+  } catch (error) {
+    info(
+      error instanceof MissingSecrets
+        ? `No sandbox template yet: this machine has no value for ${error.names.join(", ")}. Run \`flowline setup secrets\`, then \`flowline setup sandbox\` again.`
+        : `No sandbox template yet: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 }
 
 /** The proposed catalog must parse; nothing runs. */

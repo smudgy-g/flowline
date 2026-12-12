@@ -133,7 +133,8 @@ export function credentialStores(
     {
       id: "PowerShell SecretManagement",
       probe: powershell("if (-not (Get-SecretVault)) { exit 1 }"),
-      lookup: powershell(`[Console]::Out.Write((Get-Secret -Name ${key} -AsPlainText))`),
+      // Without -ErrorAction Stop a missing secret is a non-terminating error: pwsh exits 0 and the value reads as empty.
+      lookup: powershell(`[Console]::Out.Write((Get-Secret -Name ${key} -AsPlainText -ErrorAction Stop))`),
       save: savedOnStdin(powershell(`Set-Secret -Name ${key} -Secret ([Console]::In.ReadToEnd())`)),
       forget: powershell(`Get-SecretInfo -Name ${key} | Remove-Secret`),
     },

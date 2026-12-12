@@ -26,7 +26,7 @@ test('each store has a lookup command that prints the value and nothing else, wi
     ['pass', 'show', 'flowline-shop-ab12cd34/SUPABASE_KEY'],
     ['secret-tool', 'lookup', 'service', 'flowline-shop-ab12cd34', 'account', 'SUPABASE_KEY'],
     ['security', 'find-generic-password', '-w', '-s', 'flowline-shop-ab12cd34', '-a', 'SUPABASE_KEY'],
-    ['pwsh', '-NoProfile', '-NonInteractive', '-Command', '[Console]::Out.Write((Get-Secret -Name flowline-shop-ab12cd34-SUPABASE_KEY -AsPlainText))'],
+    ['pwsh', '-NoProfile', '-NonInteractive', '-Command', '[Console]::Out.Write((Get-Secret -Name flowline-shop-ab12cd34-SUPABASE_KEY -AsPlainText -ErrorAction Stop))'],
   ]);
   assert.deepEqual(stores('GH_TOKEN', ['github.com'])[2].lookup, ['gh', 'auth', 'token']);
   assert.deepEqual(stores('KEY', [], 'Team Vault')[0].lookup.at(-1), 'op://Team Vault/flowline-shop-ab12cd34-KEY/password');
