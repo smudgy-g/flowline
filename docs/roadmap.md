@@ -6,10 +6,9 @@ Ideas and agreed work, not supported features or a delivery promise. Flowline cu
 
 Agreed, in this order.
 
-1. **Guided setup:** `flowline setup` runs every step in order and stops only where it needs you. [Spec](specs/guided-setup.md).
-2. **A command run from a task worktree:** the worktree looks like the project, so the command silently uses a state folder of its own and finds nothing ([limit](limits.md#setup)). [Spec](specs/commands-in-a-worktree.md), nothing decided yet.
-3. **`flowline mcp` finds its own board, or none:** with no board of this project's own, it falls back to port 4111, which may be another project's board ([limit](limits.md#board)). [Spec](specs/mcp-finds-its-board.md), nothing decided yet.
-4. **Replace Mastra with a small step runner:** a proposal, not yet gone through. Flowline uses only Mastra's workflows (steps in order, a step that waits for a human and resumes after a restart), its storage for run snapshots, and its API route registry, about 107 MB of dependencies. The board's HTTP server is already Flowline's own Hono. A runner of a few hundred lines in `runs.ts` would replace it, keeping the step code and the `runs.ts` functions the tests drive (`createFactory`, `start`, `resume`, `view`).
+1. **A command run from a task worktree:** the worktree looks like the project, so the command silently uses a state folder of its own and finds nothing ([limit](limits.md#setup)). [Spec](specs/commands-in-a-worktree.md), nothing decided yet.
+2. **`flowline mcp` finds its own board, or none:** with no board of this project's own, it falls back to port 4111, which may be another project's board ([limit](limits.md#board)). [Spec](specs/mcp-finds-its-board.md), nothing decided yet.
+3. **Replace Mastra with a small step runner:** a proposal, not yet gone through. Flowline uses only Mastra's workflows (steps in order, a step that waits for a human and resumes after a restart), its storage for run snapshots, and its API route registry, about 107 MB of dependencies. The board's HTTP server is already Flowline's own Hono. A runner of a few hundred lines in `runs.ts` would replace it, keeping the step code and the `runs.ts` functions the tests drive (`createFactory`, `start`, `resume`, `view`).
 
    It only goes ahead if observability and control come out at least as good as they are now. The conditions, which are what the tests already assert: one run per work item, a run that survives a restart of the machine, and a view of a run that says which step is running, waiting or failed, since when, what it waits for, and why it failed. A runner can go further than Mastra does here, because the record is ours: an append-only row per step boundary (run, step, status, time, payload) in the same SQLite file, readable without Flowline, and an OpenTelemetry span per step for anyone who wants one.
 
@@ -23,7 +22,7 @@ These ideas are easy to confuse with each other, so the layers are named here an
 
 | Layer | Today | Candidates | Idea |
 | --- | --- | --- | --- |
-| Lane orchestration: steps in order, approvals, suspend and resume | Mastra, in `runs.ts` | a small runner, LangGraph | [Next, 4](#next) |
+| Lane orchestration: steps in order, approvals, suspend and resume | Mastra, in `runs.ts` | a small runner, LangGraph | [Next, 3](#next) |
 | Ownership: who drives a work item, and where its state lives | whichever process called `start()`; a snapshot in SQLite | an actor per work item, local object or Durable Object | [The octopus model](#the-octopus-model) |
 | Agent harness: the coding loop, its tools, its context | Pi, wrapped by `ops.ts` | Claude Code, Codex, opencode, Deep Agents | [Bring your own harness](#bring-your-own-agent-harness) |
 
@@ -93,7 +92,7 @@ Worth doing in that order. The first removes real code, and it is the one that m
 
 ## Ideas
 
-- **Settings for this machine, beside the project's:** personal choices in `~/.local/state/flowline/<project>/settings.json`, layered over `.factory/config.json`. The first version (models and editor, in the state folder) is part of guided setup; a board settings page and other settings are ideas.
+- **More of this machine's settings:** `models` and `editor` in `~/.local/state/flowline/<project>/settings.json` are built ([how](config.md#this-machines-settings)); a board settings page, the board showing a local override as `flowline status` does, and settings beyond those two are ideas.
 - **More board pages, then a front-end framework:** settings, docs and friction pages, then perhaps Vite for the front end with Hono kept for the server. Every `/api` route is open to whoever reaches the port today, so a page that changes what the factory runs needs authentication, or a check that the request comes from this machine, before it ships.
 - **The rest of the design canvas:** the parts left out of the restyle because they are new behaviour.
 - **Find a running board without its record:** `flowline server start` and `stop` know a board only through `board.json`; when that is gone they could find this project's board by asking its ports.
