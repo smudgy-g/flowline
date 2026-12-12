@@ -6,6 +6,7 @@
 //                                         setup step below not yet done (--yes runs them and writes, no questions)
 //   flowline setup models [--model <role>=<provider/model>]   sign in to the providers the models in effect use,
 //                                         and choose a model per role; `flowline setup agents` runs the same step
+//   flowline setup secrets                store this machine's value for each secret .factory/config.json declares
 //   flowline setup sandbox                an agent proposes the sandbox setup; tried in a sandbox, written if you agree
 //   flowline setup acceptance             the same for offline acceptance: a staging script and a starter adapter
 //   flowline setup docs                   an agent proposes .factory/docs/primitives.yaml and context.yaml; written if you agree
@@ -158,6 +159,9 @@ async function main() {
 
   if (command === "setup" && (issueArg === "models" || issueArg === "agents"))
     return (await import("./sign-in.ts")).setupModels({ models: values.model });
+
+  if (command === "setup" && issueArg === "secrets")
+    return (await import("./secrets.ts")).setupSecrets();
 
   if (command === "setup" && issueArg === "sandbox")
     return (await import("./sandbox-setup.ts")).setupSandbox();

@@ -83,7 +83,7 @@ The key is the environment variable's name: upper case, digits and underscores. 
 
 Inside the sandbox the environment variable holds a placeholder, not the value; the host's proxy swaps the real one into requests to the declared hosts as they leave. An agent in the item's sandbox cannot read the value, but it can spend it: requests it makes to those hosts are swapped like any other. That is the cost of the coder's `check` running the project's real tests.
 
-A declaration is committed, hand-edited, reviewed team config, like `sandbox.allowlist`: no command writes it, and an undeclared secret reaches nothing. The value never comes from the repository, only from the machine the factory runs on: [`flowline secret set <NAME>`](setup.md#a-project-secrets-value-on-this-machine). A declared secret this machine has no value for stops the sandbox before it is created, naming the secret and that command, rather than failing later inside the project's tests with an unexplained 401.
+A declaration is committed, hand-edited, reviewed team config, like `sandbox.allowlist`: no command writes it, and an undeclared secret reaches nothing. The value never comes from the repository, only from the machine the factory runs on: [`flowline secret set <NAME>`](setup.md#a-project-secrets-value-on-this-machine), or `flowline setup secrets`, which asks for each declared secret still without a value there. A declared secret this machine has no value for stops the sandbox before it is created, naming the secret and that command, rather than failing later inside the project's tests with an unexplained 401.
 
 ## Choose models and fallbacks
 

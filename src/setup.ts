@@ -62,6 +62,17 @@ const steps = (root: string, base: string): Step[] => {
       run: async () => (await import("./sign-in.ts")).setupModels(),
     },
     {
+      name: "secrets",
+      command: "flowline setup secrets",
+      offered: true,
+      done: async () =>
+        existsSync(join(root, ".factory/config.json")) &&
+        (await (await import("./sandbox.ts")).secretStatus()).every(
+          (secret) => secret.resolved,
+        ),
+      run: async () => (await import("./secrets.ts")).setupSecrets(),
+    },
+    {
       name: "sandbox",
       command: "flowline setup sandbox",
       offered: true,

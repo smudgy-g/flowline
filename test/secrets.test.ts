@@ -7,7 +7,7 @@ import test from 'node:test';
 import { stateRoot } from '../src/config.ts';
 import type { Run } from '../src/credential-store.ts';
 import { secretCommand, secretStatus } from '../src/sandbox.ts';
-import { listSecrets, readSecret, removeSecret, setSecret } from '../src/secrets.ts';
+import { listSecrets, readSecret, removeSecret, setSecret, setupSecrets } from '../src/secrets.ts';
 
 const declared = { hosts: ['api.supabase.co'], sandboxes: ['item' as const] };
 const service = `flowline-${basename(stateRoot)}`;
@@ -64,8 +64,8 @@ test('set puts the typed value in the store found here and records its lookup co
 
   const listed = capture(t);
   const status = async (names: string[]) => names.map(name => ({ name, command: secretCommand(name), resolved: name === 'SUPABASE_KEY' }));
-  await listSecrets({ SUPABASE_KEY: declared, STRIPE_KEY: declared }, status);
 
+  assert.deepEqual(await listSecrets({ SUPABASE_KEY: declared, STRIPE_KEY: declared }, status), ['STRIPE_KEY'], 'the ✗ names are what a caller has to ask about');
   assert.deepEqual(listed, [
     `  ✓ SUPABASE_KEY: secret-tool lookup service ${service} account SUPABASE_KEY`,
     `  ✗ STRIPE_KEY: ${fallback}`,
@@ -75,6 +75,17 @@ test('set puts the typed value in the store found here and records its lookup co
   await removeSecret('SUPABASE_KEY', declared, libsecret);
   assert.equal(kept.has('SUPABASE_KEY'), false);
   assert.deepEqual(await recorded(), {});
+});
+
+test('the setup step on a project that declares no secrets asks nothing and says so', async t => {
+  const said = capture(t);
+  await setupSecrets();
+
+  assert.deepEqual(said, [
+    'flowline setup secrets',
+    'No project secrets declared: add them under "secrets" in .factory/config.json.',
+    'This project declares no secrets, so there is nothing to store.',
+  ]);
 });
 
 test('a store that gives back something other than what was stored keeps nothing', async t => {

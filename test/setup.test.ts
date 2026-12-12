@@ -34,6 +34,7 @@ test('setup ignores only local assets and claims, without overwriting existing i
   assert.match(output, /✗ origin\/main is reachable without a prompt\nfatal: 'origin' does not appear/);
   assert.match(output, /Not offering setup sandbox, acceptance and docs/, 'only the steps that need a checkout of origin are held back');
   assert.match(output, /Skipped setup models\./, 'the sign-in step needs no origin, so it is still offered');
+  assert.match(output, /✓ setup secrets: already done/, 'a project that declares no secrets has nothing to store');
   assert.match(output, /\nNext\nCommit and push to main \(runs read origin\/main\):\n  \.factory\/\.gitignore\n  \.factory\/config\.json\nflowline setup models\nflowline setup sandbox\nflowline setup acceptance\nflowline setup docs\nflowline server start\n/);
   assert.match(output, /Guide: https:\/\/github\.com\/smudgy-g\/flowline\/blob\/main\/docs\/config\.md/);
   assert.match(output, /Installed guide: .*docs\/config\.md/);
@@ -102,6 +103,31 @@ test('setup offers each step not done, in order, skips the steps that need one s
   assumeYes();
   await runSteps([step('sandbox'), step('acceptance'), step('docs')]);
   assert.deepEqual(calls, ['run sandbox', 'run acceptance', 'run docs']);
+});
+
+test('the secrets step is to do until every declared secret resolves on this machine', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'factory-secrets-step-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const state = join(root, 'state');
+  await mkdir(join(root, '.factory'), { recursive: true });
+  await mkdir(state, { recursive: true });
+  await writeFile(join(root, '.factory/config.json'), JSON.stringify({
+    base: 'main',
+    paths: { tests: ['test/**'] },
+    sandbox: { kit: 'docker.io/sbx/shell:1.0.3', cpus: 2, memory: '2g', maxConcurrent: 1 },
+    commands: { changedCode: ['**/*'], gates: [['true']] },
+    secrets: { SUPABASE_KEY: { hosts: ['api.supabase.co'] } },
+  }));
+
+  const env = { ...process.env, FACTORY_PROJECT: root, FACTORY_STATE: state };
+  const run = (...args: string[]) => execFileSync(process.execPath, [cli, ...args], { cwd: root, encoding: 'utf8', env });
+
+  assert.match(run('setup', 'secrets'), /✗ SUPABASE_KEY[^]*Still without a value on this machine: SUPABASE_KEY\./, 'without a terminal it asks nothing and names what is missing');
+  assert.match(run('status'), /flowline setup secrets/);
+
+  await writeFile(join(state, 'secrets.env'), 'SUPABASE_KEY=sb-value\n');
+  assert.match(run('setup', 'secrets'), /✓ SUPABASE_KEY[^]*Every declared secret has a value on this machine\./);
+  assert.doesNotMatch(run('status'), /flowline setup secrets/, 'the step drops off the list once it resolves');
 });
 
 test('the Next list keeps the leading dot of a path git reported first', async () => {

@@ -6,7 +6,7 @@ import { Writable } from "node:stream";
 import { config, stateRoot } from "./config.ts";
 import { credentialStores, detectStore, runCommand } from "./credential-store.ts";
 import { secretCommand, secretStatus } from "./sandbox.ts";
-import { fail, info, ok, warn } from "./ui.ts";
+import { fail, info, interactive, intro, ok, outro, warn, yesNo } from "./ui.ts";
 
 const service = `flowline-${basename(stateRoot)}`;
 const settingsFile = join(stateRoot, "secrets.json");
@@ -147,8 +147,11 @@ export async function listSecrets(
 ) {
   const names = Object.keys(secrets);
 
-  if (!names.length)
-    return info('No project secrets declared: add them under "secrets" in .factory/config.json.');
+  if (!names.length) {
+    info('No project secrets declared: add them under "secrets" in .factory/config.json.');
+
+    return [];
+  }
 
   const resolved = await status(names);
 
@@ -157,6 +160,36 @@ export async function listSecrets(
 
   if (resolved.some((secret) => !secret.resolved))
     info("Run `flowline secret set <NAME>` for each ✗; until then its sandboxes refuse to start.");
+
+  return resolved.filter((secret) => !secret.resolved).map((secret) => secret.name);
+}
+
+export async function setupSecrets() {
+  intro("flowline setup secrets");
+
+  const left: string[] = [];
+
+  for (const name of await listSecrets()) {
+    if (!interactive() || !(await yesNo(`Store a value for ${name} now?`))) {
+      left.push(name);
+      continue;
+    }
+
+    try {
+      await setSecret(name);
+    } catch (error) {
+      fail((error as Error).message);
+      left.push(name);
+    }
+  }
+
+  outro(
+    left.length
+      ? `Still without a value on this machine: ${left.join(", ")}.`
+      : Object.keys(config.secrets).length
+        ? "Every declared secret has a value on this machine."
+        : "This project declares no secrets, so there is nothing to store.",
+  );
 }
 
 export async function removeSecret(
