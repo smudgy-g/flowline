@@ -1,7 +1,7 @@
 import { pinned } from '../src/kit.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -11,7 +11,7 @@ import { assumeYes } from '../src/ui.ts';
 const cli = resolve(import.meta.dirname, '../src/cli.ts');
 
 test('setup ignores only local assets and claims, without overwriting existing ignore rules', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'factory-setup-'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'factory-setup-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
   git('init', '-qb', 'main');
@@ -65,7 +65,7 @@ test('setup ignores only local assets and claims, without overwriting existing i
   assert.match(denied, /✗ origin\/main is reachable without a prompt\ngit@ssh\.github\.com: Permission denied \(publickey\)\.\nFlowline runs git without a terminal, so it cannot ask for an SSH key's passphrase\. Load the key into your ssh-agent \(`ssh-add ~\/\.ssh\/<key>`\), then retry\./);
   assert.match(denied, /Not offering setup sandbox/);
 
-  const elsewhere = await mkdtemp(join(tmpdir(), 'factory-other-'));
+  const elsewhere = await realpath(await mkdtemp(join(tmpdir(), 'factory-other-')));
   t.after(() => rm(elsewhere, { recursive: true, force: true }));
   await mkdir(join(elsewhere, '.factory'), { recursive: true });
   await writeFile(join(elsewhere, '.factory/config.json'), await readFile(join(root, '.factory/config.json'), 'utf8'));
@@ -106,7 +106,7 @@ test('setup offers each step not done, in order, skips the steps that need one s
 });
 
 test('the secrets step is to do until every declared secret resolves on this machine', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'factory-secrets-step-'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'factory-secrets-step-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const state = join(root, 'state');
   await mkdir(join(root, '.factory'), { recursive: true });

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
 test("the tester writes its check in its own sandbox from the template, with tester-only credentials and no item records, and both sandbox and checkout go afterwards; so do the stack's reviewers and, from the bare kit, the setup agent; the board removes leftover checkouts; the run's first step checks the item name and the tester's logins", async t => {
-  const root = await mkdtemp(join(tmpdir(), "factory-tester-"));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "factory-tester-")));
   const previous = { path: process.env.PATH };
   t.after(async () => {
     process.env.PATH = previous.path;

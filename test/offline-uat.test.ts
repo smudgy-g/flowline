@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, realpath, rm } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 test('UAT pins inputs to the base branch and the source to the pushed commit, and removes the offline VM even on mismatch', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'sbx-offline-')); t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'sbx-offline-'))); t.after(() => rm(dir, { recursive: true, force: true }));
 
   const git = (cwd: string, ...args: string[]) =>
     execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.org', ...args], { cwd, encoding: 'utf8' }).trim();

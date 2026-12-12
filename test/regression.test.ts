@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -8,7 +8,7 @@ import test from "node:test";
 // Real git: on delivery the item's approved check lands on the pushed branch in a commit of its own under
 // .factory/acceptance/checks/<item>/, with a covers file; the merged suite is read back from a pinned commit.
 test("the delivered check is committed alone with its covers, and merged checks are read from the base branch", async (t) => {
-  const root = await mkdtemp(join(tmpdir(), "factory-regression-"));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "factory-regression-")));
   t.after(async () => {
     delete process.env.FACTORY_PROJECT;
     delete process.env.FACTORY_STATE;

@@ -10,6 +10,7 @@ jobs:
   check:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -22,6 +23,8 @@ jobs:
           node-version: "22"
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The suite commits for real through Flowline's own code, which passes no author identity.
+      - run: git config --global user.name flowline-ci && git config --global user.email flowline-ci@example.com
       # The suite fakes sbx and the project's commands with bash scripts, which a Windows runner cannot run.
       - name: pnpm run check
         if: runner.os != 'Windows'
@@ -51,6 +54,7 @@ jobs:
           Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
           Install-Module -Name Microsoft.PowerShell.SecretManagement -Force -Scope CurrentUser
           Install-Module -Name Microsoft.PowerShell.SecretStore -Force -Scope CurrentUser
+          # An unconfigured store prompts for a password the moment it is created, which hangs the runner.
+          Set-SecretStoreConfiguration -Scope CurrentUser -Authentication None -Interaction None -Password (ConvertTo-SecureString 'flowline-ci' -AsPlainText -Force) -Confirm:$false
           Register-SecretVault -Name flowlineci -ModuleName Microsoft.PowerShell.SecretStore -DefaultVault
-          Set-SecretStoreConfiguration -Authentication None -Interaction None -Confirm:$false
           node .github/credential-store-probe.mjs 'PowerShell SecretManagement'

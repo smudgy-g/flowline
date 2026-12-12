@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -9,7 +9,7 @@ import { homedir } from 'node:os';
 import { templateTag } from '../src/kit.ts';
 
 test('offline lifecycle; preserve argv and status; invalid ids, absent VMs and full workers fail closed', async t => {
-  const dir = await mkdtemp(join(tmpdir(),'factory-sbx-')); t.after(()=>rm(dir,{recursive:true,force:true}));
+  const dir = await realpath(await mkdtemp(join(tmpdir(),'factory-sbx-'))); t.after(()=>rm(dir,{recursive:true,force:true}));
   const calls: string[][] = []; let active = false;
 
   const s = sandboxClient(async a=>{
@@ -120,7 +120,7 @@ test('the template tag follows every common lockfile, anywhere in the tree', () 
 });
 
 test('a second template build waits for the first, then reuses it', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'factory-lock-')); t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'factory-lock-'))); t.after(() => rm(dir, { recursive: true, force: true }));
   const file = join(dir, 'template.lock');
   let built = 0;
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -11,7 +11,7 @@ const ADR = (title: string, status = "accepted") =>
 // Real git: the base branch's ADRs are read at a pinned commit, and approved drafts land on the pushed task branch in
 // a commit of their own, numbered after whatever the base branch has by then.
 test("ADRs are read from the base branch and committed alone, numbered on from the base branch", async (t) => {
-  const root = await mkdtemp(join(tmpdir(), "factory-adrs-"));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "factory-adrs-")));
   t.after(async () => {
     delete process.env.FACTORY_PROJECT;
     delete process.env.FACTORY_STATE;

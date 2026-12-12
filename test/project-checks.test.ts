@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
 // The documented Go profile, with its commands stood in for by short ones, all dispatched to a fake sbx.
 test("gates run in a fresh sandbox from the template after cleaning ignored files: setup, autofix, check, then gates, stopping at the first failure", async t => {
-  const root = await mkdtemp(join(tmpdir(), "factory-checks-"));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "factory-checks-")));
   const previous = { path: process.env.PATH };
   t.after(async () => {
     process.env.PATH = previous.path;

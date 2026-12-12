@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ import './workflow-profile.ts';
 import { gitHint, remoteCredential, taskGitEnv } from '../src/worktree-git.ts';
 
 test('host git uses registered gitdir, not a planted .git, hook or fsmonitor',async t=>{
-  const dir=await mkdtemp(join(tmpdir(),'task-git-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const dir=await realpath(await mkdtemp(join(tmpdir(),'task-git-')));t.after(()=>rm(dir,{recursive:true,force:true}));
   const checkout=join(dir,'base'), worktree=join(dir,'42-item'), other=join(dir,'other');
   await mkdir(checkout);const git=(cwd:string,...a:string[])=>execFileSync('git',a,{cwd,encoding:'utf8'});
   git(checkout,'init','-q');git(checkout,'-c','user.email=test@example.com','-c','user.name=test','commit','-qm','base','--allow-empty');
