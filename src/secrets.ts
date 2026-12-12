@@ -6,7 +6,7 @@ import { Writable } from "node:stream";
 import { config, stateRoot } from "./config.ts";
 import { credentialStores, detectStore, runCommand } from "./credential-store.ts";
 import { secretCommand, secretStatus } from "./sandbox.ts";
-import { fail, info, interactive, intro, ok, outro, warn, yesNo } from "./ui.ts";
+import { fail, info, intro, ok, outro, warn, yesNo } from "./ui.ts";
 
 const service = `flowline-${basename(stateRoot)}`;
 const settingsFile = join(stateRoot, "secrets.json");
@@ -164,19 +164,27 @@ export async function listSecrets(
   return resolved.filter((secret) => !secret.resolved).map((secret) => secret.name);
 }
 
-export async function setupSecrets() {
+export async function setupSecrets(
+  secrets = config.secrets,
+  outstanding = listSecrets,
+  store = setSecret,
+  ask = (name: string) =>
+    process.stdin.isTTY
+      ? yesNo(`Store a value for ${name} now?`)
+      : Promise.resolve(false),
+) {
   intro("flowline setup secrets");
 
   const left: string[] = [];
 
-  for (const name of await listSecrets()) {
-    if (!interactive() || !(await yesNo(`Store a value for ${name} now?`))) {
+  for (const name of await outstanding(secrets)) {
+    if (!(await ask(name))) {
       left.push(name);
       continue;
     }
 
     try {
-      await setSecret(name);
+      await store(name);
     } catch (error) {
       fail((error as Error).message);
       left.push(name);
@@ -185,11 +193,13 @@ export async function setupSecrets() {
 
   outro(
     left.length
-      ? `Still without a value on this machine: ${left.join(", ")}.`
-      : Object.keys(config.secrets).length
+      ? `Still without a value on this machine: ${left.join(", ")}. \`flowline setup secrets\` asks again.`
+      : Object.keys(secrets).length
         ? "Every declared secret has a value on this machine."
         : "This project declares no secrets, so there is nothing to store.",
   );
+
+  return left;
 }
 
 export async function removeSecret(

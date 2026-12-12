@@ -13,7 +13,6 @@ import { gitHint, promptlessGit } from "./worktree-git.ts";
 
 const installRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** `command`: what runs this step on its own. `needs`: the step this one builds on, if any. `offered`: `flowline setup` asks before running it, rather than running it itself. `needsOrigin`: it works on a checkout of origin/<base>. */
 export type Step = {
   name: string;
   command: string;
@@ -75,12 +74,15 @@ const steps = (root: string, base: string): Step[] => {
         (await (await import("./sandbox.ts")).secretStatus()).every(
           (secret) => secret.resolved,
         ),
-      run: async () => (await import("./secrets.ts")).setupSecrets(),
+      run: async () => {
+        await (await import("./secrets.ts")).setupSecrets();
+      },
     },
     {
       name: "sandbox",
       command: "flowline setup sandbox",
       doneWhen: "commands.setup is set, and every script it names is there",
+      needs: "secrets",
       offered: true,
       needsOrigin: true,
       done: () => {

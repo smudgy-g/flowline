@@ -291,6 +291,27 @@ test("try_setup tries this checkout's setup commands in a sandbox of the base br
   assert.ok(!existsSync(join(projectRoot, '.factory/sandbox-proposal.json')), 'nothing is written to the project');
 });
 
+test("try_setup's acceptance kind stages in the sandbox it is given, and leaves no staging directory behind", async t => {
+  t.mock.method(console, 'log', () => {});
+  const mounted: string[] = [];
+
+  const client = {
+    create: async (_item: string, _dir: string, _offline?: boolean, _readOnly?: string[], writable: string[] = []) => { mounted.push(...writable); },
+    remove: async () => {},
+    blocked: async () => ['registry.npmjs.org'],
+    exec: async (_item: string, argv: string[]) => ({ code: 1, output: `npm ERR! 403 ${argv.join(' ')}` }),
+  };
+
+  const checkout = (async (work: any) =>
+    work('/w/setup-try', { ask: async () => assert.fail('no agent runs'), untracked: async () => [], archive: async () => assert.fail('the adapter does not run') })) as any;
+
+  const failed = await trySetup('acceptance', { checkout, client });
+  assert.equal(failed.split('\n')[0], '`bash .factory/acceptance/stage.sh` failed (exit 1):');
+  assert.match(failed, /\n {2}… npm ERR! 403 bash \.factory\/acceptance\/stage\.sh\n {2}… The sandbox blocked these hosts: registry\.npmjs\.org$/);
+  assert.match(mounted[0] ?? '', /try-acceptance-/, 'the staging directory is mounted writable');
+  assert.ok(!existsSync(mounted[0]), 'the staging directory is gone');
+});
+
 test('a docs proposal is shown as catalog names, ids, groups and code, and each glossary term with its id', () => {
   const catalog = 'version: 1\ngroups:\n  - id: net\n    name: Networking\n  - id: data\n    name: Data\nprimitives:\n  - id: http-client\n    group: net\n    name: http client\n    summary: every outbound call\n    code: [src/lib/http/]\n    adrs: []\n  - id: db\n    group: data\n    name: db\n    summary: queries\n    code: [src/db/, migrations/]\n    adrs: []\n';
   const context = `${glossary}  - id: order\n    term: Order\n    meaning: a paid basket\n    adrs: []\n`;

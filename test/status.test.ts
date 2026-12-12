@@ -50,7 +50,6 @@ async function setUpProject(t: TestContext) {
     state,
     status: (args: string[] = ['status']) =>
       execFileSync(process.execPath, [cli, ...args], { ...options, stdio: ['ignore', 'pipe', 'ignore'] }).trim(),
-    /** What the `setup_status` MCP tool answers for this project. */
     setupStatus: () => JSON.parse(execFileSync(process.execPath, [cli, 'mcp'], {
       ...options, input: `${request}\n`, stdio: ['pipe', 'pipe', 'ignore'],
     })).result.content[0].text as string,

@@ -232,9 +232,10 @@ async function tryAcceptance(
   profile: Profile,
   assets: string,
   tools: Tools,
+  client?: Sandbox,
 ) {
   working("Staging the offline toolchain in a sandbox with network…");
-  const staged = await stage(dir, assets, profile);
+  const staged = await stage(dir, assets, profile, client);
 
   if (staged) return staged;
 
@@ -867,9 +868,18 @@ export async function trySetup(
 ) {
   const checkout = deps.checkout ?? withSetupCheckout;
 
-  const profile: Profile = JSON.parse(
-    await readFile(join(projectRoot, ".factory/config.json"), "utf8"),
+  const profile = parse(
+    await readFile(join(projectRoot, ".factory/config.json"), "utf8").catch(
+      () => "",
+    ),
   );
+
+  if (!profile)
+    return ".factory/config.json is missing or not JSON: run `flowline setup` in this project first.";
+
+  const wrong = invalid(".factory/config.json", profile);
+
+  if (wrong && "error" in wrong) return wrong.error;
 
   if (kind === "sandbox") {
     const failure = await checkout((dir, { untracked }) =>
@@ -884,7 +894,7 @@ export async function trySetup(
 
   try {
     const failure = await checkout((dir, tools) =>
-      tryAcceptance(dir, profile, staged, tools),
+      tryAcceptance(dir, profile, staged, tools, deps.client),
     );
 
     return failure ? summary(failure) : PASSED.acceptance;

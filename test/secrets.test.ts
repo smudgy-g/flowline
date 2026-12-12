@@ -88,6 +88,22 @@ test('the setup step on a project that declares no secrets asks nothing and says
   ]);
 });
 
+test('a secret the setup step stores leaves nothing outstanding, and a store that refuses keeps its name', async t => {
+  const said = capture(t);
+  const secrets = { SUPABASE_KEY: declared };
+  const outstanding = async () => ['SUPABASE_KEY'];
+
+  assert.deepEqual(await setupSecrets(secrets, outstanding, async () => {}, async () => true), []);
+  assert.equal(said.at(-1), 'Every declared secret has a value on this machine.');
+
+  const refuses = async () => { throw Error('1Password would not store SUPABASE_KEY; nothing was recorded.'); };
+
+  assert.deepEqual(await setupSecrets(secrets, outstanding, refuses, async () => true), ['SUPABASE_KEY']);
+  assert.equal(said.at(-1), 'Still without a value on this machine: SUPABASE_KEY. `flowline setup secrets` asks again.');
+
+  assert.deepEqual(await setupSecrets(secrets, outstanding, async () => assert.fail('nothing is stored without a yes'), async () => false), ['SUPABASE_KEY']);
+});
+
 test('a store that gives back something other than what was stored keeps nothing', async t => {
   capture(t);
   const ran: string[][] = [];

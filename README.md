@@ -14,7 +14,9 @@ Install it once on a host with Docker Sandboxes and Node ([host setup](docs/setu
 ```sh
 npm i -g flowline
 cd ~/code/your-project
-flowline setup        # writes .factory/, checks your machine and origin, then offers the three steps below
+flowline setup        # writes .factory/, checks your machine and origin, then offers the five steps below
+flowline setup models # signs you in to the providers the models in effect use, and picks a model per role
+flowline setup secrets  # asks for each secret .factory/config.json declares that has no value on this machine
 flowline setup sandbox  # an agent proposes the sandbox toolchain and checks, tried in a sandbox before writing
 flowline setup acceptance  # the same for offline acceptance: staged assets and a starter adapter
 flowline setup docs   # an agent proposes the primitives catalog and glossary (context.yaml) that every agent reads

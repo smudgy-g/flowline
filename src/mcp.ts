@@ -529,7 +529,7 @@ export const tools: Record<string, Tool> = {
 
   setup_status: tool({
     description:
-      "Use when the developer asks whether Flowline is set up in this project, or what setup is left: the setup checklist, as `flowline status` lists it: each step done or still to do, what makes it done, and the command that runs it. Read-only: no setup step runs over MCP, the developer runs each one.",
+      "Use when the developer asks whether Flowline is set up in this project, or what setup is left: the setup checklist, as `flowline status` lists it: each step done or still to do, what makes it done, and, for a step still to do, the command that runs it. Read-only: no setup step runs over MCP, the developer runs each one.",
     input: z.object({}),
     async run() {
       const steps = await (await import("./setup.ts")).setupStatus(projectRoot);
@@ -655,8 +655,16 @@ export async function serve() {
       continue;
     }
 
-    const response = await handle(message);
-
-    if (response) send(response);
+    handle(message)
+      .then((response) => {
+        if (response) send(response);
+      })
+      .catch((e) =>
+        send({
+          jsonrpc: "2.0",
+          id: message.id ?? null,
+          error: { code: -32603, message: (e as Error).message },
+        }),
+      );
   }
 }

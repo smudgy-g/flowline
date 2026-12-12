@@ -52,10 +52,11 @@ What the built features don't do yet, or do with a known corner. [What's not bui
 - A host without `sbx` installed shows `Setup: flowline setup` in `flowline status` for ever: the machine step reports what is missing, and no `flowline` command installs it ([how](setup.md#1-prepare-a-machine-for-sandboxes-once-per-host)).
 - Models are read from the table `flowline pi --list-models` prints. A Pi that formats it differently reads as no usable models, and the step says to sign in rather than that it could not read Pi's output.
 - Whether the sign-in step is done is read from Pi's own credential store, never by refreshing a credential or calling a provider, so it says a login is there and not that the account still has quota. Reading it costs a second or so, which `flowline status` pays on every run, and `flowline setup` and `flowline setup models` once or twice as they check whether the step is done.
+- Whether the secrets step is done is read by running every declared secret's lookup command, which `flowline status` pays on every run and `flowline setup` more than once: a locked 1Password or libsecret can ask you to unlock it, and a store that hangs holds the command up to the 30-second timeout.
+- The MCP server needs `.factory/config.json` to start, so in a repository without one `setup_status` arrives as a launch failure naming `flowline setup`, not as a checklist of what is left.
 - `setup_status` over MCP works out each step as `flowline status` does, so one call reads Pi's credential store and runs each declared secret's lookup command. A locked credential store can prompt on the host, where the agent that asked does not see it.
 - `try_setup` over MCP waits for the whole try, which takes minutes. A client that cuts the call off at its tool timeout (`MCP_TOOL_TIMEOUT` in Claude Code) only stops waiting: the try runs to the end in the server, and its sandbox and checkout are left behind only if that server is killed mid-try.
 - `try_setup` tries this checkout's `.factory/` over the base branch, as the setup commands do, so an uncommitted edit elsewhere in the repository (a setup script kept outside `.factory/`, a lockfile) is not in the try: commit and push it, or the try reads the base branch's copy.
-- `try_setup` runs the same tries the setup commands do, but only its sandbox kind has a test of its own, against a fake sandbox; the acceptance kind is covered by `flowline setup acceptance`'s own tries alone.
 
 ## Agents in sandboxes
 
