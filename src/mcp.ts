@@ -548,6 +548,15 @@ export const tools: Record<string, Tool> = {
       ].join("\n");
     },
   }),
+
+  try_setup: tool({
+    description:
+      "Use after you or the developer edited this project's sandbox or acceptance setup, to find out whether it works: tries the setup files as they are in this checkout, uncommitted edits included, in a throwaway sandbox of the base branch, the way `flowline setup sandbox` and `flowline setup acceptance` try a proposal. kind sandbox runs commands.setup, check and gates from .factory/config.json; kind acceptance runs .factory/acceptance/stage.sh with network, then the adapter .factory/acceptance/run.sh offline against the base branch, which must pass. Returns that it passed, or the command that failed, an excerpt of its output, the hosts the sandbox blocked and any files the try left in the repository. It writes nothing: you edit the setup files, the developer reviews and commits them. It waits for the try, which takes minutes: a long one can outlast the client's tool timeout (MCP_TOOL_TIMEOUT in Claude Code).",
+    input: z.object({ kind: z.enum(["sandbox", "acceptance"]) }),
+    async run({ kind }) {
+      return (await import("./sandbox-setup.ts")).trySetup(kind);
+    },
+  }),
 };
 
 type Message = {

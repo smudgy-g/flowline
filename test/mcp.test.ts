@@ -58,14 +58,15 @@ test("initialize echoes a supported protocol version and names the server", asyn
   assert.equal(other.result.protocolVersion, "2025-06-18");
 });
 
-test("tools/list shows the eight tools with their input schemas", async () => {
+test("tools/list shows the nine tools with their input schemas", async () => {
   const r = (await handle({ id: 2, method: "tools/list" })) as {
-    result: { tools: { name: string; inputSchema: { type: string; properties: object } }[] };
+    result: { tools: { name: string; inputSchema: { type: string; properties: Record<string, { enum?: string[] }> } }[] };
   };
 
-  assert.deepEqual(r.result.tools.map((t) => t.name), ["read_docs", "read_template", "check_item", "create_item", "read_item", "update_item", "revise_plan", "setup_status"]);
+  assert.deepEqual(r.result.tools.map((t) => t.name), ["read_docs", "read_template", "check_item", "create_item", "read_item", "update_item", "revise_plan", "setup_status", "try_setup"]);
   assert.ok(r.result.tools.every((t) => t.inputSchema.type === "object"));
   assert.deepEqual(Object.keys(r.result.tools[2].inputSchema.properties), ["title", "body"]);
+  assert.deepEqual(r.result.tools[8].inputSchema.properties.kind.enum, ["sandbox", "acceptance"]);
 });
 
 test("check_item reports a ready item, and each missing section of one that is not", async () => {

@@ -8,7 +8,7 @@ import test from 'node:test';
 import './workflow-profile.ts';
 import { projectRoot, stateRoot } from '../src/config.ts';
 import { overlayFactory } from '../src/ops.ts';
-import { addSection, blockedHosts, changesSummary, docsSummary, excerpt, FLOWLINE_SECTION, instructionsFile, merge, mergeAcceptance, setupDocs, setupFreshness, setupSandbox, stage, tryProposal, withSection } from '../src/sandbox-setup.ts';
+import { addSection, blockedHosts, changesSummary, docsSummary, excerpt, FLOWLINE_SECTION, instructionsFile, merge, mergeAcceptance, setupDocs, setupFreshness, setupSandbox, stage, tryProposal, trySetup, withSection } from '../src/sandbox-setup.ts';
 
 const profile = {
   base: 'main', paths: { tests: ['test/**'] },
@@ -262,6 +262,33 @@ test("a gitignored AGENTS.md in the project checkout is the project's instructio
   t.after(() => rm(dir, { recursive: true, force: true }));
   assert.equal(await instructionsFile(dir), 'AGENTS.md');
   assert.equal(await readFile(join(dir, 'AGENTS.md'), 'utf8'), '# Local\n');
+});
+
+test("try_setup tries this checkout's setup commands in a sandbox of the base branch, and writes nothing", async t => {
+  t.mock.method(console, 'log', () => {});
+  const ran: string[] = [];
+
+  const client = (failing: string) => ({
+    create: async () => {}, remove: async () => {},
+    blocked: async () => ['proxy.golang.org'],
+    exec: async (_: string, argv: string[]) => {
+      ran.push(argv.join(' '));
+      return { code: argv[1] === failing ? 1 : 0, output: 'go: module lookup disabled\nconnection refused' };
+    },
+  });
+
+  const checkout = (left: string[] = []) => (async (work: any) =>
+    work('/w/setup-try', { ask: async () => assert.fail('no agent runs'), untracked: async () => left, archive: async () => '' })) as any;
+
+  assert.equal(await trySetup('sandbox', { checkout: checkout(), client: client('') }), 'setup, check and gates passed');
+  assert.deepEqual(ran, ['go mod download', 'go vet ./...', 'go test ./...'], "the project checkout's own commands");
+
+  const failed = await trySetup('sandbox', { checkout: checkout(), client: client('mod') });
+  assert.equal(failed.split('\n')[0], '`go mod download` failed (exit 1):');
+  assert.match(failed, /\n {2}… connection refused\n {2}… The sandbox blocked these hosts: proxy\.golang\.org$/);
+
+  assert.match(await trySetup('sandbox', { checkout: checkout(['.cache/go/x']), client: client('') }), /left files in the repository.*\.cache\/go\/x/);
+  assert.ok(!existsSync(join(projectRoot, '.factory/sandbox-proposal.json')), 'nothing is written to the project');
 });
 
 test('a docs proposal is shown as catalog names, ids, groups and code, and each glossary term with its id', () => {

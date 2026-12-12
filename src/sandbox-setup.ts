@@ -61,6 +61,11 @@ const ADAPTER = ".factory/acceptance/run.sh";
 const ACCEPTANCE_PROPOSAL = ".factory/acceptance-proposal.json";
 const DEFAULT_ASSETS = ".factory/assets";
 
+const PASSED = {
+  sandbox: "setup, check and gates passed",
+  acceptance: "staged, and the adapter passed the base branch offline",
+};
+
 type Profile = Record<string, any>;
 type Sandbox = Pick<
   ReturnType<typeof sandboxClient>,
@@ -607,7 +612,7 @@ export async function setupSandbox(deps?: Deps, kit?: string) {
           env: commands.env,
         },
       }),
-      passed: "setup, check and gates passed",
+      passed: PASSED.sandbox,
     },
     undefined,
     undefined,
@@ -846,13 +851,45 @@ export async function setupAcceptance() {
           sandbox: { allowlist: sandbox.allowlist },
           acceptance: { assets: acceptance.assets },
         }),
-        passed: "staged, and the adapter passed the base branch offline",
+        passed: PASSED.acceptance,
       },
       (profile) => install(staged, profile),
       drop,
     );
   } finally {
     await drop();
+  }
+}
+
+export async function trySetup(
+  kind: "sandbox" | "acceptance",
+  deps: { checkout?: typeof withSetupCheckout; client?: Sandbox } = {},
+) {
+  const checkout = deps.checkout ?? withSetupCheckout;
+
+  const profile: Profile = JSON.parse(
+    await readFile(join(projectRoot, ".factory/config.json"), "utf8"),
+  );
+
+  if (kind === "sandbox") {
+    const failure = await checkout((dir, { untracked }) =>
+      tryProposal(dir, profile, untracked, deps.client),
+    );
+
+    return failure ? summary(failure) : PASSED.sandbox;
+  }
+
+  await mkdir(join(stateRoot, "cache"), { recursive: true });
+  const staged = await mkdtemp(join(stateRoot, "cache", "try-acceptance-"));
+
+  try {
+    const failure = await checkout((dir, tools) =>
+      tryAcceptance(dir, profile, staged, tools),
+    );
+
+    return failure ? summary(failure) : PASSED.acceptance;
+  } finally {
+    await rm(staged, { recursive: true, force: true });
   }
 }
 
