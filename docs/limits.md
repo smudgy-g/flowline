@@ -52,6 +52,7 @@ What the built features don't do yet, or do with a known corner. [What's not bui
 - A host without `sbx` installed shows `Setup: flowline setup` in `flowline status` for ever: the machine step reports what is missing, and no `flowline` command installs it ([how](setup.md#1-prepare-a-machine-for-sandboxes-once-per-host)).
 - Models are read from the table `flowline pi --list-models` prints. A Pi that formats it differently reads as no usable models, and the step says to sign in rather than that it could not read Pi's output.
 - Whether the sign-in step is done is read from Pi's own credential store, never by refreshing a credential or calling a provider, so it says a login is there and not that the account still has quota. Reading it costs a second or so, which `flowline status` pays on every run, and `flowline setup` and `flowline setup models` once or twice as they check whether the step is done.
+- `setup_status` over MCP works out each step as `flowline status` does, so one call reads Pi's credential store and runs each declared secret's lookup command. A locked credential store can prompt on the host, where the agent that asked does not see it.
 
 ## Agents in sandboxes
 

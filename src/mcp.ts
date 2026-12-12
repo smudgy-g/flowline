@@ -5,7 +5,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { z } from "zod";
-import { config, stateRoot } from "./config.ts";
+import { config, projectRoot, stateRoot } from "./config.ts";
 import { checkDir, readCheck, realOps } from "./ops.ts";
 import {
   ADR_DIR,
@@ -524,6 +524,28 @@ export const tools: Record<string, Tool> = {
       ]
         .filter(Boolean)
         .join(" ");
+    },
+  }),
+
+  setup_status: tool({
+    description:
+      "Use when the developer asks whether Flowline is set up in this project, or what setup is left: the setup checklist, as `flowline status` lists it: each step done or still to do, what makes it done, and the command that runs it. Read-only: no setup step runs over MCP, the developer runs each one.",
+    input: z.object({}),
+    async run() {
+      const steps = await (await import("./setup.ts")).setupStatus(projectRoot);
+
+      const toDo = steps.filter((step) => !step.done);
+
+      return [
+        `# Setup of ${projectRoot}`,
+        ...steps.map(
+          (step) =>
+            `${step.done ? "✓" : "✗"} ${step.name}: ${step.doneWhen}${step.done ? "" : ` (${step.command})`}`,
+        ),
+        toDo.length
+          ? "The developer runs the steps still to do: no setup step runs over MCP."
+          : "Every step is done:\nflowline server start",
+      ].join("\n");
     },
   }),
 };

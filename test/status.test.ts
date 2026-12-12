@@ -43,11 +43,17 @@ async function setUpProject(t: TestContext) {
     env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FACTORY_PROJECT: root, FACTORY_STATE: state, FACTORY_PI: join(bin, 'pi') },
   };
 
+  const request = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'setup_status', arguments: {} } });
+
   return {
     root,
     state,
     status: (args: string[] = ['status']) =>
       execFileSync(process.execPath, [cli, ...args], { ...options, stdio: ['ignore', 'pipe', 'ignore'] }).trim(),
+    /** What the `setup_status` MCP tool answers for this project. */
+    setupStatus: () => JSON.parse(execFileSync(process.execPath, [cli, 'mcp'], {
+      ...options, input: `${request}\n`, stdio: ['pipe', 'pipe', 'ignore'],
+    })).result.content[0].text as string,
     /** The run that answers while this process keeps serving the board's identity. */
     statusWhileServing: async (args: string[] = ['status']) => (await exec(process.execPath, [cli, ...args], options)).stdout.trim(),
   };
@@ -85,6 +91,28 @@ test('the header says which roles have a local model and whether the editor is l
 
   await writeFile(settings, JSON.stringify({ models: { planner: 'a/b' } }));
   assert.equal(p.status(), `Board: not running (flowline server start)\nLocal: planner model (${settings})`);
+});
+
+test('setup_status over MCP lists every step with what makes it done, and names the server once they all are', async t => {
+  const p = await setUpProject(t);
+  assert.deepEqual(p.setupStatus().split('\n'), [
+    `# Setup of ${p.root}`,
+    '✓ machine: sbx is installed, with a deny-all network policy',
+    '✓ project: .factory/config.json and .factory/.gitignore are written',
+    '✓ models: every provider the models in effect use has a login',
+    '✓ secrets: every secret the config declares has a value on this machine',
+    '✓ sandbox: commands.setup is set, and every script it names is there',
+    '✓ acceptance: .factory/acceptance/run.sh is written',
+    '✓ docs: .factory/docs/primitives.yaml is written',
+    'Every step is done:',
+    'flowline server start',
+  ]);
+
+  await rm(join(p.root, '.factory/acceptance/run.sh'));
+  const left = p.setupStatus();
+  assert.match(left, /\n✗ acceptance: \.factory\/acceptance\/run\.sh is written \(flowline setup acceptance\)\n/);
+  assert.match(left, /\nThe developer runs the steps still to do: no setup step runs over MCP\.$/);
+  assert.doesNotMatch(left, /flowline server start/, 'the server line waits until the project is set up');
 });
 
 test('the board line is this project\'s running board, and `flowline server status` prints it alone', async t => {

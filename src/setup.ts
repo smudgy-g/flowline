@@ -17,6 +17,7 @@ const installRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export type Step = {
   name: string;
   command: string;
+  doneWhen: string;
   needs?: string;
   offered?: boolean;
   needsOrigin?: boolean;
@@ -39,6 +40,7 @@ const steps = (root: string, base: string): Step[] => {
     {
       name: "machine",
       command: "flowline setup",
+      doneWhen: "sbx is installed, with a deny-all network policy",
       done: () => checks(root).every(([, check]) => check()),
       run: async () => {
         for (const [what, check] of checks(root)) (check() ? ok : fail)(what);
@@ -47,6 +49,7 @@ const steps = (root: string, base: string): Step[] => {
     {
       name: "project",
       command: "flowline setup",
+      doneWhen: ".factory/config.json and .factory/.gitignore are written",
       done: () =>
         existsSync(join(root, ".factory/config.json")) &&
         existsSync(join(root, ".factory/.gitignore")),
@@ -55,6 +58,7 @@ const steps = (root: string, base: string): Step[] => {
     {
       name: "models",
       command: "flowline setup models",
+      doneWhen: "every provider the models in effect use has a login",
       offered: true,
       done: async () =>
         existsSync(join(root, ".factory/config.json")) &&
@@ -64,6 +68,7 @@ const steps = (root: string, base: string): Step[] => {
     {
       name: "secrets",
       command: "flowline setup secrets",
+      doneWhen: "every secret the config declares has a value on this machine",
       offered: true,
       done: async () =>
         existsSync(join(root, ".factory/config.json")) &&
@@ -75,9 +80,9 @@ const steps = (root: string, base: string): Step[] => {
     {
       name: "sandbox",
       command: "flowline setup sandbox",
+      doneWhen: "commands.setup is set, and every script it names is there",
       offered: true,
       needsOrigin: true,
-      // commands.setup is set, and every script it names is there.
       done: () => {
         try {
           const commands: string[][] =
@@ -100,6 +105,7 @@ const steps = (root: string, base: string): Step[] => {
     {
       name: "acceptance",
       command: "flowline setup acceptance",
+      doneWhen: ".factory/acceptance/run.sh is written",
       needs: "sandbox",
       offered: true,
       needsOrigin: true,
@@ -109,6 +115,7 @@ const steps = (root: string, base: string): Step[] => {
     {
       name: "docs",
       command: "flowline setup docs",
+      doneWhen: ".factory/docs/primitives.yaml is written",
       offered: true,
       needsOrigin: true,
       done: () => existsSync(join(root, ".factory/docs/primitives.yaml")),
@@ -122,6 +129,7 @@ export const setupStatus = (root: string) =>
     steps(root, currentBranch(root) ?? "main").map(async (step) => ({
       name: step.name,
       command: step.command,
+      doneWhen: step.doneWhen,
       done: await step.done(),
     })),
   );
