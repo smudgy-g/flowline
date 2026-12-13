@@ -21,6 +21,8 @@ Suggest designs and get the developer's agreement before writing them into a spe
 
 Changes are made by subagents, one per slice or fix, and each one is reviewed by a second subagent before the next slice starts: a reviewer that reads the diff against the spec and the docs, and reports rather than edits. The main session briefs them both, reviews their reports and talks decisions through with the developer. Subagents commit by path on `main` and never push. Run `pnpm install --frozen-lockfile` and `pnpm run check` before shipping, as [AGENTS.md](../AGENTS.md) says.
 
+A commit subject reads `type(scope): what changed`, lowercase, in the same plain words the docs use: `feat(setup):`, `fix(mcp):`, `docs(sandbox):`, `refactor(ops):`, `test(sandbox):`, or `docs:` with no scope for the docs alone. The body carries the reasoning, the cost accepted and anything a reader would otherwise look for in a code comment, since the code has none. Several writers share this checkout, so a subject is fixed by a later commit, never by amending or rebasing what is already pushed.
+
 ## No code comments
 
 Well-named functions and variables explain the code; anything else goes in the PR or the docs. This includes `ponytail:` comments. The no-comments review runs in Flowline's code review, next to ponytail-review. Existing comments in `src/` are left for Flowline to clean up itself later: the aim is to use Flowline to build Flowline.
