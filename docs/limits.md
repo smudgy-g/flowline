@@ -74,6 +74,7 @@ What the built features don't do yet, or do with a known corner. [What's not bui
 - The project's sandbox template is rebuilt when the files `commands.setup` names change, not when a file those scripts load in turn changes.
 - A board that starts while a CLI process is mid-way through a stack's tester step, a stack's design review or a `flowline setup` agent can remove that sandbox and its checkout, as it can a gates or acceptance sandbox in use.
 - The count of a sandbox's users is per process: working on the same item from the board and the CLI at once could stop its sandbox early.
+- Reviewers of the same item run side by side, and one that finishes while another is still starting can stop their shared sandbox between them. The next one starts it again, which fails with `Sandbox capacity reached` when `sandbox.maxConcurrent` (1 by default) leaves no room; press Retry once the other sandboxes are stopped.
 - In a stack's standard lane, the design reviewers may spend tokens before the stack tester's sandbox fails on a missing login.
 - When `flowline setup update` tries a different kit, the setup agent still runs in the project's current kit.
 - The setup agent's sandbox, from the bare kit, has no Node check: a kit without Node fails with the kit's own error.

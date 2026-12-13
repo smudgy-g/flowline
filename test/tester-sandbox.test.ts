@@ -103,7 +103,7 @@ esac\n`, { mode: 0o755 });
   const checkouts = async () => (await readdir(join(root, "trees"))).filter((d) => /^(tester|review|setup)-/.test(d));
 
   await assert.rejects(realStackOps.withReviewCheckout("42-item", (call) => call("review")), /review step changed what its role may not change: main.go/);
-  assert.ok((await readFile(join(root, "dispatched"), "utf8")).endsWith("rm fx-42-item-review\n"), "the review sandbox goes on failure too");
+  assert.ok((await readFile(join(root, "dispatched"), "utf8")).endsWith("stop fx-42-item-review\nrm fx-42-item-review\n"), "the review sandbox goes on failure too");
   assert.deepEqual(await checkouts(), []);
   await rm(join(root, "evil"));
   assert.equal((await realStackOps.withReviewCheckout("42-item", async (call) => [await call("a"), ...await Promise.all([call("b"), call("c")])])).length, 3);
