@@ -47,7 +47,7 @@ test("gates run in a fresh sandbox from the template after cleaning ignored file
   await writeFile(join(root, "sbx"), `#!/bin/bash
 cd ${root}; shift; touch boxes
 case "$1" in
-list) echo "[$(sed 's/.*/{"name":"&","status":"running"}/' boxes | paste -sd,)]";;
+list) echo "[$(sed 's/.*/{"name":"&","status":"running"}/' boxes | paste -sd, -)]";;
 "template") [[ $2 == ls ]] && echo '[]'; [[ $2 == save ]] && echo "save $3" >>dispatched; true;;
 policy) [[ $2 == ls ]] && echo '{"rules":[{"id":"default-deny-all","scope":"global","resource_type":"network","decision":"deny"}]}';
   [[ $2 == allow ]] && echo "allow $5 $6" >>dispatched;
@@ -56,7 +56,7 @@ secret) echo "secret $2 $4 $6 $8" >>dispatched;;
 create) echo "create $3 \${@: -2}" >>dispatched; echo "$3" >>boxes;;
 exec) shift; while [[ $1 == --env || $1 == --workdir ]]; do shift 2; done; box=$1; shift 6; echo "$box ran $*" >>dispatched; [[ $1 != suite ]];;
 stop) echo "stop $2" >>dispatched;;
-rm) echo "rm $3" >>dispatched; sed -i "/^$3$/d" boxes;;
+rm) echo "rm $3" >>dispatched; grep -vxF "$3" boxes >boxes.tmp; mv boxes.tmp boxes;;
 esac\n`, { mode: 0o755 });
   process.env.FACTORY_PROJECT = base;
   process.env.FACTORY_STATE = join(root, "state");

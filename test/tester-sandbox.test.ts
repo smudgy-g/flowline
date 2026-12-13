@@ -40,7 +40,7 @@ exec ${process.execPath} "$@"\n`, { mode: 0o755 });
   await writeFile(join(root, "sbx"), `#!/bin/bash
 cd ${root}; shift; touch boxes
 case "$1" in
-list) echo "[$(sed 's/.*/{"name":"&","status":"running"}/' boxes | paste -sd,)]";;
+list) echo "[$(sed 's/.*/{"name":"&","status":"running"}/' boxes | paste -sd, -)]";;
 "template") [[ $2 == ls ]] && echo '[]'; true;;
 policy) [[ $2 == ls ]] && echo '{"rules":[{"id":"default-deny-all","scope":"global","resource_type":"network","decision":"deny"}]}'; true;;
 secret) [[ $2 == set-custom ]] && echo "secret $2 $4 $6" >>dispatched || echo "secret $2 $4" >>dispatched;;
@@ -52,7 +52,7 @@ exec) shift; wd=; while [[ $1 == --env || $1 == --workdir ]]; do [[ $1 == --work
   [[ $4 == setup ]] && { mkdir -p "$wd/.factory"; echo setup >"$wd/.factory/sandbox-setup.sh"; }
   [[ -e evil ]] && echo changed >"$wd/main.go"; echo '{"assertions":["a"],"assumptions":[]}';;
 stop) echo "stop $2" >>dispatched;;
-rm) echo "rm $3" >>dispatched; sed -i "/^$3$/d" boxes;;
+rm) echo "rm $3" >>dispatched; grep -vxF "$3" boxes >boxes.tmp; mv boxes.tmp boxes;;
 esac\n`, { mode: 0o755 });
   process.env.FACTORY_PROJECT = base;
   process.env.FACTORY_STATE = join(root, "state");
