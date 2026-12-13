@@ -106,7 +106,7 @@ esac\n`, { mode: 0o755 });
   assert.ok((await readFile(join(root, "dispatched"), "utf8")).endsWith("rm fx-42-item-review\n"), "the review sandbox goes on failure too");
   assert.deepEqual(await checkouts(), []);
   await rm(join(root, "evil"));
-  assert.equal((await realStackOps.withReviewCheckout("42-item", (call) => Promise.all([call("a"), call("b")]))).length, 2);
+  assert.equal((await realStackOps.withReviewCheckout("42-item", async (call) => [await call("a"), ...await Promise.all([call("b"), call("c")])])).length, 3);
   const review = await since("access review");
   assert.match(review.find((l) => l.startsWith("create"))!, new RegExp(`^create fx-42-item-review ${root}/trees/review-\\d+ .+:ro ${base}/.git:ro$`));
   assert.deepEqual(review.filter((l) => !l.startsWith("create")), [
@@ -115,10 +115,11 @@ esac\n`, { mode: 0o755 });
     "fx-42-item-review ran sh",
     "fx-42-item-review ran pi review",
     "fx-42-item-review ran pi review",
+    "fx-42-item-review ran pi review",
     "stop fx-42-item-review",
     "rm fx-42-item-review",
     "",
-  ], "credentials for the review's models only, no project secret; parallel reviewers share the sandbox, stopped after the last, then removed");
+  ], "credentials for the review's models only, no project secret; the sandbox is held for the whole review, across the gap between calls and by parallel reviewers, stopped once at the end, then removed");
   assert.deepEqual(await checkouts(), []);
   await assert.rejects(realStackOps.withReviewCheckout("a".repeat(54), (call) => call("review")), /more than the 53/);
 

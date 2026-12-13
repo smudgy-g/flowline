@@ -2036,7 +2036,7 @@ export const realStackOps: StackOps = {
     try {
       await addSkills(dir);
       await checkoutSandbox(item, dir, "review");
-      return await work((prompt) => pi(dir, "review", prompt, {}, item));
+      return await usingSandbox(item, () => work((prompt) => pi(dir, "review", prompt, {}, item)));
     } finally {
       await sandbox.remove(item).finally(() => run(client, "git", ["worktree", "remove", "--force", dir]));
     }
