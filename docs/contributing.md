@@ -29,7 +29,9 @@ Well-named functions and variables explain the code; anything else goes in the P
 
 ## Credentials and accounts
 
-Never use a stored login, API key or account without asking the developer first, even for a quick test or spike. A stored login may belong to an account that must not be used. Ask which model and credentials to use.
+Work on Flowline itself runs on the developer's Anthropic subscription, and subagents run Opus unless the developer says otherwise. That is the only model credential in play here, so there is nothing to ask about before briefing one.
+
+Every other stored login, API key or account is different: never use one without asking the developer first, even for a quick test or spike, because it may belong to an account that must not be used.
 
 ## Board design
 
