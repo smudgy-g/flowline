@@ -266,6 +266,20 @@ test("revise_plan lists the ADRs, catalog and glossary changes it carries, and r
   assert.match(read, /### Glossary changes proposed \(approving the plan approves them\)\n- add `order`: Order: a paid basket\n- retire `cart`: it is a basket$/);
 });
 
+test("revise_plan refuses when no board is owned", async () => {
+  using.tracker = trackerClient(async () => JSON.stringify(ITEM));
+  using.runOf = (async () => ({ v: { status: "suspended", waiting: { step: "plan", kind: "plan-approval", message: "m" } } })) as unknown as typeof using.runOf;
+
+  using.boardAct = async () => {
+    throw new Error("No server is running for this project. Start the server: flowline server start");
+  };
+
+  const refused = await call("revise_plan", { id: "speed", plan: { summary: "Scope\n1. src/a.ts: fail fast.", tests: "a_test.go" } });
+
+  assert.equal(refused.result.isError, true);
+  assert.match(refused.result.content[0].text, /No server is running for this project\. Start the server: flowline server start/);
+});
+
 test("read_item shows the planner's check of a given plan: its questions, or ready, and minor notes", async () => {
   using.tracker = trackerClient(async () => JSON.stringify(ITEM));
   const plan = { summary: "1. src/a.ts: fail fast.", tests: "As the plan says." };

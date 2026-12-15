@@ -86,15 +86,18 @@ let opening: Promise<import("./runs.ts").Factory> | undefined;
 
 /**
  * Sends an action to the running board, as its card does: the run lives in the board process, so only the board
- * resumes it. The board this project started (`flowline server start`), else PORT or the default 4111.
+ * resumes it. The board this project started (`flowline server start`).
  */
 async function boardAct(item: string, body: object) {
   const { owned } = await import("./board-process.ts");
-  const port = (await owned())?.port ?? (Number(process.env.PORT) || 4111);
+  const board = await owned();
+
+  if (!board) throw new Error("No server is running for this project. Start the server: flowline server start");
+
   let response: Response;
 
   try {
-    response = await fetch(`http://127.0.0.1:${port}/api/act/${encodeURIComponent(item)}`, {
+    response = await fetch(`http://127.0.0.1:${board.port}/api/act/${encodeURIComponent(item)}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),

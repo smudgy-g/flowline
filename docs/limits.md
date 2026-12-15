@@ -42,7 +42,6 @@ What the built features don't do yet, or do with a known corner. [What's not bui
 ## Board
 
 - A board shows one factory only, its own; there is no view of several factories at once. Its API sends no CORS headers, so only the board's own page can read it from a browser.
-- `flowline mcp` talks to this project's board when one is running, and otherwise to whatever is on port 4111 (or `PORT`), which may be another project's board ([spec](specs/mcp-finds-its-board.md)).
 
 ## Setup
 
