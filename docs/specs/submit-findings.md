@@ -12,7 +12,7 @@ The first step of the [harness contract](../roadmap.md#bring-your-own-agent-harn
 
 - Findings first, because nobody reads them raw.
 - `parseFindings` stays as the fallback until the measurement below says otherwise.
-- **Where a submission goes:** `submit findings` is a bash command from the first version, harness-neutral, and writes to a path outside the worktree that Flowline mounts for the reviewer's call (2026-12-15).
+- **Where a submission goes:** `submit findings` is a bash command from the first version, harness-neutral. It writes to a file in the sandbox's own filesystem, outside the worktree, at a path Flowline gives each reviewer call (an environment variable, such as `/tmp/flowline/<call-id>.json`). Flowline clears that path before the call, reads the file with `sandbox.exec` afterwards, validates it against the schema again, and deletes it. Not a mount: sandbox mounts are fixed when the sandbox is created, and a lasting writable one would let the coder or project code write a reviewer's findings. Not the worktree: the main reviewer and the `codeReviewers` run at once in the same worktree, and a file there shows in `git status` and needs a write-scope exception (2026-12-15).
 - **What counts as reliable enough** to drop the fallback is set after the measurement, from its numbers, and recorded here (2026-12-15).
 
 ## Proposed
@@ -26,3 +26,5 @@ The first step of the [harness contract](../roadmap.md#bring-your-own-agent-harn
 ## Limits it adds
 
 - A reviewer that never calls `submit` still costs the prose parse, and possibly the conversion call, as today.
+- Project code that ran earlier in the same sandbox can write to its `/tmp`; Flowline clears the call's path first and validates what it reads, so stale or planted content can only make a submission fail and fall back to the prose parser.
+- Each reviewer call costs one more `sandbox.exec`, to read its submission.
