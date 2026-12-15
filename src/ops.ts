@@ -34,6 +34,7 @@ import { SHELL_KIT, templateTag } from "./kit.ts";
 import { admit, checkItemName, piAuth, placeholder, projectSecrets, readOnlyMounts, sandbox, secretArgs, signedIn, type Access, type SandboxSecret } from "./sandbox.ts";
 import { projectCommands, usingSandbox } from "./project-commands.ts";
 import { gitHint, promptlessGit, remoteCredential, taskGitEnv } from "./worktree-git.ts";
+import { findingsBlock, validateFindings } from "./findings.ts";
 import { tracker } from "./tracker.ts";
 import { info } from "./ui.ts";
 import type { Ops } from "./fast-lane.ts";
@@ -56,6 +57,7 @@ import {
   RECORDS,
   refusedChanges,
   sha256,
+  submitFindingsPrompt,
   Term,
   type CatalogChange,
   type TermChange,
@@ -1426,11 +1428,47 @@ export async function acceptanceAll() {
   return { checks: Object.keys(checks), report };
 }
 
+const SUBMIT_FINDINGS = `node ${installRoot}/dist/findings.js findings`;
+
+const clearFindings = (item: string, worktree: string, path: string) =>
+  sandbox.exec(item, ["sh", "-c", 'mkdir -p "$(dirname "$1")" && rm -f "$1"', "sh", path], { timeoutMinutes: 1, workdir: worktree });
+
+async function withSubmittedFindings(item: string, worktree: string, { records, path }: { records: string; path: string }, reply: string) {
+  try {
+    const read = await sandbox.exec(item, ["sh", "-c", 'cat "$1" 2>/dev/null; rm -f "$1"', "sh", path], { timeoutMinutes: 1, workdir: worktree });
+    const submitted = (read.stdout ?? read.output).trim();
+
+    if (!submitted) {
+      await addEntry(records, "The reviewer submitted no findings; its reply is parsed instead");
+      return reply;
+    }
+
+    const checked = validateFindings(submitted);
+
+    if ("problems" in checked) {
+      await addEntry(records, "The reviewer's submitted findings were refused; its reply is parsed instead", checked.problems.join("\n"));
+      return reply;
+    }
+
+    await addEntry(records, `The reviewer submitted ${checked.findings.length} finding${checked.findings.length === 1 ? "" : "s"}`);
+    return `${reply}\n\n${findingsBlock(checked.findings)}`;
+  } catch {
+    return reply;
+  }
+}
+
 /** One Pi call as `role` in `worktree`; `env` overrides the defaults (the tester's own write paths). */
-async function pi(worktree: string, role: string, prompt: string, env: Record<string, string>, item: string, baselines?: string) {
+async function pi(worktree: string, role: string, prompt: string, env: Record<string, string>, item: string, records?: string) {
     await checkWorktree(worktree);
     const selected = currentModels()[role as "tester"];
-    const argv = [`${installRoot}/scripts/factory-pi.mjs`, worktree, role, prompt];
+    const submission = role === "review" && records ? { records, path: `/tmp/flowline/${randomUUID()}.json` } : undefined;
+
+    const argv = [
+      `${installRoot}/scripts/factory-pi.mjs`,
+      worktree,
+      role,
+      submission ? `${prompt}\n\n${submitFindingsPrompt(SUBMIT_FINDINGS)}` : prompt,
+    ];
 
     const vars = {
       FACTORY_TASK_GIT: JSON.stringify(await taskGitEnv(client, worktree)),
@@ -1445,6 +1483,7 @@ async function pi(worktree: string, role: string, prompt: string, env: Record<st
       FACTORY_COMMANDS_ENV: JSON.stringify(config.commands.env),
       FACTORY_CHANGED_CODE: JSON.stringify(config.commands.changedCode),
       ...(selected ? { FACTORY_MODEL_POLICY: JSON.stringify(selected) } : {}),
+      ...(submission ? { FLOWLINE_FINDINGS: submission.path } : {}),
       ...env,
     };
 
@@ -1453,14 +1492,18 @@ async function pi(worktree: string, role: string, prompt: string, env: Record<st
       role,
       () =>
         usingSandbox(item, async () => {
+          if (submission) await clearFindings(item, worktree, submission.path).catch(() => {});
+
           const r = await sandbox.exec(item, ["node", ...argv], { env: vars, timeoutMinutes: GATE_MINUTES, workdir: worktree });
 
           if (r.code) throw Error(`Pi in sandbox fx-${item} failed (${r.code}): ${r.output.slice(-3000)}`);
 
-          return (r.stdout ?? r.output).trim();
+          const reply = (r.stdout ?? r.output).trim();
+
+          return submission ? withSubmittedFindings(item, worktree, submission, reply) : reply;
         }),
       JSON.parse(role === "tester" ? vars.FACTORY_TEST_PATHS : (env.FACTORY_SETUP_FILES ?? "[]")),
-      baselines,
+      records && join(records, "steps"),
     );
 }
 
@@ -1633,7 +1676,7 @@ export const realOps: Ops = {
 
   checkWorktree,
 
-  runPi: (worktree, role, prompt) => pi(worktree, role, prompt, {}, basename(worktree), join(historyDir(worktree), "steps")),
+  runPi: (worktree, role, prompt) => pi(worktree, role, prompt, {}, basename(worktree), historyDir(worktree)),
 
   async writeCheck(workItem, base, prompt, revise) {
     // The tester's own detached checkout of the base branch: no plan, no change, no history of the item.

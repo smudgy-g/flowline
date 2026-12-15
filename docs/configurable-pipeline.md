@@ -160,7 +160,7 @@ As the roadmap describes it: one run per work item, a run that survives a restar
 
 Each piece is its own item in [the roadmap's Next](roadmap.md#next), with a short spec, and is useful whether or not the later ones happen:
 
-1. [Review findings handed in, not parsed](specs/submit-findings.md): the first step of the harness contract, and the measurement of whether agents reliably hand in a structured result.
+1. Review findings handed in, not parsed: the first step of the harness contract. Built ([how](internals.md#how-it-works)); whether agents reliably hand in a structured result is still to be measured.
 2. [Core steps described in files](specs/step-descriptors.md): the board reads step files in place of `STEPS`, `ASKS` and `STUCK`, on Mastra.
 3. [Flowline on other kinds of project](specs/other-projects.md), to learn where projects really differ before designing for it.
 4. The small step runner, behaviour unchanged, with tests pinning each step boundary as its acceptance test.

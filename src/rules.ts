@@ -881,6 +881,16 @@ export function reviewPrompt(
     .join("\n");
 }
 
+/** Told to every reviewer: hand the findings in, with the reply's block kept as the fallback. */
+export const submitFindingsPrompt = (command: string) =>
+  [
+    "Submit your findings before you finish, as well as writing them out. In bash:",
+    `  <your findings as JSON> | ${command}`,
+    'in the shape {"findings":[{"severity":"high","file":"path","line":1,"description":"..."}]}, an empty array when there are none.',
+    "It exits non-zero and lists what is wrong when they do not match that shape: correct them and submit again.",
+    "End your reply with the ```json block as well: it is the fallback for when submitting does not work.",
+  ].join("\n");
+
 /** When a reviewer forgets its findings block: a second call that turns its own reply into one. */
 export function findingsFormatPrompt(reply: string): string {
   return [

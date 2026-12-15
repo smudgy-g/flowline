@@ -39,6 +39,17 @@ What the built features don't do yet, or do with a known corner. [What's not bui
 - Older "n/total" sub-issue titles are not renumbered when a fix PR is appended.
 - The board views for the check on the card, the final check and Add a fix PR have not been run in a browser.
 
+## Findings handed in
+
+- A reviewer that never submits still costs the prose parse, and possibly the conversion call, as today.
+- Project code that ran earlier in the same sandbox can write to its `/tmp`; Flowline clears the call's path first and validates what it reads, so stale or planted content can only make a submission fail and fall back to the prose parser.
+- Each reviewer call costs two more `sbx exec` calls, one to clear the path and one to read what was submitted.
+- Only a work item's reviewers submit: a stack's design reviewers have no item records to say which happened in, so their findings are still parsed from their replies.
+- The command is the installed `dist/findings.js`, so a development checkout whose `dist/` is missing or stale cannot be submitted to, and every review falls back.
+- An accepted submission replaces the prose entirely, so a reviewer that submits an empty array after writing findings out loses them.
+- The history line says a review call submitted, submitted nothing or was refused, but does not name which reviewer: a standard round's five calls are a count, not a per-reviewer measurement.
+- What counts as reliable enough to drop the prose parser is not set: it comes from measuring submissions, which has not been done.
+
 ## Board
 
 - A board shows one factory only, its own; there is no view of several factories at once. Its API sends no CORS headers, so only the board's own page can read it from a browser.
