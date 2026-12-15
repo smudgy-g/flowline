@@ -172,10 +172,7 @@ export async function loadFactoryResources(worktree, role = 'review') {
   ;(await import(pathToFileURL(join(dist, 'core/http-dispatcher.js')).href)).configureHttpDispatcher()
 
   const loader = new sdk.DefaultResourceLoader({
-    cwd: worktree, agentDir: sdk.getAgentDir(), noExtensions: true,
-    // Only the worktree's skills (the project's and the factory's packs): skills in this machine's home directories
-    // would be listed to the agent, which cannot read files outside the worktree.
-    noSkills: true, additionalSkillPaths: [join(worktree, '.agents/skills')],
+    cwd: worktree, agentDir: sdk.getAgentDir(), noExtensions: true, noSkills: true,
     extensionFactories: [sdk.createCodemodeExtension({ models: false }), (pi) => {
       // Every call, nested codemode calls and our own `delete` included, passes Pi's tool_call hook.
       pi.on('tool_call', (event) => authorizeTool(worktree, role, event))
@@ -312,24 +309,39 @@ export async function providerAccess(policies = JSON.parse(process.env.FACTORY_M
   return access
 }
 
-export function requireSkills(loader, names) {
-  const skills = loader.getSkills().skills
+export function requireSkills(worktree, names) {
   return names.map(name => {
-    const skill = skills.find(skill => skill.name === name)
+    const filePath = join(worktree, '.agents/skills', name, 'SKILL.md')
 
-    if (!skill) throw new Error(`Missing /skill:${name} in factory worktree`)
+    if (!existsSync(filePath)) throw new Error(`Missing /skill:${name} in factory worktree`)
 
-    return skill
+    return filePath
   })
 }
 
 // factory.config.json's skills.coder, which the factory passes as FACTORY_CODER_SKILLS.
-const coderConfig = JSON.parse(process.env.FACTORY_CODER_SKILLS ?? '{"always":[],"areas":{}}')
+const coderConfig = () => JSON.parse(process.env.FACTORY_CODER_SKILLS ?? '{"always":[],"areas":{}}')
 
 /** The coder's skills: the ones it always gets, and each area's whose paths (globs) match a path it touches. */
-export function coderSkills(paths, { always, areas } = coderConfig) {
+export function coderSkills(paths, { always, areas } = coderConfig()) {
   const touched = Object.values(areas).filter(area => paths.some(path => area.paths.some(glob => matchesGlob(path, glob))))
   return [...new Set([...always, ...touched.flatMap(area => area.skills)])]
+}
+
+export function roleInstruction(worktree, role, prompt) {
+  const named = [...prompt.matchAll(/\/skill:([a-z0-9-]+)/g)].map(match => match[1])
+
+  const withSkills = (skillPaths, rules = '') =>
+    `${skillPaths.map(path => readFileSync(path, 'utf8')).join('\n\n')}\n\n${rules}${prompt.replace(/\/skill:([a-z0-9-]+)/g, '$1')}`
+
+  if (role === 'coder') {
+    const paths = changedPaths(worktree)
+    const planned = prompt.match(/[\w@.()[\]-]+(?:\/[\w@.()[\]-]+)+/g) ?? []
+    const skills = requireSkills(worktree, [...new Set([...named, ...coderSkills([...paths, ...planned])])])
+    return withSkills(skills, "Follow AGENTS.md's testing rules.\n\n")
+  }
+
+  return named.length ? withSkills(requireSkills(worktree, named)) : prompt
 }
 
 async function main() {
@@ -339,24 +351,11 @@ async function main() {
 
   if (existsSync(join(worktree, '.env'))) throw new Error('Worktree .env is present')
 
+  if (role === 'check') { requireSkills(worktree, JSON.parse(prompt)); return }
+
   const { sdk, loader } = await loadFactoryResources(worktree, role)
 
-  if (role === 'check') { requireSkills(loader, JSON.parse(prompt)); return }
-
-  const named = [...prompt.matchAll(/\/skill:([a-z0-9-]+)/g)].map(match => match[1])
-
-  const withSkills = (skills, rules = '') =>
-    `${skills.map(skill => readFileSync(skill.filePath, 'utf8')).join('\n\n')}\n\n${rules}${prompt.replace(/\/skill:([a-z0-9-]+)/g, '$1')}`
-
-  let instruction = named.length ? withSkills(requireSkills(loader, named)) : prompt
-
-  if (role === 'coder') {
-    const paths = changedPaths(worktree)
-    // Paths the prompt names (e.g. the plan's step), so a step gets its area's skills before it touches the file.
-    const planned = prompt.match(/[\w@.()[\]-]+(?:\/[\w@.()[\]-]+)+/g) ?? []
-    const skills = requireSkills(loader, [...new Set([...named, ...coderSkills([...paths, ...planned])])])
-    instruction = withSkills(skills, "Follow AGENTS.md's testing rules.\n\n")
-  }
+  const instruction = roleInstruction(worktree, role, prompt)
 
   const runtime = await sdk.ModelRuntime.create()
 

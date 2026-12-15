@@ -6,7 +6,10 @@ Ideas and agreed work, not supported features or a delivery promise. Flowline cu
 
 Agreed, in this order.
 
-1. **Replace Mastra with a small step runner:** a proposal, not yet gone through. Flowline uses only Mastra's workflows (steps in order, a step that waits for a human and resumes after a restart), its storage for run snapshots, and its API route registry, about 107 MB of dependencies. The board's HTTP server is already Flowline's own Hono. A runner of a few hundred lines in `runs.ts` would replace it, keeping the step code and the `runs.ts` functions the tests drive (`createFactory`, `start`, `resume`, `view`).
+1. **Review findings handed in, not parsed:** the reviewer hands its findings to a command that checks them against a schema; the first step of the [harness contract](#bring-your-own-agent-harness), and a measurement of whether agents reliably do it. [Spec](specs/submit-findings.md).
+2. **Core steps described in files:** the board reads one file per step in place of `STEPS`, `ASKS` and `STUCK`, with no change in behaviour. [Spec](specs/step-descriptors.md).
+3. **Flowline on other kinds of project:** run it on a handful of different real repositories (an API, a frontend app, a monorepo, a library without a UI, a Python project, Flowline itself) and write down where it breaks and what the friction records say, before designing for where projects differ. [Spec](specs/other-projects.md).
+4. **Replace Mastra with a small step runner:** a proposal, not yet gone through. Flowline uses only Mastra's workflows (steps in order, a step that waits for a human and resumes after a restart), its storage for run snapshots, and its API route registry, about 107 MB of dependencies. The board's HTTP server is already Flowline's own Hono. A runner of a few hundred lines in `runs.ts` would replace it, keeping the step code and the `runs.ts` functions the tests drive (`createFactory`, `start`, `resume`, `view`). It reads the step files from item 2 for order and places, and comes with tests pinning each step boundary (a wait and its resume across a restart) as its acceptance test. Where it leads, a pipeline a project can configure, is the [direction](configurable-pipeline.md): Flowline stays an opinionated factory on a configurable runner (decided 2026-12-14), and a [safe floor](../README.md#principles) is never configurable.
 
    It only goes ahead if observability and control come out at least as good as they are now. The conditions, which are what the tests already assert: one run per work item, a run that survives a restart of the machine, and a view of a run that says which step is running, waiting or failed, since when, what it waits for, and why it failed. A runner can go further than Mastra does here, because the record is ours: an append-only row per step boundary (run, step, status, time, payload) in the same SQLite file, readable without Flowline, and an OpenTelemetry span per step for anyone who wants one.
 
@@ -20,7 +23,7 @@ These ideas are easy to confuse with each other, so the layers are named here an
 
 | Layer | Today | Candidates | Idea |
 | --- | --- | --- | --- |
-| Lane orchestration: steps in order, approvals, suspend and resume | Mastra, in `runs.ts` | a small runner, LangGraph | [Next, 1](#next) |
+| Lane orchestration: steps in order, approvals, suspend and resume | Mastra, in `runs.ts` | a small runner, LangGraph | [Next, 4](#next) |
 | Ownership: who drives a work item, and where its state lives | whichever process called `start()`; a snapshot in SQLite | an actor per work item, local object or Durable Object | [The octopus model](#the-octopus-model) |
 | Agent harness: the coding loop, its tools, its context | Pi, wrapped by `ops.ts` | Claude Code, Codex, opencode, Deep Agents | [Bring your own harness](#bring-your-own-agent-harness) |
 
@@ -56,7 +59,7 @@ Pi stays the default and keeps Flowline's own credential path (below). For the o
 
 **Build order.** Each step is useful on its own.
 
-1. `submit findings` on Pi, with `parseFindings` kept as the fallback. Proves the contract with no new harness, and is the first step of [structured output](#thinner-by-shape).
+1. `submit findings` on Pi, with `parseFindings` kept as the fallback ([Next, 1](#next), [spec](specs/submit-findings.md)). Proves the contract with no new harness, and is the first step of [structured output](#thinner-by-shape).
 2. Move the role tools and schemas out of `factory-pi.mjs` into one harness-neutral module.
 3. Spike: Claude Code from a project template on the claude-code image, signed in with a subscription, running a role that calls `check`. Findings go in [sandboxes.md](sandboxes.md#coding-agents-inside-a-sandbox).
 4. The adapter interface, with a conformance fixture and a credentials check per harness that run on every version bump.
@@ -83,7 +86,7 @@ Mastra is no guide here, incidentally: its agents are in-process model calls wit
 None of the decisions above make Flowline smaller. Dropping Mastra removes about 107 MB of dependencies and adds a few hundred lines; a harness swap moves work between programs. The weight is in the factory's own code, and it is concentrated: `fast-lane.ts`, `ops.ts` and `rules.ts` are about 6,300 of roughly 13,700 lines in `src/`. These three ideas cut into that, and none of them is blocked by the engine, the harness or the octopus. They are design ideas borrowed from how Mastra declares things, not a reason to keep Mastra.
 
 - **Structured output instead of hand-written parsers:** a large part of `rules.ts` reads prose an agent wrote and turns it into objects: `parsePlan`, `parseFindings`, `parseSteps`, `parseCheck`, `parseUnfinished`, `parsePrSections`, `parseProposedPrs`, `parseTester`, `parseFriction`. If a role declares a zod schema and the agent hands its result to a `submit` command that validates it ([the contract](#bring-your-own-agent-harness)), most of that becomes one `parse()` call, with better errors than a missing heading gives today, and the same for every harness rather than a per-harness JSON capability. Two conditions decide how far it goes: whether agents reliably submit is measured first, and the prose parser stays as the fallback until it is; and some sections are the human-readable artefact (a plan, a pull request body), so those keep their prose and gain a schema only around it. Start with the roles nobody reads raw: findings, check results, proposed pull requests.
-- **Roles as declarations, not functions:** each role is assembled by hand in `ops.ts` today, building its environment, calling `pi()` and parsing the reply. A role could instead be data (model, skills, write scope, prompt, output schema) with one executor that runs any of them. It deletes the repetition around the prompts, not the prompts, and it makes the harness adapter almost free, because every role already looks the same from outside.
+- **Roles as declarations, not functions:** each role is assembled by hand in `ops.ts` today, building its environment, calling `pi()` and parsing the reply. A role could instead be data (model, skills, write scope, prompt, output schema) with one executor that runs any of them. It deletes the repetition around the prompts, not the prompts, and it makes the harness adapter almost free, because every role already looks the same from outside. A role is also what an [`agent` step](configurable-pipeline.md) runs.
 - **One adapter shape for everything:** tracker and acceptance are adapters already; storage, harness and, far off, [steps](#ideas) would be the same kind of thing: a declared capability, a small contract, a conformance test. Fewer concepts to hold, and a project extends Flowline the same way wherever it reaches in.
 
 Worth doing in that order. The first removes real code, and it is the one that makes the other two cheaper.
@@ -100,4 +103,4 @@ Worth doing in that order. The first removes real code, and it is the one that m
 - **More ways to act on friction:** turn an entry into an ADR or a `context.yaml` or `primitives.yaml` change, not only a work item or a Flowline issue; still only on a click.
 - **Host Flowline remotely:** run Flowline on a server developers connect to, in the shape of [the octopus model](#the-octopus-model). It needs authentication for the board and MCP first, and API keys rather than personal subscriptions once the machine is not the developer's own.
 - **Pin Flowline's own transitive dependencies for npm users:** npm ignores `pnpm-lock.yaml`, so an npm install resolves Flowline's (and Pi's) transitive dependencies afresh; ship an `npm-shrinkwrap.json`, or recommend pnpm.
-- **Pluggable steps:** far future: a step as a command with JSON in and out, like the tracker and acceptance adapters.
+- **Pluggable steps:** part of the [direction](configurable-pipeline.md): a step as an agent role or a command with JSON in and out, like the tracker and acceptance adapters, described in the same YAML as the core steps.

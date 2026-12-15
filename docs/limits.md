@@ -78,6 +78,19 @@ What the built features don't do yet, or do with a known corner. [What's not bui
 - The setup agent's sandbox, from the bare kit, has no Node check: a kit without Node fails with the kit's own error.
 - Running `scripts/factory-pi.mjs` by hand on the host offers bash there; no Flowline path does this.
 
+## Roles and their prompts
+
+Where a role's prompt, not code, is what holds a rule ([the audit](configurable-pipeline.md#what-a-customisation-could-break-the-audit)):
+
+- Which review findings block is the reviewer's judgement: the code blocks only `critical` and `high`, and which finding gets which follows the review prompt's rules.
+- Whether the change covers every plan step rests on the main reviewer's completeness rule and the coder's own `Unfinished steps:` line; acceptance and your outcome approval back them only in part.
+- The tester's assumptions reach the coder as the tester wrote them: nothing checks that they describe what a user sees rather than how the check works.
+- Each pack's skill files stay in the worktree and any role can still read them as files; only what each role is told it has changes.
+- A skill is found only as `.agents/skills/<name>/SKILL.md`, so a pack that nests skills in subdirectories is not found.
+- Choosing a role's skills is Pi's code (`scripts/factory-pi.mjs`) until the [harness build order](roadmap.md#bring-your-own-agent-harness)'s second step moves it out with the role tools.
+- A harness that discovers `.agents/skills/` in the worktree itself would list every skill to every role again, so its adapter has to turn that discovery off or keep the folder out of its view.
+- The coder's skills by area, its `check` tool and the early refusal of writes to test paths live in Pi's extension (`scripts/factory-pi.mjs`); `guarded()` checks every role's writes afterwards whatever runs it.
+
 ## Project secrets
 
 - A secret that is not sent as an HTTP request header — a database password, an SSH or signing key, or any credential a program uses itself — cannot be used in a sandbox: sbx's proxy only swaps header values. Tests use fake values.

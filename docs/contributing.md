@@ -9,6 +9,7 @@ Decisions and working rules live in these docs, not in an assistant's memory or 
 - [`docs/roadmap.md`](roadmap.md): `Next` is the agreed work in order, each linking to its spec; `Ideas` is everything not yet agreed, one or two lines each.
 - `docs/specs/<name>.md`: one per agreed piece of work (what and why, decisions, limits it adds, build order, open points). When it is built, its content is folded into the user docs and `docs/limits.md`, and the spec is deleted; git keeps the history.
 - [`docs/limits.md`](limits.md): known limits of what is built.
+- [`docs/configurable-pipeline.md`](configurable-pipeline.md): the direction for steps and roles a project can configure, and the decisions made about it; the work itself is in `Next`, one spec per piece.
 - [`docs/sandboxes.md`](sandboxes.md): findings from trying things in sandboxes (spikes).
 
 When a decision is made in a conversation, write it into the right doc in the same session.

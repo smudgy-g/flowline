@@ -6,6 +6,7 @@ Turn a work item into a reviewed, acceptance-tested change on the branch your te
 
 - **Small PRs.** Each work item should be one PR of about 400 changed lines. Small PRs are easier to review and quicker to merge than big ones; bigger work becomes several items or a stack, and an item the planner estimates over the limit is split into a stack (`pullRequests.split`).
 - **The developer defines the work.** An item is a small spec: why, outcome, observable acceptance criteria and optionally an implementation plan, which the planner checks and asks you about but never rewrites. The factory builds and judges considered work; it does not invent requirements from a vague request.
+- **A safe floor, opinionated defaults, the rest is yours.** Some things are never configurable, because they protect your repository and machine: every agent works in a sandbox, without real secrets, within its write scope; Flowline never merges; its own config is read from the base branch, so a work item can't change its own pipeline; and the card and the PR say honestly what ran. Flowline's pipeline (small PRs, your approval of the plan and the outcome, independent review, acceptance tested from outside) is the default, the one that is tested and documented, and you can shape it to your project, starting with the skills and prompts per role and, once [steps share one shape](docs/configurable-pipeline.md), steps of your own. Every departure from the default is shown on the card and the PR.
 
 ## Install
 
