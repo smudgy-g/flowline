@@ -19,7 +19,9 @@ Suggest designs and get the developer's agreement before writing them into a spe
 
 ## Making changes
 
-Changes are made by subagents, one per slice or fix, and each one is reviewed by a second subagent before the next slice starts: a reviewer that reads the diff against the spec and the docs, and reports rather than edits. The main session briefs them both, reviews their reports and talks decisions through with the developer. Subagents commit by path on `main` and never push. Run `pnpm install --frozen-lockfile` and `pnpm run check` before shipping, as [AGENTS.md](../AGENTS.md) says.
+Work one agreed slice at a time, from its spec in `docs/specs/`, and have someone other than its author read the diff against that spec before the next slice starts. Run `pnpm install --frozen-lockfile` and `pnpm run check` before shipping, as [AGENTS.md](../AGENTS.md) says. When a slice is built, its spec is folded into the user docs and deleted, and its entry leaves [the roadmap](roadmap.md) in the same commit.
+
+How the maintainer does that here, with subagents, is in [AGENTS.md](../AGENTS.md); it is not a requirement for a patch.
 
 A commit subject reads `type(scope): what changed`, lowercase, in the same plain words the docs use: `feat(setup):`, `fix(mcp):`, `docs(sandbox):`, `refactor(ops):`, `test(sandbox):`, or `docs:` with no scope for the docs alone. The body carries the reasoning, the cost accepted and anything a reader would otherwise look for in a code comment, since the code has none. Several writers share this checkout, so a subject is fixed by a later commit, never by amending or rebasing what is already pushed.
 
@@ -29,9 +31,7 @@ Well-named functions and variables explain the code; anything else goes in the P
 
 ## Credentials and accounts
 
-Work on Flowline itself runs on the developer's Anthropic subscription, and subagents run Opus unless the developer says otherwise. That is the only model credential in play here, so there is nothing to ask about before briefing one.
-
-Every other stored login, API key or account is different: never use one without asking the developer first, even for a quick test or spike, because it may belong to an account that must not be used.
+Never use a stored login, API key or account without asking the developer first, even for a quick test or spike. A stored login may belong to an account that must not be used.
 
 ## Board design
 
