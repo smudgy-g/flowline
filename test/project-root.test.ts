@@ -59,6 +59,19 @@ test('a non-git directory with .factory/config.json still works', async t => {
   assert.equal(findRoot(dir), dir);
 });
 
+test('a separate-git-dir checkout resolves to itself', async t => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'project-root-sep-')));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const gitdir = join(dir, 'gitdir');
+  const checkout = join(dir, 'checkout');
+  await mkdir(gitdir);
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' });
+  git(dir, 'clone', '-q', `--separate-git-dir=${join(gitdir, '.git')}`, 'file://' + process.cwd(), checkout);
+  await mkdir(join(checkout, '.factory'), { recursive: true });
+  await writeFile(join(checkout, '.factory/config.json'), '{}');
+  assert.equal(findRoot(checkout), checkout);
+});
+
 test('flowline setup inside a linked worktree refuses', async t => {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'project-root-setup-')));
   t.after(() => rm(dir, { recursive: true, force: true }));

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 export function findProjectRoot(): string | undefined {
   const asked = process.env.FACTORY_PROJECT;
@@ -24,13 +24,28 @@ function resolveWorktree(root: string): string {
   }
 
   try {
-    const common = execFileSync("git", ["rev-parse", "--git-common-dir"], {
+    const lines = execFileSync("git", ["rev-parse", "--git-dir", "--git-common-dir"], {
       cwd: root,
       encoding: "utf8",
       timeout: 5000,
-    }).trim();
+    })
+      .trim()
+      .split("\n");
 
-    if (basename(common) === ".git") return resolve(root, dirname(common));
+    const gitDir = resolve(root, lines[0]);
+    const gitCommon = resolve(root, lines[1]);
+
+    if (gitDir === gitCommon) return root;
+
+    const worktreeList = execFileSync("git", ["worktree", "list", "--porcelain"], {
+      cwd: root,
+      encoding: "utf8",
+      timeout: 5000,
+    });
+
+    const match = worktreeList.match(/^worktree (.+)$/m);
+
+    if (match) return match[1];
   } catch {}
 
   return root;
