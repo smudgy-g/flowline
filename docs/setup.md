@@ -10,6 +10,8 @@ Three directories matter:
 | `.factory/` in your repo | config, the acceptance adapter, work items with the local tracker, and decisions (`docs/adrs/`) |
 | `~/.local/state/flowline/<project>/` | the run database, logs and records for this checkout, and `settings.json`: this machine's own `models` and `editor`, each a local override of the team's config ([how](config.md#this-machines-settings)) |
 
+A Flowline command run from a linked git worktree works on the main checkout: `flowline status` shows the main checkout's runs, the board serves the same project, and new task worktrees land beside the main checkout's. `flowline setup` refuses inside a linked worktree, since `.factory/` belongs in the main checkout, not in a task branch.
+
 ## 1. Prepare a machine for sandboxes (once per host)
 
 Use a machine supported by [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/install/): Ubuntu 24.04+ with KVM, Apple-silicon macOS, or Windows 11. We have tested Ubuntu, and use `sbx` on one Linux Docker does not support ([test notes](sandboxes.md)). Install `sbx` using Docker's instructions for **your** operating system. On Linux, make sure your user can access `/dev/kvm`; if Linux itself runs inside a VM, enable nested virtualization in that VM's settings. You do not need a CPU-specific check for normal setup.

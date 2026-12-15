@@ -46,7 +46,6 @@ What the built features don't do yet, or do with a known corner. [What's not bui
 ## Setup
 
 - `flowline setup sandbox` and `setup acceptance` have no templates per stack, and no declared toolchain to derive PATH and the allowlist from: the agent works them out from the repository and a sandbox try proves them. Add a template for a stack the agent keeps getting wrong.
-- Run Flowline's commands from the project checkout. A task worktree is a checkout too, so a command run inside one treats the worktree as the project: its own state folder, no runs listed, a second board on another port, and `flowline setup` would write `.factory/` into the task branch. Nothing is corrupted, since both the project and its state are read from the same wrong place, but nothing you expect is there ([spec](specs/commands-in-a-worktree.md)).
 - `flowline setup models --model <role>=<model>` writes the team's config and, unlike `flowline model`, does not say when a local override for that role keeps winning.
 - A host without `sbx` installed shows `Setup: flowline setup` in `flowline status` for ever: the machine step reports what is missing, and no `flowline` command installs it ([how](setup.md#1-prepare-a-machine-for-sandboxes-once-per-host)).
 - Models are read from the table `flowline pi --list-models` prints. A Pi that formats it differently reads as no usable models, and the step says to sign in rather than that it could not read Pi's output.

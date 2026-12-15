@@ -6,8 +6,7 @@ Ideas and agreed work, not supported features or a delivery promise. Flowline cu
 
 Agreed, in this order.
 
-1. **A command run from a task worktree:** the worktree looks like the project, so the command silently uses a state folder of its own and finds nothing ([limit](limits.md#setup)). [Spec](specs/commands-in-a-worktree.md), decided: `findProjectRoot` adopts the main checkout, and `setup` keeps refusing through the guard it already has.
-2. **Replace Mastra with a small step runner:** a proposal, not yet gone through. Flowline uses only Mastra's workflows (steps in order, a step that waits for a human and resumes after a restart), its storage for run snapshots, and its API route registry, about 107 MB of dependencies. The board's HTTP server is already Flowline's own Hono. A runner of a few hundred lines in `runs.ts` would replace it, keeping the step code and the `runs.ts` functions the tests drive (`createFactory`, `start`, `resume`, `view`).
+1. **Replace Mastra with a small step runner:** a proposal, not yet gone through. Flowline uses only Mastra's workflows (steps in order, a step that waits for a human and resumes after a restart), its storage for run snapshots, and its API route registry, about 107 MB of dependencies. The board's HTTP server is already Flowline's own Hono. A runner of a few hundred lines in `runs.ts` would replace it, keeping the step code and the `runs.ts` functions the tests drive (`createFactory`, `start`, `resume`, `view`).
 
    It only goes ahead if observability and control come out at least as good as they are now. The conditions, which are what the tests already assert: one run per work item, a run that survives a restart of the machine, and a view of a run that says which step is running, waiting or failed, since when, what it waits for, and why it failed. A runner can go further than Mastra does here, because the record is ours: an append-only row per step boundary (run, step, status, time, payload) in the same SQLite file, readable without Flowline, and an OpenTelemetry span per step for anyone who wants one.
 
@@ -21,7 +20,7 @@ These ideas are easy to confuse with each other, so the layers are named here an
 
 | Layer | Today | Candidates | Idea |
 | --- | --- | --- | --- |
-| Lane orchestration: steps in order, approvals, suspend and resume | Mastra, in `runs.ts` | a small runner, LangGraph | [Next, 2](#next) |
+| Lane orchestration: steps in order, approvals, suspend and resume | Mastra, in `runs.ts` | a small runner, LangGraph | [Next, 1](#next) |
 | Ownership: who drives a work item, and where its state lives | whichever process called `start()`; a snapshot in SQLite | an actor per work item, local object or Durable Object | [The octopus model](#the-octopus-model) |
 | Agent harness: the coding loop, its tools, its context | Pi, wrapped by `ops.ts` | Claude Code, Codex, opencode, Deep Agents | [Bring your own harness](#bring-your-own-agent-harness) |
 
