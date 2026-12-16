@@ -1,9 +1,9 @@
 // A stack: a bigger feature built as several PRs on one branch, shipped to the base branch as one.
 //
-//   intake → design (driver writes, human approves) → setup (stack branch, sub-issues) → members → draft PR to the base branch
+//   intake → design (driver writes, human approves) → create-items (stack branch, sub-issues) → build-prs → draft PR to the base branch
 //
 // Each member is a normal fast-lane run whose base is the stack branch. A "(by hand)" member waits for the human's
-// "done". The members step waits while a member runs; cleaning up the member's merged card continues it (board.ts).
+// "done". The build-prs step waits while a member runs; cleaning up the member's merged card continues it (board.ts).
 // Every step is idempotent, so a retry or a resume re-runs it from the saved state.
 //
 // After the last member, the final check (README.md, The acceptance adapter) runs the stack's acceptance on the finished
@@ -13,8 +13,8 @@
 // ponytail: the base branch is not merged into the stack branch between members (Swamp's sync_stack), so the final
 // check judges the stack on the base commit it is built on (inputs and merged checks from there). Conflicts with the
 // base branch show on the stack PR. Add a sync step before each member if the base branch moves under long stacks.
-import { createWorkflow } from "@mastra/core/workflows";
 import { z } from "zod";
+import type { Step } from "./runner.ts";
 import { config } from "./config.ts";
 import { ItemId } from "./tracker.ts";
 import {
@@ -185,7 +185,7 @@ const schemas = { state: StackState, resume: StackResume };
 
 const Step = z.object({});
 
-export function createStack(ops: StackOps, members: Members) {
+export function createStack(ops: StackOps, members: Members): Map<string, Step> {
   const laneStep: typeof guardedStep = (id, i, o, run, schemas) =>
     guardedStep(id, i, o, run, schemas, ops.paused);
 
@@ -231,7 +231,7 @@ export function createStack(ops: StackOps, members: Members) {
   };
 
   const intake = laneStep(
-    "stack-intake",
+    "intake",
     z.object({ issue: ItemId }),
     Step,
     async ({ inputData, state, setState }) => {
@@ -507,7 +507,7 @@ export function createStack(ops: StackOps, members: Members) {
   };
 
   const setup = laneStep(
-    "setup",
+    "create-items",
     Step,
     Step,
     async ({ state, setState }) => {
@@ -519,7 +519,7 @@ export function createStack(ops: StackOps, members: Members) {
   );
 
   const run = laneStep(
-    "members",
+    "build-prs",
     Step,
     Step,
     async ({ state, setState, resumeData, suspendData, suspend }) => {
@@ -684,7 +684,7 @@ export function createStack(ops: StackOps, members: Members) {
   };
 
   const finish = laneStep(
-    "stack-pr",
+    "open-pr",
     Step,
     z.object({ prUrl: z.string() }),
     async ({ state, setState }) => {
@@ -732,18 +732,7 @@ export function createStack(ops: StackOps, members: Members) {
     schemas,
   );
 
-  return createWorkflow({
-    id: "stack",
-    description:
-      "Stack: Factory stack issue → approved design → sub-issues → fast-lane members on one branch → final check → draft PR to the base branch",
-    inputSchema: z.object({ issue: ItemId }),
-    outputSchema: z.object({ prUrl: z.string() }),
-    stateSchema: StackState,
-  })
-    .then(intake)
-    .then(design)
-    .then(setup)
-    .then(run)
-    .then(finish)
-    .commit();
+  return new Map(
+    [intake, design, setup, run, finish].map((step) => [step.id, step]),
+  );
 }

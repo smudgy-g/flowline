@@ -1,7 +1,4 @@
 // Starting, reading and resuming runs: fast-lane tasks and stacks. The `fx` CLI, the board and the tests go through here.
-import { Mastra } from "@mastra/core/mastra";
-import { createWorkflowStateReader } from "@mastra/core/workflows";
-import { LibSQLStore } from "@mastra/libsql";
 import {
   createFastLane,
   initialState,
@@ -11,6 +8,8 @@ import {
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { config, stateRoot } from "./config.ts";
+import { WORKFLOW_STEPS } from "./board.ts";
+import { alive, createRunner, libSqlStore, type Workflow } from "./runner.ts";
 import {
   createStack,
   initialStackState,
@@ -37,21 +36,17 @@ export function createFactory(
     start: (issue: string, base: string): Promise<unknown> =>
       start(self.factory, issue, base),
     has: async (issue: string): Promise<boolean> =>
-      !!(await find(self.factory, runIdFor(issue))),
+      !!(await self.factory.runner.store.load(runIdFor(issue))),
   };
 
-  const runs = new LibSQLStore({ id: "factory", url: databaseUrl });
+  const runner = createRunner(
+    WORKFLOW_STEPS,
+    { lane: createFastLane(ops), stack: createStack(stackOps, members) },
+    libSqlStore(databaseUrl),
+  );
 
-  const mastra = new Mastra({
-    workflows: {
-      fastLane: createFastLane(ops),
-      stack: createStack(stackOps, members),
-    },
-    storage: runs,
-  });
-
-  self.factory = mastra;
-  return mastra;
+  self.factory = { runner };
+  return self.factory as { runner: typeof runner };
 }
 
 export type Factory = ReturnType<typeof createFactory>;
@@ -59,31 +54,13 @@ export type Factory = ReturnType<typeof createFactory>;
 /** One run per work item (task or stack), so a second start for the same item is refused. */
 export const runIdFor = (issue: string) => `item-${issue}`;
 
-/** Workflow key in the factory, and the id its snapshots are stored under. */
-const WORKFLOWS = [
-  ["fastLane", "fast-lane"],
-  ["stack", "stack"],
-] as const;
-
-type Kind = (typeof WORKFLOWS)[number][0];
-
-async function find(factory: Factory, runId: string) {
-  for (const [key, name] of WORKFLOWS) {
-    const run = await factory.getWorkflow(key).getWorkflowRunById(runId);
-
-    if (run) return { key, name, run };
-  }
-
-  return null;
-}
-
 /**
  * `step` is the step running, waiting or failed (or the last one to finish), and `since` when it started or
  * began waiting.
  */
 export type RunView = {
   runId: string;
-  workflow: Kind;
+  workflow: Workflow;
   status: string;
   step?: string;
   since?: number;
@@ -101,65 +78,40 @@ export async function view(
   factory: Factory,
   runId: string,
 ): Promise<RunView | null> {
-  const found = await find(factory, runId);
+  const run = await factory.runner.store.load(runId);
 
-  if (!found) return null;
+  if (!run) return null;
 
-  const { run } = found;
-  const reader = createWorkflowStateReader(run);
-  const waiting = reader.getSuspendedStep();
-  type StepRecord = {
-    status: string;
-    startedAt?: number;
-    suspendedAt?: number;
-    endedAt?: number;
-  };
-  const steps = Object.entries((run.steps ?? {}) as Record<string, StepRecord>);
-  const depth = (key: string) => key.split(".").length;
+  const log = await factory.runner.store.log(runId);
 
-  const [key, step] =
-    steps
-      .filter(([, s]) => ["running", "suspended", "failed"].includes(s.status))
-      .sort(([a], [b]) => depth(b) - depth(a))[0] ??
-    steps.sort(([, a], [, b]) => (b.endedAt ?? 0) - (a.endedAt ?? 0))[0] ??
-    [];
+  const last = log
+    .filter((row) => ["started", "waiting", "resumed"].includes(row.status))
+    .at(-1);
+
+  const crashed = run.status === "running" && !alive(run.owner);
+
+  const error = crashed
+    ? `The process running ${last?.step ?? "it"} stopped (process ${run.owner?.pid}). Restart takes it over.`
+    : run.error;
 
   return {
     runId,
-    workflow: found.key,
-    status: run.status,
-    ...(key
-      ? {
-          step: key.split(".").at(-1),
-          since: step!.suspendedAt ?? step!.startedAt,
-        }
+    workflow: run.workflow,
+    status: crashed ? "crashed" : run.status,
+    ...(last ? { step: last.step, since: last.at } : {}),
+    ...(run.waiting
+      ? { waiting: { step: run.waiting.step, ...run.waiting.payload } }
       : {}),
-    ...(waiting
-      ? {
-          waiting: {
-            step: waiting.path.at(-1) ?? waiting.stepId,
-            ...waiting.suspendPayload,
-          },
-        }
-      : {}),
-    ...(run.error
-      ? {
-          error: String(
-            (run.error as { message?: string }).message ?? run.error,
-          ),
-        }
-      : {}),
+    ...(error ? { error } : {}),
     ...((run.result as { prUrl?: string } | undefined)?.prUrl
       ? { prUrl: (run.result as { prUrl: string }).prUrl }
       : {}),
   };
 }
 
-async function snapshot(factory: Factory, workflowName: string, runId: string) {
-  const store = await factory.getStorage()?.getStore("workflows");
-  return (
-    (await store?.loadWorkflowSnapshot({ workflowName, runId }))?.value ?? null
-  );
+async function stateOf(factory: Factory, runId: string, workflow: Workflow) {
+  const run = await factory.runner.store.load(runId);
+  return run && run.workflow === workflow ? run.state : null;
 }
 
 /** The lane's own state (issue, plan, worktree, cycles, review notes, UAT report) as last saved. */
@@ -167,7 +119,7 @@ export async function laneState(
   factory: Factory,
   runId: string,
 ): Promise<LaneState | null> {
-  return snapshot(factory, "fast-lane", runId) as Promise<LaneState | null>;
+  return stateOf(factory, runId, "lane") as Promise<LaneState | null>;
 }
 
 /** A stack's own state (issue, branch, members, design, current member). */
@@ -175,30 +127,17 @@ export async function stackState(
   factory: Factory,
   runId: string,
 ): Promise<StackState | null> {
-  return snapshot(factory, "stack", runId) as Promise<StackState | null>;
+  return stateOf(factory, runId, "stack") as Promise<StackState | null>;
 }
 
-/** Forgets a run: the board stops showing it. The tracker's item and delivered change are the record. */
+/** Forgets a run and its step log: the board stops showing it. The tracker's item and delivered change are the record. */
 export async function forget(factory: Factory, runId: string): Promise<void> {
-  const found = await find(factory, runId);
-
-  // Through the workflow, which also drops the run it keeps in memory: a new run for the item can then start.
-  if (found) await factory.getWorkflow(found.key).deleteWorkflowRunById(runId);
+  await factory.runner.store.remove(runId);
 }
 
 export async function list(factory: Factory): Promise<RunView[]> {
-  const ids = (
-    await Promise.all(
-      WORKFLOWS.map(
-        async ([key]) =>
-          (await factory.getWorkflow(key).listWorkflowRuns()).runs as Array<{
-            runId: string;
-          }>,
-      ),
-    )
-  ).flat();
-
-  const views = await Promise.all(ids.map((run) => view(factory, run.runId)));
+  const runs = await factory.runner.store.list();
+  const views = await Promise.all(runs.map((run) => view(factory, run.runId)));
   return views.filter((v): v is RunView => v !== null);
 }
 
@@ -240,8 +179,12 @@ export async function start(
   if (await view(factory, runId))
     throw new Error(`Work item ${issue} already has a run (${runId})`);
 
-  const run = await factory.getWorkflow("fastLane").createRun({ runId });
-  await run.start({ inputData: { issue, base }, initialState: initialState() });
+  await factory.runner.start(
+    runId,
+    "lane",
+    { issue, base },
+    initialState(),
+  );
   return (await view(factory, runId))!;
 }
 
@@ -261,10 +204,10 @@ export async function startStack(
   if (await view(factory, runId))
     throw new Error(`Work item ${issue} already has a run (${runId})`);
 
-  const run = await factory.getWorkflow("stack").createRun({ runId });
-  await run.start({
-    inputData: { issue },
-    initialState: { ...initialStackState(), ...(splitPlan && { splitPlan }), ...(check ? { check } : {}) },
+  await factory.runner.start(runId, "stack", { issue }, {
+    ...initialStackState(),
+    ...(splitPlan && { splitPlan }),
+    ...(check ? { check } : {}),
   });
   return (await view(factory, runId))!;
 }
@@ -299,19 +242,14 @@ export async function resume(
   runId: string,
   data: ResumeData,
 ): Promise<RunView> {
-  const found = await find(factory, runId);
-  const current = found && (await view(factory, runId));
+  const current = await view(factory, runId);
 
-  if (!found || !current?.waiting)
+  if (!current?.waiting)
     throw new Error(
       `${runId} is not waiting (status: ${current?.status ?? "unknown"})`,
     );
 
-  const run = await factory.getWorkflow(found.key).createRun({ runId });
-  await run.resume({
-    step: createWorkflowStateReader(found.run).getSuspendedStep()!.path,
-    resumeData: data as any,
-  });
+  await factory.runner.resume(runId, data);
   const after = (await view(factory, runId))!;
 
   // A task split into a stack at its plan approval: the stack's run takes over the item.
@@ -345,16 +283,11 @@ export async function resumable(
   return ids;
 }
 
-/** Continues a run whose process died mid-step (status stays 'running'). */
+/** Continues a run whose process died mid-step (view status 'crashed'). */
 export async function restart(
   factory: Factory,
   runId: string,
 ): Promise<RunView> {
-  const found = await find(factory, runId);
-
-  if (!found) throw new Error(`No run ${runId}`);
-
-  const run = await factory.getWorkflow(found.key).createRun({ runId });
-  await run.restart();
+  await factory.runner.restart(runId);
   return (await view(factory, runId))!;
 }

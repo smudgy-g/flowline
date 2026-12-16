@@ -1,12 +1,22 @@
-id: stack
-column: Stacks
-label: Working…
-waits:
-  design:
-    ask: Agree the design
-  design-approval:
-    ask: Approve the design
-  by-hand:
-    ask: Do a step by hand
-  final-failed:
-    ask: The final check failed
+steps:
+  - step: intake
+    column: Stacks
+    label: Working…
+  - step: design
+    column: Stacks
+    label: Working…
+    waits:
+      design: { ask: Agree the design }
+      design-approval: { ask: Approve the design }
+  - step: create-items
+    column: Stacks
+    label: Working…
+  - step: build-prs
+    column: Stacks
+    label: Working…
+    waits:
+      by-hand: { ask: Do a step by hand }
+      final-failed: { ask: The final check failed }
+  - step: open-pr
+    column: Stacks
+    label: Working…

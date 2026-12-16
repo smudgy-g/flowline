@@ -77,7 +77,7 @@ async function runOf(id: string) {
 
   return {
     v,
-    lane: v.workflow === "fastLane" ? await runs.laneState(factory, runId) : null,
+    lane: v.workflow === "lane" ? await runs.laneState(factory, runId) : null,
     stack: v.workflow === "stack" ? await runs.stackState(factory, runId) : null,
   };
 }
@@ -163,7 +163,7 @@ async function describeRun(
 
   return [
     `## Run ${v.runId}`,
-    `${v.workflow === "stack" ? "A stack" : `Column: ${v.status === "success" ? "Draft PR" : stepOf(v.step).column}`}; status: ${v.status}${v.step ? `, at step ${v.step}` : ""}${lane?.lane ? `; ${lane.lane} lane` : ""}.`,
+    `${v.workflow === "stack" ? "A stack" : `Column: ${v.status === "success" ? "Draft PR" : stepOf(v.workflow, v.step).column}`}; status: ${v.status}${v.step ? `, at step ${v.step}` : ""}${lane?.lane ? `; ${lane.lane} lane` : ""}.`,
     w &&
       `Waiting on the developer: ${WAITS[w.kind]?.ask ?? WAITS[w.kind]?.stuck ?? w.kind} (${w.kind}). ${w.message ?? ""}${WAITS[w.kind]?.ask ? " Approve or send it back on the board." : ""}`,
     (lane ?? stack)?.issue &&

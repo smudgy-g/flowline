@@ -4,7 +4,17 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { GENERIC_WAITS, readSteps, STEP_FILES, stepOf, WAITS } from "../src/board.ts";
+import {
+  GENERIC_WAITS,
+  readSteps,
+  stepOf,
+  stepsOf,
+  WAITS,
+  WORKFLOW_STEPS,
+} from "../src/board.ts";
+import { createFastLane, type Ops } from "../src/fast-lane.ts";
+import { createRunner, libSqlStore, LOOP_CONDITIONS } from "../src/runner.ts";
+import { createStack, type Members, type StackOps } from "../src/stack.ts";
 import { installRoot } from "../src/config.ts";
 
 const BEFORE_STEPS = {
@@ -18,7 +28,6 @@ const BEFORE_STEPS = {
   prepare: { column: "UAT", label: "Pushing the branch" },
   uat: { column: "UAT", label: "Running UAT" },
   "draft-pr": { column: "Draft PR", label: "Opening the draft PR" },
-  stack: { column: "Stacks", label: "Working…" },
 };
 
 const BEFORE_WAITS = {
@@ -44,66 +53,182 @@ const BEFORE_WAITS = {
 
 test("every step's column and label and every wait's text are what the board and MCP showed before", () => {
   for (const [id, before] of Object.entries(BEFORE_STEPS)) {
-    const step = stepOf(id);
+    const step = stepOf("lane", id);
     assert.deepEqual({ column: step.column, label: step.label }, before, id);
   }
 
-  assert.equal(stepOf("no-such-step").id, "intake");
-  assert.equal(stepOf(undefined).id, "intake");
+  for (const step of stepsOf(WORKFLOW_STEPS.stack))
+    assert.deepEqual({ column: step.column, label: step.label }, { column: "Stacks", label: "Working…" }, step.step);
+
+  assert.equal(stepOf("lane", "no-such-step").step, "intake");
+  assert.equal(stepOf("lane", undefined).step, "intake");
+  assert.equal(stepOf("stack", undefined).step, "intake");
   assert.deepEqual(WAITS, BEFORE_WAITS);
 });
 
-const SOURCES = ["fast-lane.ts", "stack.ts"].map((name) => join(installRoot, "src", name));
+const noOps = new Proxy({} as Ops & StackOps & Members, {
+  get: () => async () => {
+    throw new Error("not called");
+  },
+});
 
-test("every wait kind the workflows raise is described in a step file or in the board's generic waits", async () => {
-  const raised = new Set<string>();
+const IN_CODE = {
+  lane: createFastLane(noOps),
+  stack: createStack(noOps, noOps),
+};
 
-  for (const source of SOURCES)
-    for (const [, kind] of (await readFile(source, "utf8")).matchAll(/\bkind: "([a-z-]+)"/g)) raised.add(kind);
+test("every step in a workflow file is a step in code, and every step in code is in its file", () => {
+  for (const workflow of ["lane", "stack"] as const) {
+    const inFile = stepsOf(WORKFLOW_STEPS[workflow]).map((step) => step.step);
 
-  const described = new Set([
-    ...STEP_FILES.flatMap((step) => Object.keys(step.waits ?? {})),
-    ...Object.keys(GENERIC_WAITS),
+    assert.deepEqual(
+      inFile.filter((id) => !IN_CODE[workflow].has(id)),
+      [],
+      `steps/${workflow}.yaml names a step the code does not have`,
+    );
+    assert.deepEqual(
+      [...IN_CODE[workflow].keys()].filter((id) => !inFile.includes(id)),
+      [],
+      `a step in code is in no entry of steps/${workflow}.yaml`,
+    );
+  }
+});
+
+test("every loop in the workflow files has a stop condition in the runner", () => {
+  const loops = (entries: unknown[]): string[] =>
+    entries.flatMap((entry: any) =>
+      "loop" in entry ? [entry.loop, ...loops(entry.steps)] : [],
+    );
+
+  const named = [...loops(WORKFLOW_STEPS.lane), ...loops(WORKFLOW_STEPS.stack)];
+
+  assert.deepEqual(named, ["delivery", "build"]);
+  assert.deepEqual(
+    named.filter((loop) => !LOOP_CONDITIONS[loop]),
+    [],
+  );
+  assert.equal(LOOP_CONDITIONS.build({ approved: true }), true);
+  assert.equal(LOOP_CONDITIONS.delivery({ accepted: false }), false);
+});
+
+const SOURCES = { lane: "fast-lane.ts", stack: "stack.ts" } as const;
+
+/** The wait kinds each step raises: the source between one laneStep("id", …) and the next. */
+async function raised(workflow: "lane" | "stack") {
+  const source = await readFile(join(installRoot, "src", SOURCES[workflow]), "utf8");
+  const marks = [...source.matchAll(/laneStep\(\s*"([a-z-]+)"/g)];
+
+  const kindsIn = (text: string) =>
+    [...text.matchAll(/\bkind: "([a-z-]+)"/g)].map(([, kind]) => kind);
+
+  const byStep = new Map<string, string[]>([
+    ["(outside every step)", kindsIn(source.slice(0, marks[0].index))],
   ]);
 
-  assert.ok(raised.size > 10);
-  assert.deepEqual([...raised].filter((kind) => !described.has(kind)), []);
-  assert.deepEqual([...described].filter((kind) => !raised.has(kind)), []);
+  for (const [index, mark] of marks.entries())
+    byStep.set(
+      mark[1],
+      kindsIn(source.slice(mark.index, marks[index + 1]?.index)),
+    );
+
+  return byStep;
+}
+
+test("every wait kind a step raises is in that step's waits, or is one the board describes for every step", async () => {
+  const all = new Set<string>();
+
+  for (const workflow of ["lane", "stack"] as const) {
+    const described = new Map(
+      stepsOf(WORKFLOW_STEPS[workflow]).map((step) => [
+        step.step,
+        Object.keys(step.waits ?? {}),
+      ]),
+    );
+
+    const byStep = await raised(workflow);
+
+    for (const [step, kinds] of byStep) {
+      for (const kind of kinds) all.add(kind);
+
+      assert.deepEqual(
+        kinds.filter(
+          (kind) => !GENERIC_WAITS[kind] && !described.get(step)?.includes(kind),
+        ),
+        [],
+        `${step} raises a wait neither steps/${workflow}.yaml nor GENERIC_WAITS describes`,
+      );
+    }
+
+    for (const [step, kinds] of described)
+      assert.deepEqual(
+        kinds.filter((kind) => !(byStep.get(step) ?? []).includes(kind)),
+        [],
+        `steps/${workflow}.yaml describes a wait ${step} never raises`,
+      );
+  }
+
+  assert.ok(all.size > 10);
+  assert.deepEqual([...Object.keys(WAITS)].filter((kind) => !all.has(kind)), []);
 });
 
-test("every fast-lane step has a step file, and the stack workflow has one", async () => {
-  const source = await readFile(SOURCES[0], "utf8");
-  const run = [...source.matchAll(/laneStep\(\s*"([a-z-]+)"/g)].map(([, id]) => id);
-  const files = STEP_FILES.map((step) => step.id);
-
-  assert.ok(run.length > 5);
-  assert.deepEqual(run.filter((id) => !files.includes(id)), []);
-  assert.match(await readFile(SOURCES[1], "utf8"), /createWorkflow\(\{\s*id: "stack"/);
-  assert.ok(files.includes("stack"));
-});
-
-const failing = async (text: string, problem: RegExp) => {
+const failing = async (lane: string, problem: RegExp) => {
   const dir = await mkdtemp(join(tmpdir(), "steps-"));
 
   try {
-    await writeFile(join(dir, "fine.yaml"), "id: fine\ncolumn: Code\nlabel: Fine\n");
-    await writeFile(join(dir, "broken.yaml"), text);
-    assert.throws(() => readSteps(dir), (error: Error) => /broken\.yaml: /.test(error.message) && problem.test(error.message));
+    await writeFile(join(dir, "stack.yaml"), "steps:\n  - step: fine\n    column: Stacks\n    label: Fine\n");
+    await writeFile(join(dir, "lane.yaml"), lane);
+    assert.throws(
+      () => readSteps(dir),
+      (error: Error) =>
+        /lane\.yaml: /.test(error.message) && problem.test(error.message),
+      lane,
+    );
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 };
 
-test("a step file with an unknown column, a wait with both or neither of ask and stuck, or no label fails naming the file", async () => {
-  await failing("id: broken\ncolumn: Coding\nlabel: Coding\n", /column: "Coding" is not a board column \(Items, Stacks, Plan, Code/);
+const entry = (lines: string) => `steps:\n  - step: one\n    column: Code\n    label: One\n${lines}`;
+
+test("a malformed workflow file is refused, naming the file and the problem", async () => {
   await failing(
-    "id: broken\ncolumn: Code\nlabel: Coding\nwaits:\n  both:\n    ask: A\n    stuck: B\n",
-    /waits\.both: a wait needs exactly one of ask or stuck/,
+    "steps:\n  - step: broken\n    column: Coding\n    label: Coding\n",
+    /"Coding" is not a board column \(Items, Stacks, Plan, Code/,
   );
   await failing(
-    "id: broken\ncolumn: Code\nlabel: Coding\nwaits:\n  neither: {}\n",
-    /waits\.neither: a wait needs exactly one of ask or stuck/,
+    "steps:\n  - step: broken\n    column: Code\n    label: Coding\n    waits:\n      both:\n        ask: A\n        stuck: B\n",
+    /a wait needs exactly one of ask or stuck/,
   );
-  await failing("id: broken\ncolumn: Code\n", /label: /);
-  await failing("id: broken\ncolumn: [Code\n", /not YAML/);
+  await failing(
+    "steps:\n  - step: broken\n    column: Code\n    label: Coding\n    waits:\n      neither: {}\n",
+    /a wait needs exactly one of ask or stuck/,
+  );
+  await failing("steps:\n  - step: broken\n    column: Code\n", /label/);
+  await failing("steps:\n  - step: broken\n    column: [Code\n", /not YAML/);
+  await failing(
+    "steps:\n  - step: broken\n    column: Code\n    label: Coding\n    colour: red\n",
+    /colour/,
+  );
+  await failing(entry("  - step: one\n    column: Code\n    label: Again\n"), /the step one is in the file twice/);
+  await failing(
+    entry("  - loop: build\n    steps:\n      - loop: build\n        steps:\n          - step: two\n            column: Code\n            label: Two\n"),
+    /the loop build is in the file twice/,
+  );
+  await failing(entry("  - loop: build\n    steps: []\n"), /steps/);
+  await failing("steps: []\n", /steps/);
+});
+
+test("a loop no condition in the runner knows is refused when the factory is built", () => {
+  assert.throws(
+    () =>
+      createRunner(
+        {
+          lane: [{ loop: "polish", steps: [{ step: "one", column: "Code", label: "One" }] }],
+          stack: [],
+        },
+        { lane: new Map(), stack: new Map() },
+        libSqlStore(":memory:"),
+      ),
+    /steps\/lane\.yaml: the loop polish has no condition in the runner/,
+  );
 });

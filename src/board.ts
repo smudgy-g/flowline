@@ -3,7 +3,7 @@
 //
 // Every action carries the token of the wait it was shown, so a click only applies to what was on screen.
 // Like `flowline approve`, this guards against mistakes, not against an agent with a shell in the VM (README.md).
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { execFileSync, spawn } from "node:child_process";
 import { basename, join } from 'node:path';
@@ -57,11 +57,13 @@ import {
 import { config } from "./config.ts";
 import { ItemId, ItemType, tracker } from "./tracker.ts";
 import type { StackState } from "./stack.ts";
+import type { Workflow } from "./runner.ts";
 import {
   forget,
   laneState,
   list,
   resumable,
+  restart,
   resume,
   runIdFor,
   stackState,
@@ -95,8 +97,8 @@ const StepWait = z
   .strictObject({ ask: z.string().min(1).optional(), stuck: z.string().min(1).optional() })
   .refine((wait) => (wait.ask === undefined) !== (wait.stuck === undefined), "a wait needs exactly one of ask or stuck");
 
-const StepFile = z.strictObject({
-  id: z.string().min(1),
+const StepEntry = z.strictObject({
+  step: z.string().min(1),
   column: z.enum(COLUMNS, {
     error: (issue) => `"${String(issue.input)}" is not a board column (${COLUMNS.join(", ")})`,
   }),
@@ -104,38 +106,94 @@ const StepFile = z.strictObject({
   waits: z.record(z.string(), StepWait).optional(),
 });
 
-type StepFile = z.infer<typeof StepFile>;
+export type StepEntry = z.infer<typeof StepEntry>;
+export type Entry = StepEntry | { loop: string; steps: Entry[] };
 
-export function readSteps(dir: string): StepFile[] {
-  return readdirSync(dir)
-    .filter((name) => name.endsWith(".yaml"))
-    .sort()
-    .map((name) => {
-      const shownAs = join(basename(dir), name);
-      let yaml: unknown;
+const Entry: z.ZodType<Entry> = z.lazy(() =>
+  z.union([
+    StepEntry,
+    z.strictObject({ loop: z.string().min(1), steps: z.array(Entry).min(1) }),
+  ]),
+);
 
-      try {
-        yaml = parseYaml(readFileSync(join(dir, name), "utf8"));
-      } catch (error) {
-        throw new Error(`${shownAs}: not YAML (${(error as Error).message})`);
-      }
+const WorkflowFile = z.strictObject({ steps: z.array(Entry).min(1) });
 
-      const parsed = StepFile.safeParse(yaml);
+const WORKFLOW_NAMES = ["lane", "stack"] as const;
 
-      if (!parsed.success)
-        throw new Error(
-          `${shownAs}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "(top level)"}: ${i.message}`).join("; ")}`,
-        );
+type Problem = { path: PropertyKey[]; message: string; errors?: Problem[][] };
 
-      return parsed.data;
-    });
+const problems = (issues: Problem[], at: PropertyKey[] = []): string[] =>
+  issues.flatMap((issue) => {
+    const path = [...at, ...issue.path];
+
+    if (!issue.errors)
+      return [`${path.join(".") || "(top level)"}: ${issue.message}`];
+
+    return problems(
+      [...issue.errors].sort((a, b) => a.length - b.length)[0] ?? [],
+      path,
+    );
+  });
+
+const twice = (names: string[]) =>
+  names.find((name, index) => names.indexOf(name) !== index);
+
+function readWorkflow(dir: string, workflow: Workflow): Entry[] {
+  const shownAs = join(basename(dir), `${workflow}.yaml`);
+  let yaml: unknown;
+
+  try {
+    yaml = parseYaml(readFileSync(join(dir, `${workflow}.yaml`), "utf8"));
+  } catch (error) {
+    throw new Error(`${shownAs}: not YAML (${(error as Error).message})`);
+  }
+
+  const parsed = WorkflowFile.safeParse(yaml);
+
+  if (!parsed.success)
+    throw new Error(
+      `${shownAs}: ${problems(parsed.error.issues as unknown as Problem[]).join("; ")}`,
+    );
+
+  const repeatedStep = twice(stepsOf(parsed.data.steps).map((step) => step.step));
+
+  if (repeatedStep)
+    throw new Error(`${shownAs}: the step ${repeatedStep} is in the file twice`);
+
+  const repeatedLoop = twice(loopsOf(parsed.data.steps));
+
+  if (repeatedLoop)
+    throw new Error(`${shownAs}: the loop ${repeatedLoop} is in the file twice`);
+
+  return parsed.data.steps;
 }
 
-export const STEP_FILES = readSteps(join(installRoot, "steps"));
+export const stepsOf = (entries: Entry[]): StepEntry[] =>
+  entries.flatMap((entry) => ("loop" in entry ? stepsOf(entry.steps) : [entry]));
 
-const stepById = new Map(STEP_FILES.map((step) => [step.id, step]));
+const loopsOf = (entries: Entry[]): string[] =>
+  entries.flatMap((entry) =>
+    "loop" in entry ? [entry.loop, ...loopsOf(entry.steps)] : [],
+  );
 
-export const stepOf = (id: string | undefined) => stepById.get(id ?? "") ?? stepById.get("intake")!;
+export function readSteps(dir: string): Record<Workflow, Entry[]> {
+  return {
+    lane: readWorkflow(dir, "lane"),
+    stack: readWorkflow(dir, "stack"),
+  };
+}
+
+export const WORKFLOW_STEPS = readSteps(join(installRoot, "steps"));
+
+const stepById = Object.fromEntries(
+  WORKFLOW_NAMES.map((workflow) => [
+    workflow,
+    new Map(stepsOf(WORKFLOW_STEPS[workflow]).map((step) => [step.step, step])),
+  ]),
+) as Record<Workflow, Map<string, StepEntry>>;
+
+export const stepOf = (workflow: Workflow, id: string | undefined) =>
+  stepById[workflow].get(id ?? "") ?? stepsOf(WORKFLOW_STEPS[workflow])[0];
 
 export const GENERIC_WAITS: Record<string, { ask?: string; stuck?: string }> = {
   paused: { stuck: "Paused" },
@@ -146,7 +204,9 @@ export const GENERIC_WAITS: Record<string, { ask?: string; stuck?: string }> = {
 
 export const WAITS: Record<string, { ask?: string; stuck?: string }> = Object.assign(
   {},
-  ...STEP_FILES.map((step) => step.waits ?? {}),
+  ...WORKFLOW_NAMES.flatMap((workflow) =>
+    stepsOf(WORKFLOW_STEPS[workflow]).map((step) => step.waits ?? {}),
+  ),
   GENERIC_WAITS,
 );
 
@@ -217,7 +277,7 @@ const withScopes = <F extends Friction>(f: F) => ({
 /** A stack lives in the Stacks column; its members are ordinary cards in the stage columns. */
 async function stackCard(factory: Factory, v: RunView): Promise<Card> {
   const s = await stackState(factory, v.runId);
-  const step = stepOf("stack");
+  const step = stepOf("stack", v.step);
 
   const base = {
     issue: v.runId.replace("item-", ""),
@@ -273,6 +333,15 @@ async function stackCard(factory: Factory, v: RunView): Promise<Card> {
   if (v.status === "running")
     return { ...base, kind: "running", status: step.label };
 
+  if (v.status === "crashed")
+    return {
+      ...base,
+      kind: "stuck",
+      status: STOPPED_MID_STEP,
+      error: v.error,
+      token: crashedToken(v),
+    };
+
   return { ...base, kind: "stuck", status: `Run ${v.status}`, error: v.error };
 }
 
@@ -290,6 +359,11 @@ async function friction(item?: string) {
 
 export const tokenOf = (waiting: RunView["waiting"]) =>
   sha256(JSON.stringify(waiting));
+
+export const crashedToken = (v: RunView) =>
+  sha256(JSON.stringify({ step: v.step, since: v.since }));
+
+export const STOPPED_MID_STEP = "Stopped mid-step";
 
 const acceptanceOf = (lane: Lane, body: string) => {
   const level = acceptanceLevel(config.acceptance, lane, body);
@@ -309,7 +383,7 @@ export async function card(
 
   if (v.workflow === "stack") return stackCard(factory, v);
 
-  const step = stepOf(v.step);
+  const step = stepOf("lane", v.step);
 
   const base = {
     issue: runId.replace("item-", ""),
@@ -392,8 +466,9 @@ export async function card(
     ...base,
     column: step.column,
     kind: "stuck",
-    status: `Run ${v.status}`,
+    status: v.status === "crashed" ? STOPPED_MID_STEP : `Run ${v.status}`,
     error: v.error,
+    ...(v.status === "crashed" ? { token: crashedToken(v) } : {}),
   };
 }
 
@@ -1058,6 +1133,17 @@ export function boardRoutes(factory: () => Factory) {
     }>();
 
     const v = await view(factory(), runId);
+
+    if (body.action === "restart") {
+      if (busy.has(runId) || v?.status !== "crashed" || crashedToken(v) !== body.token)
+        return c.json(
+          { error: "This changed since you opened it. Have another look." },
+          409,
+        );
+
+      inBackground(runId, () => restart(factory(), runId));
+      return c.json({ ok: true }, 202);
+    }
 
     if (busy.has(runId) || !v?.waiting || tokenOf(v.waiting) !== body.token)
       return c.json(

@@ -1,4 +1,4 @@
-// The lane as a Mastra workflow (fast, or standard with plan review and a wider code review):
+// The lane's steps, run in the order steps/lane.yaml gives (fast, or standard with plan review and a wider code review):
 //
 //   intake → ┌ provision → plan (human approves) → ┌ implement → test → review → outcome (human approves) ┐ ┐ → draft PR
 //            │                                     └──────────── until the outcome is approved ───────────┘ │
@@ -7,8 +7,8 @@
 //
 // A step that needs a person or the driver suspends with a payload saying what it waits for (`kind`).
 // A step that fails unexpectedly also suspends (kind 'error'), so a factory fix and `flowline retry` continue the run.
-import { createStep, createWorkflow } from "@mastra/core/workflows";
 import { z } from "zod";
+import type { Step, StepContext } from "./runner.ts";
 import { config } from "./config.ts";
 import { ItemId } from "./tracker.ts";
 import {
@@ -408,7 +408,7 @@ export const Waiting = z
 
 /** Inside one delivery attempt: is the build still good, and has the human approved its outcome? */
 const Build = z.object({ ok: z.boolean(), approved: z.boolean() });
-const Delivery = z.object({ uatPassed: z.boolean() });
+const Delivery = z.object({ accepted: z.boolean() });
 
 /** What a paused run waits with. Resuming it runs the step as if fresh. */
 export const PAUSED = {
@@ -417,15 +417,13 @@ export const PAUSED = {
     "Paused. Resume when you're ready; after a sync it carries on with the new code.",
 };
 
-export type Ctx<I, S = LaneState, R = z.infer<typeof Resume>> = {
+export type Ctx<I, S = LaneState, R = z.infer<typeof Resume>> = StepContext<
+  I,
+  S,
+  R
+> & {
   /** A pause was asked for: a long step checks between its parts and returns suspend(PAUSED). */
   paused: () => Promise<boolean>;
-  inputData: I;
-  state: S;
-  setState: (s: S) => Promise<void>;
-  resumeData?: R;
-  suspendData?: z.infer<typeof Waiting>;
-  suspend: (payload: z.infer<typeof Waiting>) => Promise<any>;
 };
 
 /** A guarded step: unexpected errors suspend as kind 'error' instead of failing the run. The stack passes its own schemas. */
@@ -442,14 +440,14 @@ export function guardedStep<
   schemas?: { state: S; resume: R },
   paused: (runId: string) => Promise<boolean> = async () => false,
 ) {
-  return createStep({
+  return {
     id,
     inputSchema,
     outputSchema,
     stateSchema: (schemas?.state ?? LaneState) as S,
     resumeSchema: (schemas?.resume ?? Resume) as R,
     suspendSchema: Waiting,
-    execute: async (params: any) => {
+    run: async (params: StepContext<z.infer<I>, z.infer<S>, z.infer<R>>) => {
       const isPaused = () => paused(params.runId);
 
       // A person's answer to a wait always goes through; a pause stops the run before the next step instead.
@@ -459,13 +457,13 @@ export function guardedStep<
       // Resumed from a pause, the step runs as if fresh: the pause was not a gate it asked for.
       const fromPause = params.suspendData?.kind === PAUSED.kind;
 
-      const ctx = {
+      const ctx: Ctx<z.infer<I>, z.infer<S>, z.infer<R>> = {
         ...params,
         paused: isPaused,
         resumeData: fromPause ? undefined : params.resumeData,
         // On `flowline retry` the step starts over, so an error payload is not treated as an earlier gate.
         suspendData:
-          fromPause || params.resumeData?.retry
+          fromPause || (params.resumeData as { retry?: boolean } | undefined)?.retry
             ? undefined
             : params.suspendData,
         setState: (s: z.infer<S>) => params.setState(s),
@@ -480,7 +478,7 @@ export function guardedStep<
         });
       }
     },
-  });
+  };
 }
 
 /** A given plan is the developer's, word for word: its tests are the ones its steps name. */
@@ -574,7 +572,7 @@ const Input = z.object({
 /** Waits that are a person's decision: the time spent at each is measured friction. */
 const GATES = ["plan", "plan-approval", "outcome-approval", "size-limit", "check-failed", "check-approval"];
 
-export function createFastLane(ops: Ops) {
+export function createFastLane(ops: Ops): Map<string, Step> {
   /** Friction is a record, never a reason to stop: a run without a worktree yet, or a failed write, records nothing. */
   const measure = async (state: LaneState, delta: FrictionDelta) => {
     try {
@@ -741,7 +739,7 @@ export function createFastLane(ops: Ops) {
           acceptanceLevel(config.acceptance, laneOf(issue.body), issue.body) !== "off",
         ),
       });
-      return { uatPassed: false };
+      return { accepted: false };
     },
   );
 
@@ -1880,18 +1878,6 @@ export function createFastLane(ops: Ops) {
     },
   );
 
-  const build = createWorkflow({
-    id: "build",
-    inputSchema: Build,
-    outputSchema: Build,
-    stateSchema: LaneState,
-  })
-    .then(implement)
-    .then(test)
-    .then(review)
-    .then(outcome)
-    .commit();
-
   const prepare = laneStep(
     "prepare",
     Build,
@@ -1919,7 +1905,7 @@ export function createFastLane(ops: Ops) {
       // `off`: no UAT at all; the draft PR says the change is not acceptance-tested.
       if (level === "off") {
         await ops.record(state.worktree, "UAT skipped", ACCEPTANCE_NOTES.off);
-        return { uatPassed: true };
+        return { accepted: true };
       }
 
       const twice = suspendData?.kind === "check-failed";
@@ -1938,7 +1924,7 @@ export function createFastLane(ops: Ops) {
             feedback: [state.feedback, note].filter(Boolean).join("\n\n"),
           }),
         });
-        return { uatPassed: false };
+        return { accepted: false };
       }
 
       // Or to fix the check: the tester revises it (or the developer edits it), and the revision is approved again.
@@ -2046,22 +2032,9 @@ export function createFastLane(ops: Ops) {
         });
       }
 
-      return { uatPassed: report.pass };
+      return { accepted: report.pass };
     },
   );
-
-  const delivery = createWorkflow({
-    id: "delivery",
-    inputSchema: Delivery,
-    outputSchema: Delivery,
-    stateSchema: LaneState,
-  })
-    .then(provision)
-    .then(plan)
-    .dountil(build, async ({ inputData }) => inputData.approved)
-    .then(prepare)
-    .then(uat)
-    .commit();
 
   const draftPr = laneStep(
     "draft-pr",
@@ -2175,16 +2148,18 @@ export function createFastLane(ops: Ops) {
     },
   );
 
-  return createWorkflow({
-    id: "fast-lane",
-    description:
-      "Fast lane: GitHub issue → approved plan → tested, reviewed, approved change → UAT → draft PR",
-    inputSchema: Input,
-    outputSchema: z.object({ prUrl: z.string() }),
-    stateSchema: LaneState,
-  })
-    .then(intake)
-    .dountil(delivery, async ({ inputData }) => inputData.uatPassed)
-    .then(draftPr)
-    .commit();
+  return new Map(
+    [
+      intake,
+      provision,
+      plan,
+      implement,
+      test,
+      review,
+      outcome,
+      prepare,
+      uat,
+      draftPr,
+    ].map((step) => [step.id, step]),
+  );
 }

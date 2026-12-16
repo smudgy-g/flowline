@@ -608,6 +608,8 @@ function detail(c) {
     "findings",
   ].includes(w.kind);
 
+  const crashed = !w.kind && c.status === "Stopped mid-step";
+
   const setup =
     w.step === "uat" && /never reached a verdict/.test(w.message ?? "");
 
@@ -616,10 +618,13 @@ function detail(c) {
      <div class="why red">${esc(w.message ?? c.error ?? c.status)}</div>
      ${w.kind === "findings" && w.reply ? `<details open><summary>What the reviewer wrote</summary><div style="padding:0 12px 12px;white-space:pre-wrap">${esc(w.reply)}</div></details>` : ""}
      ${retry ? `<p class="muted">Fix the cause (or ask the driver to), then retry.</p>` : ""}
-     ${!w.kind ? `<p class="muted">The run stopped unexpectedly. Ask the driver to look at it.</p>` : ""}${historyBlock(c)}${stepsBlock(c)}${coderBlock(c)}${planBlock(c.lane?.plan)}`,
-    retry
-      ? `<button class="btn primary" onclick="act('retry')">Retry</button>${w.kind === "error" && c.lane?.workItem ? `<button class="btn" onclick="recreateSandbox()">Recreate sandbox</button>` : ""}${w.kind === "no-change" ? `<button class="btn" onclick="act('proceed')">Proceed to the checks as it is</button>` : ""}${w.kind === "changed" ? `<textarea id="why" rows="3" placeholder="…or say why and send it back to the coder"></textarea><button class="btn" onclick="act('reject')">Send back</button>` : w.kind === "cycle-limit" || w.kind === "no-change" ? `<textarea id="why" rows="3" placeholder="Optional: a decision for the coder and reviewer (it overrides the plan)"></textarea>` : ""}`
-      : "",
+     ${crashed ? `<p class="muted">Restart runs that step again from the top, in this board's process.</p>` : ""}
+     ${!w.kind && !crashed ? `<p class="muted">The run stopped unexpectedly. Ask the driver to look at it.</p>` : ""}${historyBlock(c)}${stepsBlock(c)}${coderBlock(c)}${planBlock(c.lane?.plan)}`,
+    crashed
+      ? `<button class="btn primary" onclick="act('restart')">Restart</button>`
+      : retry
+        ? `<button class="btn primary" onclick="act('retry')">Retry</button>${w.kind === "error" && c.lane?.workItem ? `<button class="btn" onclick="recreateSandbox()">Recreate sandbox</button>` : ""}${w.kind === "no-change" ? `<button class="btn" onclick="act('proceed')">Proceed to the checks as it is</button>` : ""}${w.kind === "changed" ? `<textarea id="why" rows="3" placeholder="…or say why and send it back to the coder"></textarea><button class="btn" onclick="act('reject')">Send back</button>` : w.kind === "cycle-limit" || w.kind === "no-change" ? `<textarea id="why" rows="3" placeholder="Optional: a decision for the coder and reviewer (it overrides the plan)"></textarea>` : ""}`
+        : "",
   ];
 }
 

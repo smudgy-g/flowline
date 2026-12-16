@@ -1,0 +1,56 @@
+steps:
+  - step: intake
+    column: Plan
+    label: Reading the issue
+
+  # One go at delivering the change; again only when acceptance fails, once when it is off.
+  - loop: delivery
+    steps:
+      - step: provision
+        column: Plan
+        label: Setting up the worktree and sandbox
+      - step: plan
+        column: Plan
+        label: Planning
+        waits:
+          plan: { ask: Agree a plan }
+          plan-approval: { ask: Approve the plan }
+
+      # One build round: code, test, review, your OK; again until you approve the change.
+      - loop: build
+        steps:
+          - step: implement
+            column: Code
+            label: Coding
+            waits:
+              size-limit: { ask: Decide on the PR's size }
+              cycle-limit: { stuck: Too many build rounds }
+              no-change: { stuck: The coder changed nothing }
+          - step: test
+            column: Tests
+            label: Running checks and tests
+          - step: review
+            column: Review
+            label: Reviewing
+            waits:
+              findings: { stuck: Couldn't read the review }
+          - step: outcome
+            column: Your OK
+            label: Checking the change
+            waits:
+              outcome-approval: { ask: Approve the change }
+              changed: { stuck: Files changed after testing }
+
+      - step: prepare
+        column: UAT
+        label: Pushing the branch
+      - step: uat
+        column: UAT
+        label: Running UAT
+        waits:
+          check-approval: { ask: Approve the revised check }
+          check-failed: { ask: Fix the code or the check }
+
+  - step: draft-pr
+    column: Draft PR
+    label: Opening the draft PR

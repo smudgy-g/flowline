@@ -1,8 +1,0 @@
-id: plan
-column: Plan
-label: Planning
-waits:
-  plan:
-    ask: Agree a plan
-  plan-approval:
-    ask: Approve the plan

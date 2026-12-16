@@ -1,6 +1,0 @@
-id: review
-column: Review
-label: Reviewing
-waits:
-  findings:
-    stuck: Couldn't read the review

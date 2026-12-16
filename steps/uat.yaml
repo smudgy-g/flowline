@@ -1,8 +1,0 @@
-id: uat
-column: UAT
-label: Running UAT
-waits:
-  check-approval:
-    ask: Approve the revised check
-  check-failed:
-    ask: Fix the code or the check

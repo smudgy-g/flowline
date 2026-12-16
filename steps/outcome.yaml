@@ -1,8 +1,0 @@
-id: outcome
-column: Your OK
-label: Checking the change
-waits:
-  outcome-approval:
-    ask: Approve the change
-  changed:
-    stuck: Files changed after testing

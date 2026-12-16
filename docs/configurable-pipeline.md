@@ -6,13 +6,13 @@ Where Flowline is heading, and the decisions already made about it. Not a plan: 
 
 Two changes, designed together because each is the other's interface.
 
-**The runner.** Flowline uses only Mastra's workflows (steps in order, a step that waits for a human and resumes after a restart), its storage for run snapshots and its API route registry, about 107 MB of dependencies. A runner of a few hundred lines in `runs.ts` would replace it ([roadmap](roadmap.md#next)), keeping the step code and the `runs.ts` functions the tests drive (`createFactory`, `start`, `resume`, `view`).
+**The runner.** Built: `src/runner.ts` walks the steps of `steps/lane.yaml` or `steps/stack.yaml`, with a run's position, state, step log and owner in `factory.db` behind a store interface ([how](internals.md#how-it-works)). It replaced Mastra's workflows, storage and route registry, about 107 MB of dependencies, with no change in behaviour: the step code and the `runs.ts` functions the tests drive (`createFactory`, `start`, `resume`, `view`) are the same.
 
 **Every step in one shape.** Steps already share a calling convention: each lane step goes through `guardedStep` (`fast-lane.ts`) with the same context (`inputData`, `state`, `setState`, `resumeData`, `suspendData`, `suspend`, `paused`), and every human wait is `Waiting`, `{ kind, message, … }`. What they do not share is a description. Four things stop a project adding a step today, and would stop Flowline adding one cheaply:
 
-1. **The order is code.** `.then(intake).dountil(delivery, …).then(draftPr)`, and `implement → test → review → outcome` inside the build loop. Mastra's chain is fixed when the workflow is built; there is no point to insert a step at.
+1. **The order is Flowline's own file.** `steps/lane.yaml` gives the steps in order with their loops, and only Flowline's files are read: a project has no point to insert a step at, and `after` (below) is still to be designed.
 2. **One shared state.** `LaneState` has about 30 fields, and steps talk by writing fields a later step happens to read (`fast-lane.ts` touches `state.` over 200 times). A new step cannot know what it may read or write.
-3. **The board knows each step by name.** Its column, label and waits are now one file per step ([how](internals.md#how-it-works)), but `Resume` in `fast-lane.ts` (every step's possible answers: `fix`, `split`, `checkFiles`, …) is still code.
+3. **The board knows each step by name.** Its column, label and waits are now in the workflow's file ([how](internals.md#how-it-works)), but `Resume` in `fast-lane.ts` (every step's possible answers: `fix`, `split`, `checkFiles`, …) is still code.
 4. **The core steps are real logic.** `plan` is about 400 lines (a given plan, splits, ADRs, catalog and glossary changes), `uat` has revision loops, and `provision`, `prepare` and `draft-pr` make no agent call. They stay code.
 
 What prompted it: a security review a project wants to add without changing Flowline.
@@ -68,7 +68,7 @@ Nothing here is decided until it moves up.
 
 ### One descriptor per step
 
-Flowline's core steps ship as YAML in the package (`steps/<id>.yaml`); a project's added steps live in `.factory/steps/<id>.yaml`. The fields:
+Flowline's core steps ship as YAML in the package, one file per workflow (`steps/lane.yaml`, `steps/stack.yaml`); a project's added steps would live in `.factory/steps/<id>.yaml`, one file each. The fields:
 
 | Field | What it says |
 | --- | --- |
@@ -154,22 +154,22 @@ They follow the rules the step files already have. The tools write files in the 
 
 ### The runner
 
-As the roadmap describes it: one run per work item, a run that survives a restart, a view that says which step is running, waiting or failed, since when, what it waits for and why it failed; an append-only row per step boundary (run, step, status, time, payload) in the same SQLite file, readable without Flowline; an OpenTelemetry span per step for anyone who wants one; persistence behind load, save and list.
+Built, as the roadmap described it: one run per work item, a run that survives a restart, a view that says which step is running, waiting or failed, since when, what it waits for and why it failed; an append-only row per step boundary (run, step, status, time, payload) in the same SQLite file, readable without Flowline; persistence behind a store interface. An OpenTelemetry span per step is still only an idea: watching a running agent from inside its step is work of its own.
 
 ### The order, in small pieces
 
 Each piece is its own item in [the roadmap's Next](roadmap.md#next), with a short spec, and is useful whether or not the later ones happen:
 
 1. Review findings handed in, not parsed: the first step of the harness contract. Built ([how](internals.md#how-it-works)); whether agents reliably hand in a structured result is still to be measured.
-2. Core steps described in files: the board reads one file per step in place of `STEPS`, `ASKS` and `STUCK`, on Mastra. Built ([how](internals.md#how-it-works)).
-3. [The small step runner](specs/step-runner.md), behaviour unchanged, with tests pinning each step boundary as its acceptance test.
+2. Core steps described in files: the board reads them in place of `STEPS`, `ASKS` and `STUCK`. Built ([how](internals.md#how-it-works)).
+3. The small step runner in place of Mastra, behaviour unchanged, each step boundary pinned by a test. Built ([how](internals.md#how-it-works)).
 4. [Flowline on other kinds of project](specs/other-projects.md), to learn where projects really differ before designing for it.
 
 After those, and only as evidence asks for them: each step's output under its own id, prompt additions per role with the judges' customisations as extra reviewers, added steps (the security review first), and steps over MCP.
 
 ## Decisions to make
 
-1. **How the flow's shape is written.** Answered for Flowline's own steps by the [step runner](specs/step-runner.md): the lane and the stack are each one file, steps in order with their loops, and each loop's stop condition stays in code. Open for added steps: `after` places one in Flowline's lane from its own file, and whether it may sit inside a loop.
+1. **How the flow's shape is written.** Answered for Flowline's own steps by the [step runner](internals.md#how-it-works): the lane and the stack are each one file, steps in order with their loops, and each loop's stop condition stays in code. Open for added steps: `after` places one in Flowline's lane from its own file, and whether it may sit inside a loop.
 2. **May an added step write files?** Read-only is the safe start. Writing steps would have to sit before test and review, with a write scope of their own.
 3. **How `feeds` works.** A fixed list (card, a named step's prompt, findings) or something more general.
 4. **May an added step raise its own human wait?** If so, its question and answers come from `waits`; if not, an added step can only report.

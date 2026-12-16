@@ -1,5 +1,5 @@
 // Drives the whole fast lane with fake side effects, through the same run helpers the CLI uses.
-// A new factory (Mastra instance) per command, sharing one database file, mirrors one `fx` process per command.
+// A new factory per command, sharing one database file, mirrors one `fx` process per command.
 import "./workflow-profile.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync } from "node:fs";
@@ -8,8 +8,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { Ops } from "../src/fast-lane.ts";
 import { addFriction, checkHash, parseUnfinished, type Friction, type UatReport } from "../src/rules.ts";
-import { card } from "../src/board.ts";
-import { createFactory, laneState, resume, runIdFor, stackState, start, view } from "../src/runs.ts";
+import { boardRoutes, card, crashedToken } from "../src/board.ts";
+import { libSqlStore } from "../src/runner.ts";
+import { createFactory, laneState, restart, resume, runIdFor, stackState, start, view } from "../src/runs.ts";
 import type { StackOps } from "../src/stack.ts";
 import { config } from "../src/config.ts";
 
@@ -1414,7 +1415,7 @@ test("split ask offers the planner's slices: approving builds it whole, Split ma
     let v = await start(fx(), "1504");
     assert.equal(v.waiting?.splitMode, "ask");
     v = await resume(fx(), runIdFor("1504"), { approve: true });
-    assert.equal(v.workflow, "fastLane");
+    assert.equal(v.workflow, "lane");
     assert.equal(v.waiting?.kind, "outcome-approval");
 
     await start(fx(), "1505");
@@ -1914,4 +1915,55 @@ test("standard: a given plan's review findings wait for the developer; the send-
   assert.deepEqual(v.waiting?.findings, []);
   const reviews = world.prompts.filter((p) => p.startsWith("review:"));
   assert.ok(reviews.length && reviews.every((p) => /A follow-up review[\s\S]*no step handles Slack timing out/.test(p)));
+});
+
+test("a run whose process died mid-step shows as stopped mid-step, and Restart on the board takes it over", async () => {
+  const { ops, world } = fakeWorld();
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const fx = () => createFactory(ops, db);
+  const id = runIdFor("1705");
+
+  assert.equal((await start(fx(), "1705")).waiting?.kind, "plan");
+
+  // The process driving it died in the plan step: the run stays `running` with nobody beating.
+  const store = libSqlStore(db);
+  const stopped = (await store.load(id))!;
+  const dead = Date.now() - 60_000;
+
+  await store.save({
+    ...stopped,
+    status: "running",
+    waiting: undefined,
+    owner: { pid: 4182, host: "laptop", since: dead, beat: dead },
+  });
+
+  const v = (await view(fx(), id))!;
+  assert.equal(v.status, "crashed");
+  assert.match(v.error!, /The process running plan stopped \(process 4182\)\. Restart takes it over\./);
+
+  const stuck = (await card(fx(), id))!;
+  assert.deepEqual(pick(stuck), { column: "Plan", kind: "stuck", status: "Stopped mid-step" });
+  assert.equal(stuck.token, crashedToken(v));
+
+  const app = boardRoutes(fx);
+
+  const act = (body: object) =>
+    app.request(`/api/act/1705`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  assert.equal((await act({ action: "restart", token: "not the one" })).status, 409);
+  assert.equal((await act({ action: "approve", token: stuck.token })).status, 409);
+
+  world.plannerReply = "no json";
+  assert.equal((await act({ action: "restart", token: stuck.token })).status, 202);
+
+  // The board restarts it in the background: the plan step runs again from the top and waits as it did.
+  for (let tries = 0; tries < 100 && (await view(fx(), id))!.status !== "suspended"; tries++)
+    await new Promise((done) => setTimeout(done, 20));
+
+  assert.equal((await view(fx(), id))?.waiting?.kind, "plan");
+  await assert.rejects(restart(fx(), id), /did not stop mid-step \(status: suspended\)/);
 });

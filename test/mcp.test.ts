@@ -258,7 +258,7 @@ test("revise_plan lists the ADRs, catalog and glossary changes it carries, and r
   assert.equal(posts.length, 3);
 
   using.runOf = (async () => ({
-    v: { status: "suspended", waiting: { ...earlier, carried: true, plan, newPrimitives: [...earlier.newPrimitives, { ...db, update: true }, orm, { id: "old", path: "p", use: "u" }], newTerms: [...earlier.newTerms, cart] } },
+    v: { workflow: "lane", status: "suspended", waiting: { ...earlier, carried: true, plan, newPrimitives: [...earlier.newPrimitives, { ...db, update: true }, orm, { id: "old", path: "p", use: "u" }], newTerms: [...earlier.newTerms, cart] } },
   })) as unknown as typeof using.runOf;
   const read = (await call("read_item", { id: "speed" })).result.content[0].text;
   assert.match(read, /drafted with the plan this one replaced[\s\S]*No same-domain auth proxy/);
@@ -285,7 +285,7 @@ test("read_item shows the planner's check of a given plan: its questions, or rea
   const plan = { summary: "1. src/a.ts: fail fast.", tests: "As the plan says." };
 
   const waitingWith = (more: object) =>
-    (async () => ({ v: { status: "suspended", waiting: { step: "plan", kind: "plan-approval", message: "m", plan, given: true, ...more } } })) as unknown as typeof using.runOf;
+    (async () => ({ v: { workflow: "lane", status: "suspended", waiting: { step: "plan", kind: "plan-approval", message: "m", plan, given: true, ...more } } })) as unknown as typeof using.runOf;
 
   using.runOf = waitingWith({ blocking: ["Which timeout?"], minor: ["Slack retries."] });
   const asked = (await call("read_item", { id: "speed" })).result.content[0].text;
