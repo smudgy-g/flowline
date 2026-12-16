@@ -115,3 +115,119 @@ Flowline uses only Mastra's workflows (steps in order, a wait for a human that r
   - **`loop: <name>` with `steps`** runs its steps in order and goes round again until the loop's condition in the runner holds. Loops nest.
   - Nothing else: no branches, no parallel steps. What differs between items (a fast or standard lane, a plan given or not) stays inside the steps, as today.
   - Checked with a zod schema at start; a test checks that every step in the files exists in code and every step in code is in a file.
+
+## Building it
+
+Everything a builder needs is here; nothing is passed on separately. Build slice 1, then stop; slice 2 starts once slice 1 is committed. Where this section sets a detail the decisions above leave open, it is marked *set here* and is the spec, not a suggestion.
+
+### Slice 1: the board's routes
+
+- `boardRoutes(factory)` in `src/board.ts` returns a Hono app (`new Hono()`, then `app.get`, `app.post`, … for each of today's routes, same paths, methods and handlers) in place of an array of `registerApiRoute(…)`. The `busy` set and everything else inside `boardRoutes` stay as they are.
+- `src/server.ts` mounts it (`app.route("/", boardRoutes(() => factory))`) beside its own `/api/_identity`, and no longer reads `factory.getServer()`.
+- `createFactory` in `src/runs.ts` loses its `apiRoutes` parameter, and the Mastra constructor its `server` option; every caller drops the argument (`server.ts`, `cli.ts`, `mcp.ts`, the tests).
+- `test/board-friction.test.ts` uses the returned app directly (`app.request(…)`) instead of copying routes onto its own.
+- No import of `@mastra/core/server` remains. `@mastra/core` itself stays in `package.json` until slice 2.
+- No change in behaviour: every existing test passes, `pnpm run check` is green.
+- Docs: no user doc describes the routes as Mastra's (`internals.md` already calls the board a Hono server), so none changes. In this spec, slice 1 is marked built at the top of this section, with its commit. The roadmap entry stays until slice 2.
+- Commit: `refactor(board): routes are plain hono, not mastra's registry`.
+
+### Slice 2: the runner
+
+**Files.**
+
+- `src/runner.ts` (new): the runner, the `RunStore` interface and its libSQL implementation. `src/runs.ts` keeps its exported functions and signatures (`createFactory`, `start`, `startStack`, `resume`, `resumable`, `restart`, `view`, `list`, `forget`, `laneState`, `stackState`, `checkOwner`, `runIdFor`, `RunView`, `ResumeData`) and calls the runner instead of Mastra.
+- `src/fast-lane.ts` and `src/stack.ts`: `guardedStep` returns `{ id, run }` (the step function with `paused` and the error handling it has today, minus `createStep`); `createFastLane` and `createStack` return a map from step id to that step, instead of a Mastra workflow. The schemas `guardedStep` passes Mastra today (`inputSchema`, `outputSchema`, `stateSchema`, `resumeSchema`, `suspendSchema`) are kept and checked by the runner where Mastra checked them: input on entry, output on return, resume data on resume, the suspend payload on suspend.
+- `steps/lane.yaml` and `steps/stack.yaml` (new, content as in *The shape* above); the eleven `steps/<id>.yaml` files are deleted.
+- `src/board.ts`: `readSteps` reads the two workflow files with the schema below; `stepOf(id)` becomes `stepOf(workflow, id)`, since ids are unique only within a workflow. The stack card's `stepOf("stack")` (today `board.ts:220`) uses the stack's current step. `mcp.ts`'s `stepOf(v.step)` passes `v.workflow`.
+- `package.json`: `@mastra/core` and `@mastra/libsql` removed; `@libsql/client` added at the version installed today, `0.18.0`, pinned like the others. `pnpm-lock.yaml` updated with `pnpm install`.
+
+**The workflow files' schema** (zod, in `board.ts` beside today's `StepFile`, which it replaces). *Set here.*
+
+- The file is `{ steps: Entry[] }`. An `Entry` is a step, `{ step, column, label, waits? }` with today's rules for `column`, `label` and `waits`, or a loop, `{ loop, steps: Entry[] }` with at least one entry.
+- Refused at start, naming the file and the problem as `readSteps` does today: a step id twice in one file, a loop name twice in one file, a loop with no condition in the runner, an unknown key.
+
+**The store.** *Set here.*
+
+```ts
+interface RunStore {
+  load(runId: string): Promise<Run | null>;
+  list(): Promise<Run[]>;
+  /** Writes the run and appends the boundary to the step log in one transaction. */
+  save(run: Run, boundary: Boundary): Promise<void>;
+  log(runId: string): Promise<Boundary[]>;
+  remove(runId: string): Promise<void>;
+}
+
+type Run = {
+  runId: string;
+  workflow: "lane" | "stack";
+  status: "running" | "suspended" | "success" | "failed";
+  input: unknown;              // the start's inputData
+  state: unknown;              // LaneState or StackState
+  at: number[];                // position in the workflow file: index per level, e.g. [1, 2, 0] = delivery, build, implement
+  carry: unknown;              // what the step at `at` is given as inputData
+  waiting?: { step: string; payload: Waiting };
+  result?: unknown;            // the last step's output, once status is success
+  error?: string;
+  owner?: { pid: number; host: string; since: number };
+};
+
+type Boundary = {
+  runId: string;
+  step: string;                // step id, or loop name for loop rows
+  status: "started" | "waiting" | "resumed" | "done" | "error" | "failed" | "loop-again" | "loop-done";
+  at: number;                  // ms since epoch
+  payload?: unknown;           // the wait's payload, the step's output, or the error
+};
+```
+
+- Tables, in `factory.db` (`databaseUrl`, unchanged): `runs` (`run_id` primary key, `workflow`, `status`, `body` JSON of the rest of `Run`, `updated_at`) and `step_log` (`id` integer primary key autoincrement, `run_id`, `step`, `status`, `at`, `payload` JSON), with an index on `step_log(run_id, id)`. Created if missing on first use. Mastra's own tables in an existing file are left alone and never read.
+- `remove` deletes the run and its log rows: `forget` today drops the run from the board entirely, and keeps doing so.
+
+**How a run goes.** *Set here.*
+
+- `start` creates the run at `at: [0]` with `carry` the input, claims the owner, and runs until the run waits, fails or ends. `resume` and `restart` do the same from where the run is. Each returns `view()` afterwards, as today.
+- Running a step: append `started`, call its `run(ctx)`, then append `done` with the output and move to the next entry, or `waiting` with the payload when it called `suspend`, or, for a thrown error that `guardedStep` does not catch, `failed` with the message and run status `failed`. `guardedStep` already turns its own errors into a `waiting` of kind `error`, as today.
+- The last entry of a loop done: the loop's condition (`build`: `output.approved`, `delivery`: `output.accepted`) true appends `loop-done` and moves past the loop with that output as `carry`; false appends `loop-again` and goes back to the loop's first entry with that output as `carry`.
+- `setState` writes `state` to the run at once (no log row), as Mastra persisted it within a step.
+- Resume: refused unless the run is `suspended`. Appends `resumed` with the resume data, then reruns the waiting step from the top with `resumeData` and `suspendData` set, through the same `Ctx` handling `guardedStep` has today (a pause resumes as fresh; `retry` clears `suspendData`).
+- `stacked` and the hand-over to a stack stay in `runs.ts` exactly as they are.
+- The run's status: `running` while a step executes, `suspended` while it waits, `success` after the last entry, `failed` on a thrown error. These are the strings the board, the CLI and the MCP server read today, so none of them change.
+
+**The owner.** *Set here.*
+
+- `owner` is `{ pid: process.pid, host: os.hostname(), since }`, set in the same `save` as the `started` or `resumed` row and cleared in the same `save` as the `waiting`, `done` of the last step, or `failed` row.
+- Alive means the same host and `process.kill(pid, 0)` does not throw `ESRCH` (`EPERM` counts as alive). An owner on another host counts as alive.
+- `start`, `resume` and `restart` refuse a run whose owner is alive: `Work item 12 is running in process 4182 on <host> since <time>`.
+- `view()` of a run with status `running` and an owner that is not alive reports status `crashed`, with `error`: `The process running <step> stopped (process <pid>). flowline restart <issue> takes it over.` The board's existing fallback shows it as a stuck card (`Run crashed`, with the error), so no board change is needed; `cli.ts`'s "mid-step" check for previews still only refuses `running`.
+- `restart` is refused unless the view says `crashed`, and then reruns the current step from the top with `resumeData` and `suspendData` unset, as Mastra's restart did.
+- A reused process id makes a dead owner look alive; the run then needs cleaning up on the board (which calls `forget`) and a fresh start. Written in `limits.md`.
+
+**What `view()` reads.** `step` and `since` come from the run's last `started`, `waiting` or `resumed` row in the log (`since` is that row's time); `waiting` from `run.waiting`, as `{ step, ...payload }` today; `prUrl` from `result`; `error` from `run.error`. `RunView` gains nothing but the `crashed` status.
+
+**Renames.**
+
+- `uatPassed` → `accepted`: the `Delivery` schema and every `return { uatPassed: … }` in `fast-lane.ts`, and the tests that read it.
+- Stack step ids in `stack.ts`: `stack-intake` → `intake`, `setup` → `create-items`, `members` → `build-prs`, `stack-pr` → `open-pr`; the variables named after them may keep their names. `design` stays.
+
+**Tests.**
+
+- Every existing test passes, changed only for the renames, `stepOf`'s new argument and the step files' new layout.
+- `test/steps.test.ts` is rewritten for the workflow files: every step id in a file has a step in code and every step in code is in a file; every loop has a condition in the runner; every wait kind the steps raise (found as the current test finds them) is in that step's `waits` or in `GENERIC_WAITS`; a malformed file is refused with its name and problem.
+- `test/runner.test.ts` (new), with fake steps, not the lane, so each boundary is pinned on its own:
+  - a step's wait survives a new runner on the same database (a restart of the process) and resumes with `resumeData` and `suspendData`;
+  - a loop goes round again on a false condition and leaves on a true one, with the output as the next `carry`;
+  - a run left `running` by an owner that is not alive is `crashed`, and `restart` takes it over and finishes it;
+  - `start`, `resume` and `restart` are refused while the owner is alive;
+  - the step log of one run, start to finish through a wait and a loop, is exactly the expected rows in order;
+  - `forget` removes the run and its log.
+- `pnpm run check` is green.
+
+**Docs** (in the same commit, per AGENTS.md):
+
+- `internals.md`: how runs work (the runner, the two workflow files, the store and its two tables, the owner, the step log and how to read it with `sqlite3`), replacing what it says about Mastra and about one file per step.
+- `limits.md`: the reused process id, the stop conditions in code rather than in the files, a project cannot change the flow yet; the step-file limits that no longer apply (`id` not matching the filename) removed.
+- `README.md` and any other doc that names Mastra: updated.
+- `roadmap.md`: the runner's entry in Next removed; the three-layers table says the small runner is today's lane orchestration. `configurable-pipeline.md`'s order marks the runner built.
+- This spec deleted.
+- Commit: `feat(runs): a small step runner in place of mastra`, its body the reasoning and the costs accepted (the descriptors' files reworked, a reused process id, no migration of existing runs).
