@@ -149,7 +149,7 @@ async function describeRun(
   run: NonNullable<Awaited<ReturnType<typeof runOf>>>,
   item: { title: string; body: string; comments: string[] },
 ) {
-  const { STEPS, ASKS, STUCK } = await import("./board.ts");
+  const { stepOf, WAITS } = await import("./board.ts");
   const { v, lane, stack } = run;
   const w = v.waiting as Record<string, any> | undefined;
 
@@ -163,9 +163,9 @@ async function describeRun(
 
   return [
     `## Run ${v.runId}`,
-    `${v.workflow === "stack" ? "A stack" : `Column: ${v.status === "success" ? "Draft PR" : (STEPS[v.step ?? ""] ?? STEPS.intake).column}`}; status: ${v.status}${v.step ? `, at step ${v.step}` : ""}${lane?.lane ? `; ${lane.lane} lane` : ""}.`,
+    `${v.workflow === "stack" ? "A stack" : `Column: ${v.status === "success" ? "Draft PR" : stepOf(v.step).column}`}; status: ${v.status}${v.step ? `, at step ${v.step}` : ""}${lane?.lane ? `; ${lane.lane} lane` : ""}.`,
     w &&
-      `Waiting on the developer: ${ASKS[w.kind] ?? STUCK[w.kind] ?? w.kind} (${w.kind}). ${w.message ?? ""}${ASKS[w.kind] ? " Approve or send it back on the board." : ""}`,
+      `Waiting on the developer: ${WAITS[w.kind]?.ask ?? WAITS[w.kind]?.stuck ?? w.kind} (${w.kind}). ${w.message ?? ""}${WAITS[w.kind]?.ask ? " Approve or send it back on the board." : ""}`,
     (lane ?? stack)?.issue &&
       ACCEPTANCE_NOTES[acceptanceLevel(config.acceptance, (lane ?? stack)!.lane ?? "fast", (lane ?? stack)!.issue.body)],
     v.error && `Error: ${v.error}`,
@@ -471,10 +471,10 @@ export const tools: Record<string, Tool> = {
       if (!run) throw new Error(`${item.id} has no run: start it from the board.`);
 
       if (w?.kind !== "plan-approval" && w?.kind !== "plan") {
-        const { ASKS, STUCK } = await import("./board.ts");
+        const { WAITS } = await import("./board.ts");
 
         throw new Error(
-          `${item.id}'s run is not waiting at plan approval: ${w ? `it waits on ${ASKS[w.kind] ?? STUCK[w.kind] ?? w.kind} (${w.kind})` : `it is ${run.v.status}${run.v.step ? ` at step ${run.v.step}` : ""}`}.`,
+          `${item.id}'s run is not waiting at plan approval: ${w ? `it waits on ${WAITS[w.kind]?.ask ?? WAITS[w.kind]?.stuck ?? w.kind} (${w.kind})` : `it is ${run.v.status}${run.v.step ? ` at step ${run.v.step}` : ""}`}.`,
         );
       }
 

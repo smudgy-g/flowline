@@ -3,9 +3,12 @@
 //
 // Every action carries the token of the wait it was shown, so a click only applies to what was on screen.
 // Like `flowline approve`, this guards against mistakes, not against an agent with a shell in the VM (README.md).
+import { readdirSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { execFileSync, spawn } from "node:child_process";
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import { parse as parseYaml } from "yaml";
+import { z } from "zod";
 import { githubRepo, openFlowlineIssue, openLocalPr, prInNote } from './local-pr.ts';
 import { registerApiRoute } from "@mastra/core/server";
 import type { LaneState } from "./fast-lane.ts";
@@ -88,41 +91,64 @@ export const COLUMNS = [
 ] as const;
 type Column = (typeof COLUMNS)[number];
 
-export const STEPS: Record<string, { column: Column; doing: string }> = {
-  intake: { column: "Plan", doing: "Reading the issue" },
-  provision: { column: "Plan", doing: "Setting up the worktree and sandbox" },
-  plan: { column: "Plan", doing: "Planning" },
-  implement: { column: "Code", doing: "Coding" },
-  test: { column: "Tests", doing: "Running checks and tests" },
-  review: { column: "Review", doing: "Reviewing" },
-  outcome: { column: "Your OK", doing: "Checking the change" },
-  prepare: { column: "UAT", doing: "Pushing the branch" },
-  uat: { column: "UAT", doing: "Running UAT" },
-  "draft-pr": { column: "Draft PR", doing: "Opening the draft PR" },
+const StepWait = z
+  .strictObject({ ask: z.string().min(1).optional(), stuck: z.string().min(1).optional() })
+  .refine((wait) => (wait.ask === undefined) !== (wait.stuck === undefined), "a wait needs exactly one of ask or stuck");
+
+const StepFile = z.strictObject({
+  id: z.string().min(1),
+  column: z.enum(COLUMNS, {
+    error: (issue) => `"${String(issue.input)}" is not a board column (${COLUMNS.join(", ")})`,
+  }),
+  label: z.string().min(1),
+  waits: z.record(z.string(), StepWait).optional(),
+});
+
+type StepFile = z.infer<typeof StepFile>;
+
+export function readSteps(dir: string): StepFile[] {
+  return readdirSync(dir)
+    .filter((name) => name.endsWith(".yaml"))
+    .sort()
+    .map((name) => {
+      const shownAs = join(basename(dir), name);
+      let yaml: unknown;
+
+      try {
+        yaml = parseYaml(readFileSync(join(dir, name), "utf8"));
+      } catch (error) {
+        throw new Error(`${shownAs}: not YAML (${(error as Error).message})`);
+      }
+
+      const parsed = StepFile.safeParse(yaml);
+
+      if (!parsed.success)
+        throw new Error(
+          `${shownAs}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "(top level)"}: ${i.message}`).join("; ")}`,
+        );
+
+      return parsed.data;
+    });
+}
+
+export const STEP_FILES = readSteps(join(installRoot, "steps"));
+
+const stepById = new Map(STEP_FILES.map((step) => [step.id, step]));
+
+export const stepOf = (id: string | undefined) => stepById.get(id ?? "") ?? stepById.get("intake")!;
+
+export const GENERIC_WAITS: Record<string, { ask?: string; stuck?: string }> = {
+  paused: { stuck: "Paused" },
+  error: { stuck: "A step failed" },
+  "member-running": {},
+  stacked: {},
 };
 
-/** Waits that are a person's decision; every other wait means something went wrong. */
-export const ASKS: Record<string, string> = {
-  plan: "Agree a plan",
-  "plan-approval": "Approve the plan",
-  "outcome-approval": "Approve the change",
-  design: "Agree the design",
-  "design-approval": "Approve the design",
-  "by-hand": "Do a step by hand",
-  "size-limit": "Decide on the PR's size",
-  "check-failed": "Fix the code or the check",
-  "check-approval": "Approve the revised check",
-  "final-failed": "The final check failed",
-};
-
-export const STUCK: Record<string, string> = {
-  paused: "Paused",
-  error: "A step failed",
-  changed: "Files changed after testing",
-  "no-change": "The coder changed nothing",
-  "cycle-limit": "Too many build rounds",
-  findings: "Couldn't read the review",
-};
+export const WAITS: Record<string, { ask?: string; stuck?: string }> = Object.assign(
+  {},
+  ...STEP_FILES.map((step) => step.waits ?? {}),
+  GENERIC_WAITS,
+);
 
 export type Card = {
   issue: string;
@@ -191,13 +217,14 @@ const withScopes = <F extends Friction>(f: F) => ({
 /** A stack lives in the Stacks column; its members are ordinary cards in the stage columns. */
 async function stackCard(factory: Factory, v: RunView): Promise<Card> {
   const s = await stackState(factory, v.runId);
+  const step = stepOf("stack");
 
   const base = {
     issue: v.runId.replace("item-", ""),
     title: s?.issue?.title ?? v.runId,
     url: s?.issue?.url,
     since: v.since,
-    column: "Stacks" as Column,
+    column: step.column,
     standard: s?.lane === "standard" || undefined,
     stack: s
       ? {
@@ -225,11 +252,11 @@ async function stackCard(factory: Factory, v: RunView): Promise<Card> {
     };
 
   if (v.waiting) {
-    const ask = ASKS[v.waiting.kind];
+    const ask = WAITS[v.waiting.kind]?.ask;
     return {
       ...base,
       kind: ask ? "needs" : v.waiting.kind === "paused" ? "paused" : "stuck",
-      status: ask ?? STUCK[v.waiting.kind] ?? "Stopped",
+      status: ask ?? WAITS[v.waiting.kind]?.stuck ?? "Stopped",
       waiting: v.waiting,
       token: tokenOf(v.waiting),
     };
@@ -244,7 +271,7 @@ async function stackCard(factory: Factory, v: RunView): Promise<Card> {
     };
 
   if (v.status === "running")
-    return { ...base, kind: "running", status: "Working…" };
+    return { ...base, kind: "running", status: step.label };
 
   return { ...base, kind: "stuck", status: `Run ${v.status}`, error: v.error };
 }
@@ -282,7 +309,7 @@ export async function card(
 
   if (v.workflow === "stack") return stackCard(factory, v);
 
-  const step = STEPS[v.step ?? ""] ?? STEPS.intake;
+  const step = stepOf(v.step);
 
   const base = {
     issue: runId.replace("item-", ""),
@@ -313,7 +340,7 @@ export async function card(
   };
 
   if (v.waiting) {
-    const ask = ASKS[v.waiting.kind];
+    const ask = WAITS[v.waiting.kind]?.ask;
     return {
       ...base,
       column: step.column,
@@ -322,7 +349,7 @@ export async function card(
         ask ??
         (v.waiting.conflict
           ? "The reviewers disagree"
-          : STUCK[v.waiting.kind]) ??
+          : WAITS[v.waiting.kind]?.stuck) ??
         "Stopped",
       waiting: v.waiting,
       token: tokenOf(v.waiting),
@@ -358,7 +385,7 @@ export async function card(
       ...base,
       column: step.column,
       kind: "running",
-      status: step.doing,
+      status: step.label,
     };
 
   return {

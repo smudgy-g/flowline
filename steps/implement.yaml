@@ -1,0 +1,10 @@
+id: implement
+column: Code
+label: Coding
+waits:
+  size-limit:
+    ask: Decide on the PR's size
+  cycle-limit:
+    stuck: Too many build rounds
+  no-change:
+    stuck: The coder changed nothing

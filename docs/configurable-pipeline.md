@@ -12,7 +12,7 @@ Two changes, designed together because each is the other's interface.
 
 1. **The order is code.** `.then(intake).dountil(delivery, …).then(draftPr)`, and `implement → test → review → outcome` inside the build loop. Mastra's chain is fixed when the workflow is built; there is no point to insert a step at.
 2. **One shared state.** `LaneState` has about 30 fields, and steps talk by writing fields a later step happens to read (`fast-lane.ts` touches `state.` over 200 times). A new step cannot know what it may read or write.
-3. **The board knows each step by name.** `STEPS` (column and label), `ASKS` and `STUCK` in `board.ts`, and `Resume` in `fast-lane.ts` (every step's possible answers: `fix`, `split`, `checkFiles`, …).
+3. **The board knows each step by name.** Its column, label and waits are now one file per step ([how](internals.md#how-it-works)), but `Resume` in `fast-lane.ts` (every step's possible answers: `fix`, `split`, `checkFiles`, …) is still code.
 4. **The core steps are real logic.** `plan` is about 400 lines (a given plan, splits, ADRs, catalog and glossary changes), `uat` has revision loops, and `provision`, `prepare` and `draft-pr` make no agent call. They stay code.
 
 What prompted it: a security review a project wants to add without changing Flowline.
@@ -72,13 +72,13 @@ Flowline's core steps ship as YAML in the package (`steps/<id>.yaml`); a project
 
 | Field | What it says |
 | --- | --- |
-| `id`, `label`, `column` | The step's name, what the card says while it runs (`doing` today) and its board column. Replaces `STEPS`. |
+| `id`, `label`, `column` | The step's name, what the card says while it runs and its board column. Built. |
 | `after` | Where it goes: after which step. Core steps place themselves the same way. |
 | `lanes` | Which lanes it runs in (`fast`, `standard`). |
 | `reads` | What it is given: the item, the plan, the diff, or other steps' outputs by id. Nothing else reaches it. |
 | `kind` | `builtin` (code in Flowline, by name: how the core steps run), `agent` (a role: prompt, skills, tools, write scope, output schema, as in the [harness contract](roadmap.md#bring-your-own-agent-harness)), or `command` (JSON in and out, like the tracker and acceptance adapters). |
 | `output` | The schema of what it hands back, validated. |
-| `waits` | The kinds of human wait it may raise, each with its question and its answers. Replaces `ASKS` and the step-specific parts of `Resume`, so a new wait gets its card and its buttons from here. |
+| `waits` | The kinds of human wait it may raise, each with its question and its answers. The questions are built; the answers, the step-specific parts of `Resume`, are not, so a new wait does not get its buttons from here yet. |
 | `feeds` | What its output does later: shown on the card, passed to a named step, or treated as findings for the coder like review's. |
 
 **One result.** A step returns `done` with its output (checked against `output`), `waiting` with a kind from its `waits` and a message, or `failed` with why, and a line for the item's history. Each step's output is stored under its own id, `steps.<id>`, beside the run's own state, rather than in fields shared with other steps.
@@ -161,7 +161,7 @@ As the roadmap describes it: one run per work item, a run that survives a restar
 Each piece is its own item in [the roadmap's Next](roadmap.md#next), with a short spec, and is useful whether or not the later ones happen:
 
 1. Review findings handed in, not parsed: the first step of the harness contract. Built ([how](internals.md#how-it-works)); whether agents reliably hand in a structured result is still to be measured.
-2. [Core steps described in files](specs/step-descriptors.md): the board reads step files in place of `STEPS`, `ASKS` and `STUCK`, on Mastra.
+2. Core steps described in files: the board reads one file per step in place of `STEPS`, `ASKS` and `STUCK`, on Mastra. Built ([how](internals.md#how-it-works)).
 3. [Flowline on other kinds of project](specs/other-projects.md), to learn where projects really differ before designing for it.
 4. The small step runner, behaviour unchanged, with tests pinning each step boundary as its acceptance test.
 

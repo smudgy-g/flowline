@@ -10,6 +10,14 @@ What the built features don't do yet, or do with a known corner. [What's not bui
 - A plan sent with the MCP's `revise_plan` goes to approval without the planner's check (only a step editing `paths.protected` is refused).
 - A follow-up plan review that raises something new is only forbidden by its prompt, not filtered.
 
+## The steps' files
+
+- `paused`, `error`, `member-running` and `stacked` are described in `board.ts`, not in a step file: they can happen at any step.
+- The stack has one file under its workflow's id, so its five steps (`stack-intake`, `design`, `setup`, `members`, `stack-pr`) have no label of their own, and the waits that file lists are raised by three different steps. Only the board reads it today, which draws a stack per workflow; a step runner wanting to know which step owns a wait would have to treat the stack as the board does.
+- A step file is checked when Flowline starts, but that every wait kind a step raises has a description is checked only by Flowline's own tests, by searching the source for the kinds it raises. A project cannot add step files yet.
+- A step file whose `id` is not its filename, or two files with the same `id`, are not refused; the last one read wins.
+- On `flowline server start` the failure is in the board's log, as an invalid `.factory/config.json` is; `--attach` and `flowline mcp` show it on the terminal.
+
 ## Size
 
 - The build-time size stop offers Carry on or Abandon; splitting off the rest there is not planned.

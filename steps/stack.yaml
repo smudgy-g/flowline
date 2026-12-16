@@ -1,0 +1,12 @@
+id: stack
+column: Stacks
+label: Working…
+waits:
+  design:
+    ask: Agree the design
+  design-approval:
+    ask: Approve the design
+  by-hand:
+    ask: Do a step by hand
+  final-failed:
+    ask: The final check failed
