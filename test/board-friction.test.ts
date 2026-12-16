@@ -36,16 +36,12 @@ process.env.FACTORY_STATE = join(root, "state");
 process.on("exit", () => rmSync(root, { recursive: true, force: true }));
 
 test("friction on the board: scopes default from the kind, the human re-marks one, an item goes through the tracker, an issue is previewed stripped", async () => {
-  const { Hono } = await import("hono");
   const { boardRoutes } = await import("../src/board.ts");
   const { addFriction } = await import("../src/rules.ts");
 
-  const app = new Hono();
-
-  for (const route of boardRoutes(() => {
+  const app = boardRoutes(() => {
     throw new Error("no runs needed");
-  }) as Array<{ method: string; path: string; handler?: any }>)
-    if (route.handler) app.on(route.method, route.path, route.handler);
+  });
 
   const dir = join(root, "state/items/12-orders");
   mkdirSync(dir, { recursive: true });

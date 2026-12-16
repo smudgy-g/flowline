@@ -16,25 +16,14 @@ export async function startBoard(
 ) {
   await mkdir(stateRoot, { recursive: true });
 
-  const factory: ReturnType<typeof createFactory> = createFactory(
-    realOps,
-    databaseUrl,
-    boardRoutes(() => factory),
-    realStackOps,
-  );
+  const factory = createFactory(realOps, databaseUrl, realStackOps);
 
   const app = new Hono();
 
   if (identity)
     app.get("/api/_identity", (c) => c.json({ identity, pid: process.pid }));
 
-  // Mastra's ApiRoute union hides `handler` from the type, but a registered route always carries one.
-  for (const route of (factory.getServer()?.apiRoutes ?? []) as Array<{
-    method: string;
-    path: string;
-    handler?: any;
-  }>)
-    if (route.handler) app.on(route.method, route.path, route.handler);
+  app.route("/", boardRoutes(() => factory));
 
   // Bound before anything is reported, and a busy port is a sentence, not a stack trace.
   const server = await new Promise<ReturnType<typeof serve>>(

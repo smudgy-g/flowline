@@ -62,7 +62,7 @@ function fakes() {
 test('stack: design gate, sub-issues once, by-hand member, members in order on the stack branch, stack PR', async () => {
   const { calls, history, designs, open, stackOps, ops, bodies } = fakes()
   const db = `file:${join(mkdtempSync(join(tmpdir(), 'fx-')), 'factory.db')}`
-  const fx = () => createFactory(ops, db, [], stackOps)
+  const fx = () => createFactory(ops, db, stackOps)
   const id = runIdFor("1423")
 
   let v = await startStack(fx(), "1423")
@@ -142,7 +142,7 @@ test('stack: a body without a PR list, or another lane, stops at intake', async 
 
   stackOps.commentOnIssue = async (_n, text) => { comments.push(text) }
 
-  const v = await startStack(createFactory(ops, db, [], stackOps), "5")
+  const v = await startStack(createFactory(ops, db, stackOps), "5")
   assert.equal(v.waiting?.kind, 'error')
   assert.match(v.waiting!.message, /### Lane: must be `fast lane` or `standard`/)
   assert.match(comments[0], /### Why: missing/)
@@ -155,7 +155,7 @@ test('standard stack: design reviewed, proposed PR list approved, a member split
     ? '```json\n{"findings":[{"severity":"high","file":"issue","line":0,"description":"Read offers is two PRs"}]}\n```\nProposed PRs:\n1. Database (by hand)\n2. Read offers\n3. Review them'
     : '```json\n{"findings":[]}\n```')
   const db = `file:${join(mkdtempSync(join(tmpdir(), 'fx-')), 'factory.db')}`
-  const fx = () => createFactory(ops, db, [], stackOps)
+  const fx = () => createFactory(ops, db, stackOps)
   const id = runIdFor("1423")
 
   await startStack(fx(), "1423")
@@ -199,7 +199,7 @@ test('stack at full: its own check approved with the design; a failed final chec
   const { calls, history, open, stackOps, ops, finals } = fakes()
   stackOps.readIssue = async number => ({ number, title: 'Import offers', body: oneByHand('full'), url: 'u', author: 'adam', comments: [] })
   const db = `file:${join(mkdtempSync(join(tmpdir(), 'fx-')), 'factory.db')}`
-  const fx = () => createFactory(ops, db, [], stackOps)
+  const fx = () => createFactory(ops, db, stackOps)
   const id = runIdFor('1423')
   const name = '1423-import-offers'
 
@@ -253,7 +253,7 @@ test('a final check the adapter passed without reporting its checks stops for th
   const { calls, stackOps, ops, finals } = fakes()
   stackOps.readIssue = async number => ({ number, title: 'Import offers', body: oneByHand('build'), url: 'u', author: 'adam', comments: [] })
   const db = `file:${join(mkdtempSync(join(tmpdir(), 'fx-')), 'factory.db')}`
-  const fx = () => createFactory(ops, db, [], stackOps)
+  const fx = () => createFactory(ops, db, stackOps)
   const id = runIdFor('1423')
 
   await startStack(fx(), '1423')
@@ -273,7 +273,7 @@ test('stack at off: no final check, and the card says so', async () => {
   const { calls, history, stackOps, ops } = fakes()
   stackOps.readIssue = async number => ({ number, title: 'Import offers', body: oneByHand('off'), url: 'u', author: 'adam', comments: [] })
   const db = `file:${join(mkdtempSync(join(tmpdir(), 'fx-')), 'factory.db')}`
-  const fx = () => createFactory(ops, db, [], stackOps)
+  const fx = () => createFactory(ops, db, stackOps)
   const id = runIdFor('1423')
 
   await startStack(fx(), '1423')

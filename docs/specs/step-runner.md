@@ -122,6 +122,8 @@ Everything a builder needs is here; nothing is passed on separately. Build slice
 
 ### Slice 1: the board's routes
 
+**Built** (the maintainer fills in the commit).
+
 - `boardRoutes(factory)` in `src/board.ts` returns a Hono app (`new Hono()`, then `app.get`, `app.post`, … for each of today's routes, same paths, methods and handlers) in place of an array of `registerApiRoute(…)`. The `busy` set and everything else inside `boardRoutes` stay as they are.
 - `src/server.ts` mounts it (`app.route("/", boardRoutes(() => factory))`) beside its own `/api/_identity`, and no longer reads `factory.getServer()`.
 - `createFactory` in `src/runs.ts` loses its `apiRoutes` parameter, and the Mastra constructor its `server` option; every caller drops the argument (`server.ts`, `cli.ts`, `mcp.ts`, the tests).
@@ -137,7 +139,7 @@ Everything a builder needs is here; nothing is passed on separately. Build slice
 
 - `src/runner.ts` (new): the runner, the `RunStore` interface and its libSQL implementation. `src/runs.ts` keeps its exported functions and signatures (`createFactory`, `start`, `startStack`, `resume`, `resumable`, `restart`, `view`, `list`, `forget`, `laneState`, `stackState`, `checkOwner`, `runIdFor`, `RunView`, `ResumeData`) and calls the runner instead of Mastra.
 - `src/fast-lane.ts` and `src/stack.ts`: `guardedStep` returns `{ id, run }` (the step function with `paused` and the error handling it has today, minus `createStep`); `createFastLane` and `createStack` return a map from step id to that step, instead of a Mastra workflow. The schemas `guardedStep` passes Mastra today (`inputSchema`, `outputSchema`, `stateSchema`, `resumeSchema`, `suspendSchema`) are kept and checked by the runner where Mastra checked them: input on entry, output on return, resume data on resume, the suspend payload on suspend.
-- `steps/lane.yaml` and `steps/stack.yaml` (new, content as in *The shape* above); the eleven `steps/<id>.yaml` files are deleted.
+- `steps/lane.yaml` and `steps/stack.yaml` (new, content as in _The shape_ above); the eleven `steps/<id>.yaml` files are deleted.
 - `src/board.ts`: `readSteps` reads the two workflow files with the schema below; `stepOf(id)` becomes `stepOf(workflow, id)`, since ids are unique only within a workflow. The stack card's `stepOf("stack")` (today `board.ts:220`) uses the stack's current step. `mcp.ts`'s `stepOf(v.step)` passes `v.workflow`.
 - `package.json`: `@mastra/core` and `@mastra/libsql` removed; `@libsql/client` added at exactly `0.18.0` (decided 2026-12-16: pinned like every other dependency, so an upgrade is a deliberate change through the lockfile and `pnpm run check`). `pnpm-lock.yaml` updated with `pnpm install`.
 
@@ -162,22 +164,29 @@ type Run = {
   runId: string;
   workflow: "lane" | "stack";
   status: "running" | "suspended" | "success" | "failed";
-  input: unknown;              // the start's inputData
-  state: unknown;              // LaneState or StackState
-  at: number[];                // position in the workflow file: index per level, e.g. [1, 2, 0] = delivery, build, implement
-  carry: unknown;              // what the step at `at` is given as inputData
+  input: unknown; // the start's inputData
+  state: unknown; // LaneState or StackState
+  at: number[]; // position in the workflow file: index per level, e.g. [1, 2, 0] = delivery, build, implement
+  carry: unknown; // what the step at `at` is given as inputData
   waiting?: { step: string; payload: Waiting };
-  result?: unknown;            // the last step's output, once status is success
+  result?: unknown; // the last step's output, once status is success
   error?: string;
   owner?: { pid: number; host: string; since: number; beat: number };
 };
 
 type Boundary = {
   runId: string;
-  step: string;                // step id, or loop name for loop rows
-  status: "started" | "waiting" | "resumed" | "done" | "failed" | "loop-again" | "loop-done";
-  at: number;                  // ms since epoch
-  payload?: unknown;           // the wait's payload, the step's output, or the error
+  step: string; // step id, or loop name for loop rows
+  status:
+    | "started"
+    | "waiting"
+    | "resumed"
+    | "done"
+    | "failed"
+    | "loop-again"
+    | "loop-done";
+  at: number; // ms since epoch
+  payload?: unknown; // the wait's payload, the step's output, or the error
 };
 ```
 

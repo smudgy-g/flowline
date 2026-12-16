@@ -1356,7 +1356,7 @@ test("split auto: over the limit, approving the plan makes the item a stack, eac
   world.plannerReply = bigPlan;
   const { stackOps, subs, designs } = stackFakes(world);
   const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
-  const fx = () => createFactory(ops, db, [], stackOps);
+  const fx = () => createFactory(ops, db, stackOps);
   const id = runIdFor("1502");
 
   let v = await start(fx(), "1502");
@@ -1387,7 +1387,7 @@ test("split at full: the item's check, approved with the split, is the stack's o
   world.plannerReply = bigPlan;
   const { stackOps } = stackFakes(world);
   const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
-  const fx = () => createFactory(ops, db, [], stackOps);
+  const fx = () => createFactory(ops, db, stackOps);
   const id = runIdFor("1503");
 
   let v = await start(fx(), "1503");
@@ -1406,7 +1406,7 @@ test("split ask offers the planner's slices: approving builds it whole, Split ma
   world.gateFailures = 0;
   const { stackOps, subs } = stackFakes(world);
   const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
-  const fx = () => createFactory(ops, db, [], stackOps);
+  const fx = () => createFactory(ops, db, stackOps);
   const was = config.pullRequests.split;
 
   try {

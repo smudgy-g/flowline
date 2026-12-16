@@ -1,6 +1,5 @@
 // Starting, reading and resuming runs: fast-lane tasks and stacks. The `fx` CLI, the board and the tests go through here.
 import { Mastra } from "@mastra/core/mastra";
-import type { ApiRoute } from "@mastra/core/server";
 import { createWorkflowStateReader } from "@mastra/core/workflows";
 import { LibSQLStore } from "@mastra/libsql";
 import {
@@ -26,11 +25,9 @@ const noStackOps = new Proxy({} as StackOps, {
   },
 });
 
-/** `apiRoutes` are the board's pages, added when the board server builds the factory; the CLI and tests leave them out. */
 export function createFactory(
   ops: Ops,
   databaseUrl: string,
-  apiRoutes: ApiRoute[] = [],
   stackOps: StackOps = noStackOps,
 ) {
   // A stack's members are fast-lane runs in this same factory, which exists once the constructor returns.
@@ -51,7 +48,6 @@ export function createFactory(
       stack: createStack(stackOps, members),
     },
     storage: runs,
-    server: { host: "127.0.0.1", apiRoutes, cors: false },
   });
 
   self.factory = mastra;

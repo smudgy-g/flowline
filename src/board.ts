@@ -10,7 +10,7 @@ import { basename, join } from 'node:path';
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { githubRepo, openFlowlineIssue, openLocalPr, prInNote } from './local-pr.ts';
-import { registerApiRoute } from "@mastra/core/server";
+import { Hono } from "hono";
 import type { LaneState } from "./fast-lane.ts";
 import {
   branchDiff,
@@ -607,564 +607,475 @@ export function boardRoutes(factory: () => Factory) {
     }
   };
 
-  return [
-    registerApiRoute("/", {
-      method: "GET",
-      requiresAuth: false,
-      handler: async (c) =>
-        c.html(
-          (await readFile(new URL("./board/index.html", import.meta.url), "utf8"))
-            .replaceAll("{{repo}}", config.repo)
-            .replaceAll("{{base}}", config.base),
-        ),
-    }),
+  const app = new Hono();
 
-    registerApiRoute("/style.css", {
-      method: "GET",
-      requiresAuth: false,
-      handler: async (c) =>
-        c.text(await readFile(new URL("./board/style.css", import.meta.url), "utf8"), 200, {
-          "Content-Type": "text/css; charset=utf-8",
-        }),
-    }),
+  app.get("/", async (c) =>
+    c.html(
+      (await readFile(new URL("./board/index.html", import.meta.url), "utf8"))
+        .replaceAll("{{repo}}", config.repo)
+        .replaceAll("{{base}}", config.base),
+    ));
 
-    // Logo files in src/board/, served unchanged so a new export is a drop-in replacement.
-    registerApiRoute("/icon/:name", {
-      method: "GET",
-      requiresAuth: false,
-      handler: async (c) => {
-        const name = c.req.param("name");
+  app.get("/style.css", async (c) =>
+    c.text(await readFile(new URL("./board/style.css", import.meta.url), "utf8"), 200, {
+      "Content-Type": "text/css; charset=utf-8",
+    }));
 
-        if (!/^[\w-]+\.svg$/.test(name)) return c.text("not found", 404);
+  // Logo files in src/board/, served unchanged so a new export is a drop-in replacement.
+  app.get("/icon/:name", async (c) => {
+    const name = c.req.param("name");
 
-        const svg = await readFile(new URL(`./board/${name}`, import.meta.url), "utf8").catch(() => null);
-        return svg === null
-          ? c.text("not found", 404)
-          : c.text(svg, 200, { "Content-Type": "image/svg+xml" });
-      },
-    }),
+    if (!/^[\w-]+\.svg$/.test(name)) return c.text("not found", 404);
 
-    registerApiRoute("/app.js", {
-      method: "GET",
-      requiresAuth: false,
-      handler: async (c) =>
-        c.text(
-          (await readFile(new URL("./board/app.js", import.meta.url), "utf8"))
-            .replaceAll("{{repo}}", config.repo)
-            .replaceAll("{{base}}", config.base)
-            .replace("{{editor}}", config.editor ? "1" : ""),
-          200,
-          { "Content-Type": "application/javascript; charset=utf-8" },
-        ),
-    }),
+    const svg = await readFile(new URL(`./board/${name}`, import.meta.url), "utf8").catch(() => null);
+    return svg === null
+      ? c.text("not found", 404)
+      : c.text(svg, 200, { "Content-Type": "image/svg+xml" });
+  });
 
-    registerApiRoute("/api/data", {
-      method: "GET",
-      requiresAuth: false,
-      handler: async (c) => {
-        const runs = await list(factory());
+  app.get("/app.js", async (c) =>
+    c.text(
+      (await readFile(new URL("./board/app.js", import.meta.url), "utf8"))
+        .replaceAll("{{repo}}", config.repo)
+        .replaceAll("{{base}}", config.base)
+        .replace("{{editor}}", config.editor ? "1" : ""),
+      200,
+      { "Content-Type": "application/javascript; charset=utf-8" },
+    ));
 
-        const cards = (
-          await Promise.all(runs.map((r) => card(factory(), r.runId)))
-        ).filter((x): x is Card => x !== null);
+  app.get("/api/data", async (c) => {
+    const runs = await list(factory());
 
-        for (const c of cards)
-          c.executing =
-            runs.find((r) => r.runId === runIdFor(c.issue))?.status ===
-              "running" || busy.has(runIdFor(c.issue));
-        for (const c of cards)
-          if (busy.has(runIdFor(c.issue)) && c.kind !== "running")
-            Object.assign(c, {
-              kind: "running",
-              status: "Working…",
-              token: undefined,
-            });
-        const boxes = await sandbox.list().catch(()=>null);
+    const cards = (
+      await Promise.all(runs.map((r) => card(factory(), r.runId)))
+    ).filter((x): x is Card => x !== null);
 
-        for (const card of cards) if (card.lane?.workItem) {
-          const item = card.lane.workItem;
-          const offline = boxes?.find(s => s.name === `fx-uat-${item}`);
-          card.sandbox = offline ? `${offline.status} (offline UAT)` : boxes?.find(s=>s.name === `fx-${item}`)?.status ?? (boxes ? 'missing' : 'unavailable');
-        }
-
-        const pauses = await pauseRequests();
-        const allPaused = pauses.includes("all");
-
-        for (const c of cards)
-          if (allPaused || pauses.includes(runIdFor(c.issue))) {
-            c.pauseRequested = true;
-
-            if (c.kind === "running") c.status += " · pausing after this";
-          }
-
-        for (const c of cards)
-          if (c.kind === "done" && c.prUrl) {
-            const state = await cachedPrState(c.prUrl);
-
-            if (state === "MERGED")
-              Object.assign(c, {
-                merged: true,
-                status: "Accepted · ready to clean up",
-              });
-
-            if (state === "CLOSED")
-              Object.assign(c, { status: "Rejected without merging" });
-          }
-
-        if (Date.now() - issues.at > 60_000) {
-          issues = await tracker.list().then(
-            (list) => ({ at: Date.now(), list: list.map((i) => ({ ...i, number: i.id })), error: "" }),
-            (e: Error) => ({ at: Date.now(), list: [], error: e.message }),
-          );
-        }
-
-        const types = await cachedTypes();
-        await Promise.all(
-          cards.map(async (c) => (c.type = types ? types.get(c.issue) : await cachedType(c.issue))),
-        );
-
-        const waiting = issues.list
-          .filter((i) => !cards.some((c) => c.issue === i.number))
-          .map((i) => ({
-            issue: i.number,
-            title: i.title,
-            url: i.url,
-            type: i.type,
-            column: "Items",
-            stack: i.stack || undefined,
-            kind: busy.has(runIdFor(i.number)) ? "running" : "idle",
-            status: busy.has(runIdFor(i.number))
-              ? "Starting…"
-              : i.stack
-                ? "Stack · not started"
-                : "Not started",
-          }));
-
-        return c.json({
-          repo: config.repo,
-          base: config.base,
-          columns: COLUMNS,
-          cards: [...waiting, ...cards],
-          allPaused,
-          issuesError: issues.error,
+    for (const c of cards)
+      c.executing =
+        runs.find((r) => r.runId === runIdFor(c.issue))?.status ===
+          "running" || busy.has(runIdFor(c.issue));
+    for (const c of cards)
+      if (busy.has(runIdFor(c.issue)) && c.kind !== "running")
+        Object.assign(c, {
+          kind: "running",
+          status: "Working…",
+          token: undefined,
         });
-      },
-    }),
+    const boxes = await sandbox.list().catch(()=>null);
 
-    registerApiRoute('/api/github-pr/:issue', {
-      method: 'POST',
-      requiresAuth: false,
-      handler: async c => {
-        const issue = itemId(c.req.param('issue'));
-        const runId = runIdFor(issue);
-        const [v, lane] = await Promise.all([view(factory(), runId), laneState(factory(), runId)]);
-        const repo = githubRepo(githubRemote);
-        const file = lane?.workItem && join(config.checkout, '.factory/delivered', `${lane.workItem}.md`);
+    for (const card of cards) if (card.lane?.workItem) {
+      const item = card.lane.workItem;
+      const offline = boxes?.find(s => s.name === `fx-uat-${item}`);
+      card.sandbox = offline ? `${offline.status} (offline UAT)` : boxes?.find(s=>s.name === `fx-${item}`)?.status ?? (boxes ? 'missing' : 'unavailable');
+    }
 
-        if (!repo || !file || v?.status !== 'success' || v.prUrl !== `file://${file}` || busy.has(runId))
-          return c.json({ error: 'No finished local change to open on GitHub' }, 409);
+    const pauses = await pauseRequests();
+    const allPaused = pauses.includes("all");
 
-        busy.add(runId);
+    for (const c of cards)
+      if (allPaused || pauses.includes(runIdFor(c.issue))) {
+        c.pauseRequested = true;
 
-        try {
-          const url = await openLocalPr(repo, lane.base, lane.workItem, file);
-          return c.json({ url });
-        } catch (error) {
-          return c.json({ error: (error as Error).message }, 500);
-        } finally {
-          busy.delete(runId);
-        }
-      },
-    }),
+        if (c.kind === "running") c.status += " · pausing after this";
+      }
 
-    registerApiRoute("/api/diff/:issue", {
-      method: "GET",
-      requiresAuth: false,
-      handler: async (c) => {
-        const lane = await laneState(
-          factory(),
-          runIdFor(itemId(c.req.param("issue"))),
-        );
+    for (const c of cards)
+      if (c.kind === "done" && c.prUrl) {
+        const state = await cachedPrState(c.prUrl);
 
-        if (!lane?.worktree) return c.text("No worktree yet", 404);
-
-        return c.text(await branchDiff(lane.worktree));
-      },
-    }),
-
-    // Open in editor: config.editor, on the machine running this board, in the item's worktree.
-    registerApiRoute("/api/editor/:issue", {
-      method: "POST",
-      requiresAuth: false,
-      handler: async (c) => {
-        const lane = await laneState(factory(), runIdFor(itemId(c.req.param("issue"))));
-
-        if (!config.editor) return c.json({ error: "No editor set: run `flowline setup` to choose one" }, 400);
-
-        if (!lane?.worktree) return c.json({ error: "No worktree yet" }, 404);
-
-        const [command, ...args] = config.editor;
-        const child = spawn(command, [...args, lane.worktree], { cwd: lane.worktree, detached: true, stdio: "ignore" });
-
-        try {
-          await new Promise((ok, fail) => child.once("spawn", ok).once("error", fail));
-        } catch (err) {
-          return c.json({ error: `Could not start ${command}: ${(err as Error).message}` }, 500);
-        }
-
-        child.unref();
-        return c.json({ ok: true });
-      },
-    }),
-
-    // The same diff on its own page (the card links to it): diff.html fetches the route above.
-    registerApiRoute("/diff/:issue", {
-      method: "GET",
-      requiresAuth: false,
-      handler: async (c) => c.html(await readFile(new URL("./board/diff.html", import.meta.url), "utf8")),
-    }),
-
-    // The work item's body, for a card that has not started yet.
-    registerApiRoute("/api/item/:issue", {
-      method: "GET",
-      requiresAuth: false,
-      handler: async (c) => {
-        try {
-          return c.text((await tracker.read(itemId(c.req.param("issue")))).body);
-        } catch (err) {
-          return c.json({ error: (err as Error).message }, 500);
-        }
-      },
-    }),
-
-    // What a correction changed in the item since its run read it, read through the tracker only when a card is
-    // opened, so the poll never reads it. An item's run only: a stack rewrites its own PR list.
-    registerApiRoute("/api/changed/:issue", {
-      method: "GET",
-      requiresAuth: false,
-      handler: async (c) => {
-        try {
-          const issue = itemId(c.req.param("issue"));
-          const copy = (await laneState(factory(), runIdFor(issue)))?.issue;
-
-          return c.json({
-            changed: copy ? itemChanges(copy, await tracker.read(issue)) : [],
+        if (state === "MERGED")
+          Object.assign(c, {
+            merged: true,
+            status: "Accepted · ready to clean up",
           });
-        } catch (err) {
-          return c.json({ error: (err as Error).message }, 500);
-        }
-      },
-    }),
 
-    registerApiRoute("/api/log/:issue", {
-      method: "GET",
-      requiresAuth: false,
-      handler: async (c) => {
-        const lane = await laneState(
-          factory(),
-          runIdFor(itemId(c.req.param("issue"))),
+        if (state === "CLOSED")
+          Object.assign(c, { status: "Rejected without merging" });
+      }
+
+    if (Date.now() - issues.at > 60_000) {
+      issues = await tracker.list().then(
+        (list) => ({ at: Date.now(), list: list.map((i) => ({ ...i, number: i.id })), error: "" }),
+        (e: Error) => ({ at: Date.now(), list: [], error: e.message }),
+      );
+    }
+
+    const types = await cachedTypes();
+    await Promise.all(
+      cards.map(async (c) => (c.type = types ? types.get(c.issue) : await cachedType(c.issue))),
+    );
+
+    const waiting = issues.list
+      .filter((i) => !cards.some((c) => c.issue === i.number))
+      .map((i) => ({
+        issue: i.number,
+        title: i.title,
+        url: i.url,
+        type: i.type,
+        column: "Items",
+        stack: i.stack || undefined,
+        kind: busy.has(runIdFor(i.number)) ? "running" : "idle",
+        status: busy.has(runIdFor(i.number))
+          ? "Starting…"
+          : i.stack
+            ? "Stack · not started"
+            : "Not started",
+      }));
+
+    return c.json({
+      repo: config.repo,
+      base: config.base,
+      columns: COLUMNS,
+      cards: [...waiting, ...cards],
+      allPaused,
+      issuesError: issues.error,
+    });
+  });
+
+  app.post('/api/github-pr/:issue', async c => {
+    const issue = itemId(c.req.param('issue'));
+    const runId = runIdFor(issue);
+    const [v, lane] = await Promise.all([view(factory(), runId), laneState(factory(), runId)]);
+    const repo = githubRepo(githubRemote);
+    const file = lane?.workItem && join(config.checkout, '.factory/delivered', `${lane.workItem}.md`);
+
+    if (!repo || !file || v?.status !== 'success' || v.prUrl !== `file://${file}` || busy.has(runId))
+      return c.json({ error: 'No finished local change to open on GitHub' }, 409);
+
+    busy.add(runId);
+
+    try {
+      const url = await openLocalPr(repo, lane.base, lane.workItem, file);
+      return c.json({ url });
+    } catch (error) {
+      return c.json({ error: (error as Error).message }, 500);
+    } finally {
+      busy.delete(runId);
+    }
+  });
+
+  app.get("/api/diff/:issue", async (c) => {
+    const lane = await laneState(
+      factory(),
+      runIdFor(itemId(c.req.param("issue"))),
+    );
+
+    if (!lane?.worktree) return c.text("No worktree yet", 404);
+
+    return c.text(await branchDiff(lane.worktree));
+  });
+
+  // Open in editor: config.editor, on the machine running this board, in the item's worktree.
+  app.post("/api/editor/:issue", async (c) => {
+    const lane = await laneState(factory(), runIdFor(itemId(c.req.param("issue"))));
+
+    if (!config.editor) return c.json({ error: "No editor set: run `flowline setup` to choose one" }, 400);
+
+    if (!lane?.worktree) return c.json({ error: "No worktree yet" }, 404);
+
+    const [command, ...args] = config.editor;
+    const child = spawn(command, [...args, lane.worktree], { cwd: lane.worktree, detached: true, stdio: "ignore" });
+
+    try {
+      await new Promise((ok, fail) => child.once("spawn", ok).once("error", fail));
+    } catch (err) {
+      return c.json({ error: `Could not start ${command}: ${(err as Error).message}` }, 500);
+    }
+
+    child.unref();
+    return c.json({ ok: true });
+  });
+
+  // The same diff on its own page (the card links to it): diff.html fetches the route above.
+  app.get("/diff/:issue", async (c) => c.html(await readFile(new URL("./board/diff.html", import.meta.url), "utf8")));
+
+  // The work item's body, for a card that has not started yet.
+  app.get("/api/item/:issue", async (c) => {
+    try {
+      return c.text((await tracker.read(itemId(c.req.param("issue")))).body);
+    } catch (err) {
+      return c.json({ error: (err as Error).message }, 500);
+    }
+  });
+
+  // What a correction changed in the item since its run read it, read through the tracker only when a card is
+  // opened, so the poll never reads it. An item's run only: a stack rewrites its own PR list.
+  app.get("/api/changed/:issue", async (c) => {
+    try {
+      const issue = itemId(c.req.param("issue"));
+      const copy = (await laneState(factory(), runIdFor(issue)))?.issue;
+
+      return c.json({
+        changed: copy ? itemChanges(copy, await tracker.read(issue)) : [],
+      });
+    } catch (err) {
+      return c.json({ error: (err as Error).message }, 500);
+    }
+  });
+
+  app.get("/api/log/:issue", async (c) => {
+    const lane = await laneState(
+      factory(),
+      runIdFor(itemId(c.req.param("issue"))),
+    );
+
+    const text = lane?.worktree
+      ? await readFile(checksLog(lane.worktree), "utf8").catch(() =>
+          // Runs from before the log moved into the worktree.
+          readFile(
+            `${stateRoot}/logs/${lane.workItem}.log`,
+            "utf8",
+          ).catch(() => ""),
+        )
+      : "";
+
+    // The last lines, without terminal colours: enough to see what a step is doing or where it hangs.
+    return c.text(
+      text
+        .replace(/\x1b\[[0-9;]*m/g, "")
+        .split("\n")
+        .slice(-60)
+        .join("\n"),
+    );
+  });
+
+  app.post('/api/recreate/:issue', async c => {
+    const id = runIdFor(itemId(c.req.param('issue')));
+    const {token} = await c.req.json<{token?:string}>();
+    const [current,lane] = await Promise.all([card(factory(),id),laneState(factory(),id)]);
+
+    if (!lane?.workItem || busy.has(id) || current?.waiting?.kind !== 'error' || !token || token !== current.token) return c.json({error:'No matching error wait'},409);
+
+    busy.add(id);
+
+    try {
+      const wt = lane.worktree || `${config.worktrees}${lane.workItem}`;
+      await sandbox.remove(lane.workItem,true);
+      await sandbox.remove(lane.workItem);
+      await prepareSandbox(lane.workItem,wt);
+      return c.json({ok:true}); // Keep the human wait: Retry is a separate action.
+    } catch(err) { return c.json({error:(err as Error).message},500); }
+    finally { busy.delete(id); }
+  });
+
+  // Friction (WORKFLOW.md): every item's still on disk, finished ones included. Nothing
+  // here changes anything on its own: each route below is one human click on one entry.
+  app.get("/api/friction", async (c) => c.json({ items: (await allFriction()).map(withScopes) }));
+
+  // The human marks an entry as Flowline's or the project's.
+  app.post("/api/friction/:item/:index/scope", async (c) => {
+    const { scope } = await c.req.json<{ scope?: FrictionScope }>();
+
+    if (scope !== "factory" && scope !== "project") return c.json({ error: "factory or project" }, 400);
+
+    return frictionAction(c, async ({ item, index }) => {
+      await updateFriction(item, (f) => {
+        f!.reported[index].scope = scope;
+        return f!;
+      });
+      return { ok: true };
+    });
+  });
+
+  // A work item to fix it, through the tracker like New item: the template with Why filled in.
+  app.post("/api/friction/:item/:index/item", (c) =>
+    frictionAction(c, async ({ item, index, entry }) => {
+      if (entry.workItem) throw new Error(`Already work item ${entry.workItem}`);
+
+      const { id } = await tracker.create("task", frictionItem(entry, item));
+      await updateFriction(item, (f) => {
+        f!.reported[index].workItem = id;
+        return f!;
+      });
+      issues.at = 0;
+      return { id };
+    }));
+
+  // Factory friction as an issue on Flowline's repository: the exact text first, stripped of project content…
+  app.get("/api/friction/:item/:index/issue", (c) =>
+    frictionAction(c, async ({ entry, friction }) => {
+      if (frictionScope(entry) !== "factory") throw new Error("Only friction marked as Flowline's goes to Flowline");
+
+      return flowlineIssue(entry, friction.measured);
+    }));
+
+  // …then, on a click, exactly the text the human reviewed, with their own `gh` login.
+  app.post("/api/friction/:item/:index/issue", async (c) => {
+    const { title, body } = await c.req.json<{ title?: string; body?: string }>();
+
+    if (!title?.trim() || !body?.trim()) return c.json({ error: "A title and a body are required" }, 400);
+
+    return frictionAction(c, async ({ item, index, entry }) => {
+      if (frictionScope(entry) !== "factory") throw new Error("Only friction marked as Flowline's goes to Flowline");
+
+      if (entry.issue) throw new Error(`Already sent: ${entry.issue}`);
+
+      const url = await openFlowlineIssue(title.trim(), body.trim());
+      await updateFriction(item, (f) => {
+        f!.reported[index].issue = url;
+        return f!;
+      });
+      return { url };
+    });
+  });
+
+  // Items are created through the tracker, so the board needs no GitHub form (or any other tracker's).
+  app.post("/api/new", async (c) => {
+    const { title, item, type } = await c.req.json<{ title?: string; item?: Parameters<typeof itemBody>[0]; type?: unknown }>();
+
+    if (!title?.trim() || !item) return c.json({ error: "A title and the item's sections are required" }, 400);
+
+    const kind = ItemType.optional().safeParse(type);
+
+    if (!kind.success) return c.json({ error: "The type must be feature, bug or chore" }, 400);
+
+    const body = itemBody(item);
+    const problems = readiness({ title, body });
+
+    if (problems.length) return c.json({ error: problems.join("\n") }, 400);
+
+    try {
+      const { id } = await tracker.create("task", { title: title.trim(), body: body.trim(), type: kind.data });
+      issues.at = 0; // show it without waiting for the next poll
+      return c.json({ id });
+    } catch (err) { return c.json({ error: (err as Error).message }, 500); }
+  });
+
+  app.post("/api/start/:issue", async (c) => {
+    const issue = itemId(c.req.param("issue"));
+    const runId = runIdFor(issue);
+
+    if (busy.has(runId) || (await view(factory(), runId)))
+      return c.json({ error: `${issue} already has a run` }, 409);
+
+    const stack = issues.list.find((i) => i.number === issue)?.stack;
+    inBackground(runId, () =>
+      stack ? startStack(factory(), issue) : start(factory(), issue),
+    );
+    return c.json({ ok: true }, 202);
+  });
+
+  // Clean up a merged task, or abandon any task that isn't running: remove its worktree and branch, forget the run.
+  app.post("/api/cleanup/:issue", async (c) => {
+    const issue = itemId(c.req.param("issue"));
+    const runId = runIdFor(issue);
+    const { abandon } = await c.req.json<{ abandon?: boolean }>();
+
+    const [v, lane] = await Promise.all([
+      view(factory(), runId),
+      laneState(factory(), runId),
+    ]);
+
+    if (!v || busy.has(runId) || v.status === "running")
+      return c.json(
+        { error: "It is still working; wait until it stops." },
+        409,
+      );
+
+    const merged =
+      v.status === "success" &&
+      !!v.prUrl &&
+      (await prState(v.prUrl)) === "MERGED";
+
+    if (!merged && !abandon)
+      return c.json({ error: "The PR is not merged yet." }, 409);
+
+    busy.add(runId);
+
+    try {
+      if (lane?.workItem) {
+        const wt = lane.worktree || `${config.worktrees}${lane.workItem}`;
+
+        if (await ownsWorktree(wt)) await removeTask(wt,lane.workItem,!!abandon);
+        else if (lane.worktree) throw Error('Worktree predates sandbox ownership records; clean it up with its original factory');
+      }
+
+      if (merged) await closeIssue(issue, `Merged in ${v.prUrl}`);
+      else await releaseIssue(issue).catch(() => {}); // a run from before claims has no label
+
+      await forget(factory(), runId);
+    } catch (error) {
+      return c.json({ error: (error as Error).message }, 500);
+    } finally {
+      busy.delete(runId);
+    }
+
+    // A stack waiting on this member moves on to its next one.
+    for (const r of await list(factory())) {
+      if (
+        r.workflow === "stack" &&
+        r.waiting?.kind === "member-running" &&
+        r.waiting.number === issue &&
+        !busy.has(r.runId)
+      )
+        inBackground(r.runId, () =>
+          resume(factory(), r.runId, { retry: true }),
         );
+    }
 
-        const text = lane?.worktree
-          ? await readFile(checksLog(lane.worktree), "utf8").catch(() =>
-              // Runs from before the log moved into the worktree.
-              readFile(
-                `${stateRoot}/logs/${lane.workItem}.log`,
-                "utf8",
-              ).catch(() => ""),
-            )
-          : "";
+    // The merge happened on origin; say so if the human's own checkout has not caught up.
+    return c.json({ ok: true, base: config.base, behind: merged ? await localBaseBehind() : undefined });
+  });
 
-        // The last lines, without terminal colours: enough to see what a step is doing or where it hangs.
-        return c.text(
-          text
-            .replace(/\x1b\[[0-9;]*m/g, "")
-            .split("\n")
-            .slice(-60)
-            .join("\n"),
-        );
-      },
-    }),
+  // Pause asks a run (or all) to stop before its next step; resume lifts that and wakes whatever it stopped.
+  app.post("/api/pause/:target", async (c) => {
+    const raw = c.req.param("target");
+    const { on } = await c.req.json<{ on?: boolean }>();
 
-    registerApiRoute('/api/recreate/:issue', {
-      method:'POST', requiresAuth:false,
-      handler: async c => {
-        const id = runIdFor(itemId(c.req.param('issue')));
-        const {token} = await c.req.json<{token?:string}>();
-        const [current,lane] = await Promise.all([card(factory(),id),laneState(factory(),id)]);
+    try {
+      const target = raw === "all" ? "all" : runIdFor(itemId(raw));
+      await setPaused(target, !!on);
 
-        if (!lane?.workItem || busy.has(id) || current?.waiting?.kind !== 'error' || !token || token !== current.token) return c.json({error:'No matching error wait'},409);
+      if (!on)
+        for (const runId of await resumable(factory(), target, paused))
+          if (!busy.has(runId))
+            inBackground(runId, () => resume(factory(), runId, {}));
+    } catch (error) {
+      return c.json({ error: (error as Error).message }, 400);
+    }
 
-        busy.add(id);
+    return c.json({ ok: true });
+  });
 
-        try {
-          const wt = lane.worktree || `${config.worktrees}${lane.workItem}`;
-          await sandbox.remove(lane.workItem,true);
-          await sandbox.remove(lane.workItem);
-          await prepareSandbox(lane.workItem,wt);
-          return c.json({ok:true}); // Keep the human wait: Retry is a separate action.
-        } catch(err) { return c.json({error:(err as Error).message},500); }
-        finally { busy.delete(id); }
-      },
-    }),
+  app.post("/api/act/:issue", async (c) => {
+    const runId = runIdFor(itemId(c.req.param("issue")));
 
-    // Friction (WORKFLOW.md): every item's still on disk, finished ones included. Nothing
-    // here changes anything on its own: each route below is one human click on one entry.
-    registerApiRoute("/api/friction", {
-      method: "GET",
-      requiresAuth: false,
-      handler: async (c) => c.json({ items: (await allFriction()).map(withScopes) }),
-    }),
+    const body = await c.req.json<{
+      token?: string;
+      action?: string;
+      why?: string;
+      summary?: string;
+      tests?: string;
+      design?: string;
+      parts?: string;
+      baseline?: string;
+      agent?: boolean;
+      adrs?: string[];
+      primitives?: unknown[];
+      terms?: unknown[];
+      to?: string;
+      checkFiles?: Record<string, string>;
+    }>();
 
-    // The human marks an entry as Flowline's or the project's.
-    registerApiRoute("/api/friction/:item/:index/scope", {
-      method: "POST",
-      requiresAuth: false,
-      handler: async (c) => {
-        const { scope } = await c.req.json<{ scope?: FrictionScope }>();
+    const v = await view(factory(), runId);
 
-        if (scope !== "factory" && scope !== "project") return c.json({ error: "factory or project" }, 400);
+    if (busy.has(runId) || !v?.waiting || tokenOf(v.waiting) !== body.token)
+      return c.json(
+        { error: "This changed since you opened it. Have another look." },
+        409,
+      );
 
-        return frictionAction(c, async ({ item, index }) => {
-          await updateFriction(item, (f) => {
-            f!.reported[index].scope = scope;
-            return f!;
-          });
-          return { ok: true };
-        });
-      },
-    }),
+    let data: ResumeData;
 
-    // A work item to fix it, through the tracker like New item: the template with Why filled in.
-    registerApiRoute("/api/friction/:item/:index/item", {
-      method: "POST",
-      requiresAuth: false,
-      handler: (c) =>
-        frictionAction(c, async ({ item, index, entry }) => {
-          if (entry.workItem) throw new Error(`Already work item ${entry.workItem}`);
+    try {
+      data = resumeDataFor(v.waiting.kind, body);
+    } catch (error) {
+      return c.json({ error: (error as Error).message }, 400);
+    }
 
-          const { id } = await tracker.create("task", frictionItem(entry, item));
-          await updateFriction(item, (f) => {
-            f!.reported[index].workItem = id;
-            return f!;
-          });
-          issues.at = 0;
-          return { id };
-        }),
-    }),
+    inBackground(runId, () => resume(factory(), runId, data));
+    return c.json({ ok: true }, 202);
+  });
 
-    // Factory friction as an issue on Flowline's repository: the exact text first, stripped of project content…
-    registerApiRoute("/api/friction/:item/:index/issue", {
-      method: "GET",
-      requiresAuth: false,
-      handler: (c) =>
-        frictionAction(c, async ({ entry, friction }) => {
-          if (frictionScope(entry) !== "factory") throw new Error("Only friction marked as Flowline's goes to Flowline");
-
-          return flowlineIssue(entry, friction.measured);
-        }),
-    }),
-
-    // …then, on a click, exactly the text the human reviewed, with their own `gh` login.
-    registerApiRoute("/api/friction/:item/:index/issue", {
-      method: "POST",
-      requiresAuth: false,
-      handler: async (c) => {
-        const { title, body } = await c.req.json<{ title?: string; body?: string }>();
-
-        if (!title?.trim() || !body?.trim()) return c.json({ error: "A title and a body are required" }, 400);
-
-        return frictionAction(c, async ({ item, index, entry }) => {
-          if (frictionScope(entry) !== "factory") throw new Error("Only friction marked as Flowline's goes to Flowline");
-
-          if (entry.issue) throw new Error(`Already sent: ${entry.issue}`);
-
-          const url = await openFlowlineIssue(title.trim(), body.trim());
-          await updateFriction(item, (f) => {
-            f!.reported[index].issue = url;
-            return f!;
-          });
-          return { url };
-        });
-      },
-    }),
-
-    // Items are created through the tracker, so the board needs no GitHub form (or any other tracker's).
-    registerApiRoute("/api/new", {
-      method: "POST",
-      requiresAuth: false,
-      handler: async (c) => {
-        const { title, item, type } = await c.req.json<{ title?: string; item?: Parameters<typeof itemBody>[0]; type?: unknown }>();
-
-        if (!title?.trim() || !item) return c.json({ error: "A title and the item's sections are required" }, 400);
-
-        const kind = ItemType.optional().safeParse(type);
-
-        if (!kind.success) return c.json({ error: "The type must be feature, bug or chore" }, 400);
-
-        const body = itemBody(item);
-        const problems = readiness({ title, body });
-
-        if (problems.length) return c.json({ error: problems.join("\n") }, 400);
-
-        try {
-          const { id } = await tracker.create("task", { title: title.trim(), body: body.trim(), type: kind.data });
-          issues.at = 0; // show it without waiting for the next poll
-          return c.json({ id });
-        } catch (err) { return c.json({ error: (err as Error).message }, 500); }
-      },
-    }),
-
-    registerApiRoute("/api/start/:issue", {
-      method: "POST",
-      requiresAuth: false,
-      handler: async (c) => {
-        const issue = itemId(c.req.param("issue"));
-        const runId = runIdFor(issue);
-
-        if (busy.has(runId) || (await view(factory(), runId)))
-          return c.json({ error: `${issue} already has a run` }, 409);
-
-        const stack = issues.list.find((i) => i.number === issue)?.stack;
-        inBackground(runId, () =>
-          stack ? startStack(factory(), issue) : start(factory(), issue),
-        );
-        return c.json({ ok: true }, 202);
-      },
-    }),
-
-    // Clean up a merged task, or abandon any task that isn't running: remove its worktree and branch, forget the run.
-    registerApiRoute("/api/cleanup/:issue", {
-      method: "POST",
-      requiresAuth: false,
-      handler: async (c) => {
-        const issue = itemId(c.req.param("issue"));
-        const runId = runIdFor(issue);
-        const { abandon } = await c.req.json<{ abandon?: boolean }>();
-
-        const [v, lane] = await Promise.all([
-          view(factory(), runId),
-          laneState(factory(), runId),
-        ]);
-
-        if (!v || busy.has(runId) || v.status === "running")
-          return c.json(
-            { error: "It is still working; wait until it stops." },
-            409,
-          );
-
-        const merged =
-          v.status === "success" &&
-          !!v.prUrl &&
-          (await prState(v.prUrl)) === "MERGED";
-
-        if (!merged && !abandon)
-          return c.json({ error: "The PR is not merged yet." }, 409);
-
-        busy.add(runId);
-
-        try {
-          if (lane?.workItem) {
-            const wt = lane.worktree || `${config.worktrees}${lane.workItem}`;
-
-            if (await ownsWorktree(wt)) await removeTask(wt,lane.workItem,!!abandon);
-            else if (lane.worktree) throw Error('Worktree predates sandbox ownership records; clean it up with its original factory');
-          }
-
-          if (merged) await closeIssue(issue, `Merged in ${v.prUrl}`);
-          else await releaseIssue(issue).catch(() => {}); // a run from before claims has no label
-
-          await forget(factory(), runId);
-        } catch (error) {
-          return c.json({ error: (error as Error).message }, 500);
-        } finally {
-          busy.delete(runId);
-        }
-
-        // A stack waiting on this member moves on to its next one.
-        for (const r of await list(factory())) {
-          if (
-            r.workflow === "stack" &&
-            r.waiting?.kind === "member-running" &&
-            r.waiting.number === issue &&
-            !busy.has(r.runId)
-          )
-            inBackground(r.runId, () =>
-              resume(factory(), r.runId, { retry: true }),
-            );
-        }
-
-        // The merge happened on origin; say so if the human's own checkout has not caught up.
-        return c.json({ ok: true, base: config.base, behind: merged ? await localBaseBehind() : undefined });
-      },
-    }),
-
-    // Pause asks a run (or all) to stop before its next step; resume lifts that and wakes whatever it stopped.
-    registerApiRoute("/api/pause/:target", {
-      method: "POST",
-      requiresAuth: false,
-      handler: async (c) => {
-        const raw = c.req.param("target");
-        const { on } = await c.req.json<{ on?: boolean }>();
-
-        try {
-          const target = raw === "all" ? "all" : runIdFor(itemId(raw));
-          await setPaused(target, !!on);
-
-          if (!on)
-            for (const runId of await resumable(factory(), target, paused))
-              if (!busy.has(runId))
-                inBackground(runId, () => resume(factory(), runId, {}));
-        } catch (error) {
-          return c.json({ error: (error as Error).message }, 400);
-        }
-
-        return c.json({ ok: true });
-      },
-    }),
-
-    registerApiRoute("/api/act/:issue", {
-      method: "POST",
-      requiresAuth: false,
-      handler: async (c) => {
-        const runId = runIdFor(itemId(c.req.param("issue")));
-
-        const body = await c.req.json<{
-          token?: string;
-          action?: string;
-          why?: string;
-          summary?: string;
-          tests?: string;
-          design?: string;
-          parts?: string;
-          baseline?: string;
-          agent?: boolean;
-          adrs?: string[];
-          primitives?: unknown[];
-          terms?: unknown[];
-          to?: string;
-          checkFiles?: Record<string, string>;
-        }>();
-
-        const v = await view(factory(), runId);
-
-        if (busy.has(runId) || !v?.waiting || tokenOf(v.waiting) !== body.token)
-          return c.json(
-            { error: "This changed since you opened it. Have another look." },
-            409,
-          );
-
-        let data: ResumeData;
-
-        try {
-          data = resumeDataFor(v.waiting.kind, body);
-        } catch (error) {
-          return c.json({ error: (error as Error).message }, 400);
-        }
-
-        inBackground(runId, () => resume(factory(), runId, data));
-        return c.json({ ok: true }, 202);
-      },
-    }),
-  ];
+  return app;
 }

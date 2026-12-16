@@ -360,7 +360,7 @@ async function main() {
   } = await import("./runs.ts");
 
   await mkdir(stateRoot, { recursive: true });
-  const factory = createFactory(realOps, databaseUrl, [], realStackOps);
+  const factory = createFactory(realOps, databaseUrl, realStackOps);
   const issue = issueArg ?? "";
   const id = runIdFor(issue);
 
