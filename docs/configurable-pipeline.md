@@ -162,14 +162,14 @@ Each piece is its own item in [the roadmap's Next](roadmap.md#next), with a shor
 
 1. Review findings handed in, not parsed: the first step of the harness contract. Built ([how](internals.md#how-it-works)); whether agents reliably hand in a structured result is still to be measured.
 2. Core steps described in files: the board reads one file per step in place of `STEPS`, `ASKS` and `STUCK`, on Mastra. Built ([how](internals.md#how-it-works)).
-3. [Flowline on other kinds of project](specs/other-projects.md), to learn where projects really differ before designing for it.
-4. The small step runner, behaviour unchanged, with tests pinning each step boundary as its acceptance test.
+3. [The small step runner](specs/step-runner.md), behaviour unchanged, with tests pinning each step boundary as its acceptance test.
+4. [Flowline on other kinds of project](specs/other-projects.md), to learn where projects really differ before designing for it.
 
 After those, and only as evidence asks for them: each step's output under its own id, prompt additions per role with the judges' customisations as extra reviewers, added steps (the security review first), and steps over MCP.
 
 ## Decisions to make
 
-1. **How the flow's shape is written.** `after` places a step in order, but the lane has loops: `dountil` delivery, and the build loop going back to the coder with feedback. Either the loops stay in code with named places to insert at, or the descriptors (or a flow file beside them) say them too.
+1. **How the flow's shape is written.** Answered for Flowline's own steps by the [step runner](specs/step-runner.md): the lane and the stack are each one file, steps in order with their loops, and each loop's stop condition stays in code. Open for added steps: `after` places one in Flowline's lane from its own file, and whether it may sit inside a loop.
 2. **May an added step write files?** Read-only is the safe start. Writing steps would have to sit before test and review, with a write scope of their own.
 3. **How `feeds` works.** A fixed list (card, a named step's prompt, findings) or something more general.
 4. **May an added step raise its own human wait?** If so, its question and answers come from `waits`; if not, an added step can only report.

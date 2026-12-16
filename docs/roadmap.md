@@ -6,14 +6,15 @@ Ideas and agreed work, not supported features or a delivery promise. Flowline cu
 
 Agreed, in this order.
 
-1. **Flowline on other kinds of project:** run it on a handful of different real repositories (an API, a frontend app, a monorepo, a library without a UI, a Python project, Flowline itself) and write down where it breaks and what the friction records say, before designing for where projects differ. [Spec](specs/other-projects.md).
-2. **Replace Mastra with a small step runner:** a proposal, not yet gone through. Flowline uses only Mastra's workflows (steps in order, a step that waits for a human and resumes after a restart), its storage for run snapshots, and its API route registry, about 107 MB of dependencies. The board's HTTP server is already Flowline's own Hono. A runner of a few hundred lines in `runs.ts` would replace it, keeping the step code and the `runs.ts` functions the tests drive (`createFactory`, `start`, `resume`, `view`). It reads the step files for order and places, and comes with tests pinning each step boundary (a wait and its resume across a restart) as its acceptance test. Where it leads, a pipeline a project can configure, is the [direction](configurable-pipeline.md): Flowline stays an opinionated factory on a configurable runner (decided 2026-12-14), and a [safe floor](../README.md#principles) is never configurable.
+1. **Replace Mastra with a small step runner:** behaviour unchanged, in two slices, the board's routes first. The lane and the stack are each written in one file, steps in order with their loops, columns, labels and waits; runs keep an append-only step log and an owner, on `@libsql/client` behind a store interface. [Spec](specs/step-runner.md). Where it leads, a pipeline a project can configure, is the [direction](configurable-pipeline.md): Flowline stays an opinionated factory on a configurable runner (decided 2026-12-14), and a [safe floor](../README.md#principles) is never configurable.
 
-   It only goes ahead if observability and control come out at least as good as they are now. The conditions, which are what the tests already assert: one run per work item, a run that survives a restart of the machine, and a view of a run that says which step is running, waiting or failed, since when, what it waits for, and why it failed. A runner can go further than Mastra does here, because the record is ours: an append-only row per step boundary (run, step, status, time, payload) in the same SQLite file, readable without Flowline, and an OpenTelemetry span per step for anyone who wants one.
+   It only goes ahead if observability and control come out at least as good as they are now: one run per work item, a run that survives a restart of the machine, and a view of a run that says which step is running, waiting or failed, since when, what it waits for, and why it failed.
 
    **Why not another framework:** LangChain and LangGraph were considered. LangGraph fits mechanically (checkpoints, interrupt, resume), but it is built for graphs of model calls, and Flowline's steps run a coding agent in a sandbox and read its output; none of the agent, model or memory surface would be used. Its observability answer is LangSmith, a hosted tracer, and Flowline runs inside someone else's repository, where sending step payloads off the machine is not a default we can take. Trading Mastra for a framework of the same size, used just as thinly, buys nothing.
 
    **When a third party would be right:** durable execution (Temporal, Restate, DBOS), not agent frameworks, and only once runs must outlive one machine or be driven by a team's server. All of them want a server or runtime beside the CLI. The runner's own persistence should sit behind a small interface (load, save, list) so that door stays open, and so [the octopus model](#the-octopus-model) can put the same step code on another store without touching a step.
+
+2. **Flowline on other kinds of project:** run it on a handful of different real repositories (an API, a frontend app, a monorepo, a library without a UI, a Python project, Flowline itself) and write down where it breaks and what the friction records say, before designing for where projects differ. [Spec](specs/other-projects.md).
 
 ## Three layers, three decisions
 
@@ -21,7 +22,7 @@ These ideas are easy to confuse with each other, so the layers are named here an
 
 | Layer | Today | Candidates | Idea |
 | --- | --- | --- | --- |
-| Lane orchestration: steps in order, approvals, suspend and resume | Mastra, in `runs.ts` | a small runner, LangGraph | [Next, 2](#next) |
+| Lane orchestration: steps in order, approvals, suspend and resume | Mastra, in `runs.ts` | a small runner, LangGraph | [Next, 1](#next) |
 | Ownership: who drives a work item, and where its state lives | whichever process called `start()`; a snapshot in SQLite | an actor per work item, local object or Durable Object | [The octopus model](#the-octopus-model) |
 | Agent harness: the coding loop, its tools, its context | Pi, wrapped by `ops.ts` | Claude Code, Codex, opencode, Deep Agents | [Bring your own harness](#bring-your-own-agent-harness) |
 
@@ -97,6 +98,7 @@ Worth doing in that order. The first removes real code, and it is the one that m
 - **Find a running board without its record:** `flowline server start` and `stop` know a board only through `board.json`; when that is gone they could find this project's board by asking its ports.
 - **Linear and Jira trackers:** adapters once their claim, status and completion behaviour is mapped to the [tracker contract](tracker.md). Until then, projects can supply their own tracker adapter.
 - **Other agent harnesses:** see [bring your own agent harness](#bring-your-own-agent-harness) above. Flowline's own role tools go to agents as a command first; MCP over the same definitions only if agents call the command unreliably. `flowline mcp` stays the server for the developer's own agent. The findings from running Claude Code in a sandbox are in [sandboxes.md](sandboxes.md#coding-agents-inside-a-sandbox).
+- **Watch a running agent:** see what an agent is doing inside its step as it works, not only the step it is on; the [step runner](specs/step-runner.md)'s log is step by step, not this.
 - **Replay a run from an earlier step:** re-run review or implementation after a prompt or a factory fix, from the state the run had at that step, instead of starting the item again. The step runner's append-only step log is what makes it possible at step granularity; replay inside an agent's own loop needs an in-process harness, so it belongs with [Deep Agents](#bring-your-own-agent-harness), not with the lane engine.
 - **More ways to act on friction:** turn an entry into an ADR or a `context.yaml` or `primitives.yaml` change, not only a work item or a Flowline issue; still only on a click.
 - **Host Flowline remotely:** run Flowline on a server developers connect to, in the shape of [the octopus model](#the-octopus-model). It needs authentication for the board and MCP first, and API keys rather than personal subscriptions once the machine is not the developer's own.
