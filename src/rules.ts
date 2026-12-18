@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { matchesGlob } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
+import type { Section } from "./submit.ts";
 
 export type Issue = {
   number: string;
@@ -169,7 +170,8 @@ export function planPrompt(
         knowledge.answers.map((a) => `- ${a}`).join("\n"),
         `Template:\n${knowledge.template}`,
       ].join("\n\n"),
-    `End your reply with exactly one \`\`\`json block: {${check ? '"blocking":["..."],"minor":["..."]' : '"summary":"...","tests":"...","questions":["..."]'},"reliedOn":["0001"],"adrs":["# NNNN: ..."]${knowledge.maxChangedLines ? `,"estimate":120${scope ? "" : ',"slices":[{"title":"...","acceptance":["..."]}]'}` : ""}} (reliedOn and adrs empty when there are none).`,
+    !check &&
+      `End your reply with exactly one \`\`\`json block: {"summary":"...","tests":"...","questions":["..."],"reliedOn":["0001"],"adrs":["# NNNN: ..."]${knowledge.maxChangedLines ? `,"estimate":120${scope ? "" : ',"slices":[{"title":"...","acceptance":["..."]}]'}` : ""}} (reliedOn and adrs empty when there are none).`,
     FRICTION_ASK,
   ]
     .filter(Boolean)
@@ -220,17 +222,6 @@ export function parsePlan(text: string): (PlanExtras & { plan: Plan }) | null {
     plan: { summary: o.summary.trim(), tests: o.tests.trim() },
     ...planExtras(o),
   };
-}
-
-/** The planner's check of a plan from its last ```json block: its questions, as blocking or minor. Null when unreadable. */
-export function parseCheck(
-  text: string,
-): (PlanExtras & { blocking: string[]; minor: string[] }) | null {
-  const o = lastJson(text);
-
-  if (!o || typeof o !== "object") return null;
-
-  return { blocking: strings(o.blocking), minor: strings(o.minor), ...planExtras(o) };
 }
 
 function lastJson(text: string) {
@@ -826,7 +817,6 @@ const decisionsText = (decisions: string[]) =>
     ? `## The human's decisions since the plan was approved (they override the plan where they differ)\n${decisions.map((d, i) => `${i + 1}. ${d}`).join("\n")}`
     : "";
 
-/** The fast lane's one cold reviewer. It must end with a JSON findings block the controller can parse. */
 /** Most of a review's prompt can be the patch; past this, reviewers read the rest of the files themselves. */
 const DIFF_MAX = 80_000;
 
@@ -874,53 +864,29 @@ export function reviewPrompt(
       "Also review comments with /skill:no-comments: each comment to delete is a low finding quoting it, and each symbol that needs a rename, extract or type instead of prose is a low finding naming the symbol and the fix. This includes `ponytail:` and `shortcut:` comments, whatever ponytail-review says.",
     "Judge the change against the plan. Critical and high are for defects in what the plan asks for: it breaks, loses or leaks data, or a step is missing. Anything the plan does not ask for (a new feature, limit, quota, hardening or work in another repository) is at most medium, as a follow-up.",
     "Black-box acceptance checks run after review, so a check only a running app can do is never a finding.",
-    'End your reply with exactly one ```json block: {"findings":[{"severity":"critical|high|medium|low|conflict","file":"path","line":1,"description":"..."}]} (an empty array when there are none).',
     FRICTION_ASK,
   ]
     .filter(Boolean)
     .join("\n");
 }
 
-/** Told to every reviewer: hand the findings in, with the reply's block kept as the fallback. */
-export const submitFindingsPrompt = (command: string) =>
+/** Told to every call that submits: how to hand its section in, and what the schema expects. */
+export const submitPrompt = (section: Section, command: string) =>
   [
-    "Submit your findings before you finish, as well as writing them out. In bash:",
-    `  <your findings as JSON> | ${command}`,
-    'in the shape {"findings":[{"severity":"high","file":"path","line":1,"description":"..."}]}, an empty array when there are none.',
-    "It exits non-zero and lists what is wrong when they do not match that shape: correct them and submit again.",
-    "End your reply with the ```json block as well: it is the fallback for when submitting does not work.",
+    `Submit your ${section} before you finish, as well as writing it out. In bash:`,
+    `  <your ${section} as JSON> | ${command} ${section}`,
+    section === "review"
+      ? 'in the shape {"findings":[{"severity":"critical|high|medium|low|conflict","file":"path","line":1,"description":"..."}],"proposedPrs":["..."]}, findings an empty array when there are none, proposedPrs left out unless you propose a PR list.'
+      : 'in the shape {"blocking":["..."],"minor":["..."],"questions":["..."],"reliedOn":["0001"],"usesPrimitives":["..."],"adrs":["# NNNN: ..."],"newPrimitives":[],"newTerms":[],"estimate":120,"slices":[{"title":"...","acceptance":["..."]}]}, each list left out when it is empty and estimate only where this prompt asks for one.',
+    "It exits non-zero and lists what is wrong when it does not match that shape: correct it and submit again.",
   ].join("\n");
 
-/** When a reviewer forgets its findings block: a second call that turns its own reply into one. */
-export function findingsFormatPrompt(reply: string): string {
+/** When a call ends without a valid submission: one more call that submits what its own reply concluded. */
+export function submitAgainPrompt(reply: string): string {
   return [
-    "A code reviewer wrote the findings below but left out the machine-readable block. Convert them exactly; add, drop or re-judge nothing. No findings means an empty array.",
-    `## The review\n${reply.slice(-12000)}`,
-    'Reply with exactly one ```json block: {"findings":[{"severity":"critical|high|medium|low|conflict","file":"path","line":1,"description":"..."}]}',
+    "This call ended without a submission. Submit exactly what the reply below concluded: add nothing, drop nothing, re-judge nothing.",
+    `## The earlier reply\n${reply.slice(-12000)}`,
   ].join("\n\n");
-}
-
-/** The last ```json block in a reviewer's reply, or null when it has none or it is malformed. */
-export function parseFindings(text: string): Finding[] | null {
-  const block = [...text.matchAll(/```json\s*([\s\S]*?)```/g)].at(-1)?.[1];
-
-  if (!block) return null;
-
-  try {
-    const { findings } = JSON.parse(block);
-
-    if (!Array.isArray(findings)) return null;
-
-    const severities = ["critical", "high", "medium", "low", "conflict"];
-    return findings.every(
-      (f) =>
-        severities.includes(f?.severity) && typeof f.description === "string",
-    )
-      ? findings
-      : null;
-  } catch {
-    return null;
-  }
 }
 
 /** Only critical and high go back to the coder; medium and low are shown at "Your OK" for you to judge. */
@@ -1622,9 +1588,6 @@ export const DESIGN_REVIEWERS = ["plan-fitness", "architect"];
 /** Automatic planner revisions on reviewer findings before the plan waits for the human. */
 export const MAX_PLAN_REVISIONS = 2;
 
-const FINDINGS_FORMAT =
-  'End your reply with exactly one ```json block: {"findings":[{"severity":"critical|high|medium|low","file":"path","line":1,"description":"..."}]} (an empty array when there are none).';
-
 const PLAN_SEVERITIES =
   "Critical only when the outcome can't be met as planned; high for a gap the outcome needs closed; medium for a likely gap worth closing now; low for follow-ups and anything beyond the issue's Outcome or inside its Out of scope. Never add scope. Each finding: the gap, the evidence (file:line, or the plan or issue quoted), and the exact change to the plan. A plan with no file yet: the file the step names, or file \"issue\", line 0.";
 
@@ -1653,8 +1616,7 @@ export function planReviewPrompt(
     PLAN_SEVERITIES,
     earlier
       ? `## A follow-up review\nThe plan was changed for these findings from the last round. Check only whether each was fixed: report each one still open, as it was, and raise nothing new.\n${earlier}`
-      : "When the work is clearly more than one reviewable PR, don't make that a finding: give the split at the end, under `Proposed PRs:`, one numbered line each, as `N. <outcome>: <scope>`. The first PR is what this plan keeps. Whether to split is the human's call.",
-    FINDINGS_FORMAT,
+      : "When the work is clearly more than one reviewable PR, don't make that a finding: submit the split as `proposedPrs`, one entry each, as `<outcome>: <scope>`. The first PR is what this plan keeps. Whether to split is the human's call.",
     FRICTION_ASK,
   ]
     .filter(Boolean)
@@ -1675,28 +1637,8 @@ export function designReviewPrompt(
     `## The design (one for every PR)\n${design}`,
     `## PRs in order\n${members.map((m, i) => `${i + 1}. ${m.title}${m.byHand ? " (by hand)" : ""}`).join("\n")}`,
     PLAN_SEVERITIES,
-    'When the PR list should change (a PR missing, too big, to merge, or out of order), say so in findings and also give the whole new list at the end, under `Proposed PRs:`, one numbered line each, keeping "(by hand)" on PRs a person does.',
-    FINDINGS_FORMAT,
+    'When the PR list should change (a PR missing, too big, to merge, or out of order), say so in findings and submit the whole new list as `proposedPrs`, one entry each, keeping "(by hand)" on PRs a person does.',
   ].join("\n\n");
-}
-
-/** The numbered lines under a reviewer's last `Proposed PRs:` heading; [] when it has none. */
-export function parseProposedPrs(text: string): string[] {
-  const at = text.lastIndexOf("Proposed PRs:");
-
-  if (at < 0) return [];
-
-  const lines: string[] = [];
-
-  for (const line of text.slice(at + "Proposed PRs:".length).split("\n")) {
-    const item = /^\s*\d+[.)]\s+(.+)$/.exec(line)?.[1]?.trim();
-
-    if (item) lines.push(item);
-    else if (line.trim().startsWith("```") || (lines.length && line.trim()))
-      break;
-  }
-
-  return lines;
 }
 
 /** A proposed PR line as a stack member: "(by hand)" marks one the factory must not do. */

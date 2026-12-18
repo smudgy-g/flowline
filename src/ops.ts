@@ -34,7 +34,7 @@ import { SHELL_KIT, templateTag } from "./kit.ts";
 import { admit, checkItemName, piAuth, placeholder, projectSecrets, readOnlyMounts, sandbox, secretArgs, signedIn, type Access, type SandboxSecret } from "./sandbox.ts";
 import { projectCommands, usingSandbox } from "./project-commands.ts";
 import { gitHint, promptlessGit, remoteCredential, taskGitEnv } from "./worktree-git.ts";
-import { findingsBlock, validateFindings } from "./findings.ts";
+import { validateSubmission, type Section, type Submitted } from "./submit.ts";
 import { tracker } from "./tracker.ts";
 import { info } from "./ui.ts";
 import type { Ops } from "./fast-lane.ts";
@@ -57,7 +57,7 @@ import {
   RECORDS,
   refusedChanges,
   sha256,
-  submitFindingsPrompt,
+  submitPrompt,
   Term,
   type CatalogChange,
   type TermChange,
@@ -460,7 +460,7 @@ async function afterStep(worktree: string, role: string, before: Map<string, str
 
 const stepsInFlight = new Set<string>();
 
-export async function guarded(worktree: string, role: string, step: () => Promise<string>, scope: string[] = [], baselines?: string) {
+export async function guarded<T>(worktree: string, role: string, step: () => Promise<T>, scope: string[] = [], baselines?: string) {
   for (const name of baselines ? await readdir(baselines).catch(() => []) : []) {
     const file = join(baselines!, name);
 
@@ -1116,11 +1116,11 @@ export async function withSetupCheckout<T>(
         try {
           await checkoutSandbox(item, dir, "planner", true, []);
 
-          return await pi(dir, "setup", prompt, {
+          return (await pi(dir, "setup", prompt, {
             FACTORY_READABLE: "[]",
             FACTORY_SETUP_FILES: JSON.stringify(scope),
             ...(planner ? { FACTORY_MODEL_POLICY: JSON.stringify(planner) } : {}),
-          }, item);
+          }, item)).reply;
         } finally {
           await sandbox.remove(item);
         }
@@ -1428,46 +1428,59 @@ export async function acceptanceAll() {
   return { checks: Object.keys(checks), report };
 }
 
-const SUBMIT_FINDINGS = `node ${installRoot}/dist/findings.js findings`;
+const SUBMIT = `node ${installRoot}/dist/submit.js`;
 
-const clearFindings = (item: string, worktree: string, path: string) =>
+const clearSubmission = (item: string, worktree: string, path: string) =>
   sandbox.exec(item, ["sh", "-c", 'mkdir -p "$(dirname "$1")" && rm -f "$1"', "sh", path], { timeoutMinutes: 1, workdir: worktree });
 
-async function withSubmittedFindings(item: string, worktree: string, { records, path }: { records: string; path: string }, reply: string) {
+async function readSubmission(item: string, worktree: string, path: string, section: Section, records?: string): Promise<Submitted | null> {
+  const who = section === "review" ? "The reviewer" : "The planner";
+
   try {
     const read = await sandbox.exec(item, ["sh", "-c", 'cat "$1" 2>/dev/null; rm -f "$1"', "sh", path], { timeoutMinutes: 1, workdir: worktree });
     const submitted = (read.stdout ?? read.output).trim();
 
     if (!submitted) {
-      await addEntry(records, "The reviewer submitted no findings; its reply is parsed instead");
-      return reply;
+      if (records) await addEntry(records, `${who} submitted nothing`);
+
+      return null;
     }
 
-    const checked = validateFindings(submitted);
+    const checked = validateSubmission(section, submitted);
 
     if ("problems" in checked) {
-      await addEntry(records, "The reviewer's submitted findings were refused; its reply is parsed instead", checked.problems.join("\n"));
-      return reply;
+      if (records) await addEntry(records, `${who}'s submission was refused`, checked.problems.join("\n"));
+
+      return null;
     }
 
-    await addEntry(records, `The reviewer submitted ${checked.findings.length} finding${checked.findings.length === 1 ? "" : "s"}`);
-    return `${reply}\n\n${findingsBlock(checked.findings)}`;
+    const value: Submitted = checked.value;
+
+    if (records)
+      await addEntry(
+        records,
+        "findings" in value
+          ? `${who} submitted ${value.findings.length} finding${value.findings.length === 1 ? "" : "s"}`
+          : `${who} submitted its check`,
+      );
+
+    return value;
   } catch {
-    return reply;
+    return null;
   }
 }
 
 /** One Pi call as `role` in `worktree`; `env` overrides the defaults (the tester's own write paths). */
-async function pi(worktree: string, role: string, prompt: string, env: Record<string, string>, item: string, records?: string) {
+async function pi<S extends Section>(worktree: string, role: string, prompt: string, env: Record<string, string>, item: string, records?: string, section?: S): Promise<{ reply: string; submitted: Submitted<S> | null }> {
     await checkWorktree(worktree);
     const selected = currentModels()[role as "tester"];
-    const submission = role === "review" && records ? { records, path: `/tmp/flowline/${randomUUID()}.json` } : undefined;
+    const path = section ? `/tmp/flowline/${randomUUID()}.json` : undefined;
 
     const argv = [
       `${installRoot}/scripts/factory-pi.mjs`,
       worktree,
       role,
-      submission ? `${prompt}\n\n${submitFindingsPrompt(SUBMIT_FINDINGS)}` : prompt,
+      section ? `${prompt}\n\n${submitPrompt(section, SUBMIT)}` : prompt,
     ];
 
     const vars = {
@@ -1483,7 +1496,7 @@ async function pi(worktree: string, role: string, prompt: string, env: Record<st
       FACTORY_COMMANDS_ENV: JSON.stringify(config.commands.env),
       FACTORY_CHANGED_CODE: JSON.stringify(config.commands.changedCode),
       ...(selected ? { FACTORY_MODEL_POLICY: JSON.stringify(selected) } : {}),
-      ...(submission ? { FLOWLINE_FINDINGS: submission.path } : {}),
+      ...(path ? { FLOWLINE_SUBMISSION: path } : {}),
       ...env,
     };
 
@@ -1492,7 +1505,7 @@ async function pi(worktree: string, role: string, prompt: string, env: Record<st
       role,
       () =>
         usingSandbox(item, async () => {
-          if (submission) await clearFindings(item, worktree, submission.path).catch(() => {});
+          if (path) await clearSubmission(item, worktree, path).catch(() => {});
 
           const r = await sandbox.exec(item, ["node", ...argv], { env: vars, timeoutMinutes: GATE_MINUTES, workdir: worktree });
 
@@ -1500,7 +1513,10 @@ async function pi(worktree: string, role: string, prompt: string, env: Record<st
 
           const reply = (r.stdout ?? r.output).trim();
 
-          return submission ? withSubmittedFindings(item, worktree, submission, reply) : reply;
+          return {
+            reply,
+            submitted: (section && path ? await readSubmission(item, worktree, path, section, records) : null) as Submitted<S> | null,
+          };
         }),
       JSON.parse(role === "tester" ? vars.FACTORY_TEST_PATHS : (env.FACTORY_SETUP_FILES ?? "[]")),
       records && join(records, "steps"),
@@ -1676,7 +1692,7 @@ export const realOps: Ops = {
 
   checkWorktree,
 
-  runPi: (worktree, role, prompt) => pi(worktree, role, prompt, {}, basename(worktree), historyDir(worktree)),
+  runPi: (worktree, role, prompt, section) => pi(worktree, role, prompt, {}, basename(worktree), historyDir(worktree), section),
 
   async writeCheck(workItem, base, prompt, revise) {
     // The tester's own detached checkout of the base branch: no plan, no change, no history of the item.
@@ -1696,7 +1712,7 @@ export const realOps: Ops = {
 
         if (!setup.ok) throw Error(`${setup.gate}: ${setup.output}`);
 
-        return pi(dir, "tester", prompt, { FACTORY_TEST_PATHS: JSON.stringify([`${CHECK_DIR}/**`]) }, item);
+        return (await pi(dir, "tester", prompt, { FACTORY_TEST_PATHS: JSON.stringify([`${CHECK_DIR}/**`]) }, item)).reply;
       });
 
       const files = await readCheck(join(dir, CHECK_DIR));
@@ -2079,7 +2095,7 @@ export const realStackOps: StackOps = {
     try {
       await addSkills(dir);
       await checkoutSandbox(item, dir, "review");
-      return await usingSandbox(item, () => work((prompt) => pi(dir, "review", prompt, {}, item)));
+      return await usingSandbox(item, () => work((prompt, section) => pi(dir, "review", prompt, {}, item, undefined, section)));
     } finally {
       await sandbox.remove(item).finally(() => run(client, "git", ["worktree", "remove", "--force", dir]));
     }

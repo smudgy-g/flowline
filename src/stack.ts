@@ -51,6 +51,7 @@ import {
   type MemberPr,
   type Issue,
 } from "./rules.ts";
+import type { Section, Submitted } from "./submit.ts";
 
 /** The stack's side effects. ops.ts has the real ones; `members` starts and finds fast-lane runs (runs.ts). */
 export type StackOps = {
@@ -78,7 +79,12 @@ export type StackOps = {
   /** Runs read-only reviews in a fresh checkout of the remote base branch, in the stack's (`name`) review sandbox; both removed afterwards. */
   withReviewCheckout<T>(
     name: string,
-    work: (call: (prompt: string) => Promise<string>) => Promise<T>,
+    work: (
+      call: <S extends Section>(
+        prompt: string,
+        section?: S,
+      ) => Promise<{ reply: string; submitted: Submitted<S> | null }>,
+    ) => Promise<T>,
   ): Promise<T>;
   /** The PRs a member was split into at its plan approval (fast-lane `recordSplit`), beyond its own; [] if none. */
   splitOf(branch: string, member: string): Promise<Array<StackMember | string>>;
@@ -376,7 +382,7 @@ export function createStack(ops: StackOps, members: Members): Map<string, Step> 
               DESIGN_REVIEWERS,
               (skill) =>
                 designReviewPrompt(issue, submitted, state.members, skill),
-              call,
+              (prompt) => call(prompt, "review"),
             ),
           );
           await ops.record(
@@ -399,7 +405,7 @@ export function createStack(ops: StackOps, members: Members): Map<string, Step> 
           ...(reviews && {
             findings: reviews.findings,
             proposed: reviews.proposed.map(memberOf),
-            unreviewed: reviews.unparsed,
+            unreviewed: reviews.skipped,
           }),
         });
       }

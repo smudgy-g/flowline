@@ -33,12 +33,10 @@ import {
   laneOf,
   memberIssue,
   memberOf,
-  parseProposedPrs,
   replaceSection,
   blockingFindings,
   type Finding,
   planSteps,
-  parseFindings,
   workItemName,
   diffSection,
   trialOf,
@@ -77,20 +75,6 @@ test("work item names are short: number and meaningful title words", () => {
 
   assert.ok(long.length <= 30 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(long), long);
   assert.equal(workItemName({ number: "replace-loading-bar", title: "Replace loading bar" }), "replace-loading-bar");
-});
-
-test("reviewer findings come from the last json block, or not at all", () => {
-  const reply =
-    'Draft:\n```json\n{"findings":[]}\n```\nFinal:\n```json\n{"findings":[{"severity":"high","file":"a.ts","line":2,"description":"x"}]}\n```';
-
-  assert.equal(parseFindings(reply)?.[0].severity, "high");
-  assert.equal(parseFindings("no block"), null);
-  assert.equal(
-    parseFindings(
-      '```json\n{"findings":[{"severity":"blocker","description":"x"}]}\n```',
-    ),
-    null,
-  );
 });
 
 test("parseStack reads the Factory stack form", async () => {
@@ -141,8 +125,6 @@ test('standard lane rules: lane, proposed PRs, section replace', () => {
   assert.equal(laneOf('### Outcome\n\nX\n\n### Lane\n\nstandard'), 'standard')
   assert.equal(laneOf('### Lane\n\nfast lane'), 'fast')
   assert.equal(laneOf('no form'), 'fast')
-  assert.deepEqual(parseProposedPrs('findings…\n\nProposed PRs:\n\n1. A: x\n2) B (by hand)\n\nWhy: because'), ['A: x', 'B (by hand)'])
-  assert.deepEqual(parseProposedPrs('```json\n{}\n```'), [])
   assert.deepEqual(memberOf('B (by hand)'), { title: 'B', byHand: true })
   assert.equal(replaceSection('### Outcome\n\nX\n\n### PRs in order\n\n1. A\n\n### Lane\n\nstandard', 'PRs in order', '1. A\n2. B'),
     '### Outcome\n\nX\n\n### PRs in order\n\n1. A\n2. B\n\n### Lane\n\nstandard')

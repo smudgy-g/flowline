@@ -13,6 +13,7 @@ import { libSqlStore } from "../src/runner.ts";
 import { createFactory, laneState, restart, resume, runIdFor, stackState, start, view } from "../src/runs.ts";
 import type { StackOps } from "../src/stack.ts";
 import { config } from "../src/config.ts";
+import { submittedIn } from "./fake-agent.ts";
 
 const PR_TEMPLATE = readFileSync(new URL("../templates/pr.md", import.meta.url), "utf8");
 
@@ -120,7 +121,7 @@ function fakeWorld() {
       return `/wt/${branch}`;
     },
     checkWorktree: async () => {},
-    runPi: async (_wt, role, prompt) => {
+    runPi: async (_wt, role, prompt, section) => {
       world.prompts.push(`${role}: ${prompt}`);
 
       if (role === "coder" && world.coderEdits-- > 0)
@@ -131,13 +132,17 @@ function fakeWorld() {
       calls.push(
         `pi ${role}${prompt.match(/## This call: (step \d+ of \d+)/)?.[1].replace(/^/, " ") ?? ""}${role === "coder" && prompt.includes("Fix this") ? " (with feedback)" : ""}`,
       );
-      return role === "review"
-        ? (world.reviewer?.(prompt) ?? world.reviewReplies.shift() ?? clean)
-        : role === "planner" && prompt.startsWith("Check the implementation plan")
-          ? (world.checkReplies.shift() ?? '```json\n{"blocking":[],"minor":[]}\n```')
-          : role === "planner"
-          ? (world.plannerReplies.shift() ?? world.plannerReply)
-          : (world.coderReplies.shift() ?? "done");
+
+      const reply =
+        role === "review"
+          ? (world.reviewer?.(prompt) ?? world.reviewReplies.shift() ?? clean)
+          : section === "check"
+            ? (world.checkReplies.shift() ?? '```json\n{"blocking":[],"minor":[]}\n```')
+            : role === "planner"
+            ? (world.plannerReplies.shift() ?? world.plannerReply)
+            : (world.coderReplies.shift() ?? "done");
+
+      return { reply, submitted: submittedIn(section, reply) };
     },
     inspect: async () => ({ files: world.files, sensitive: [], deleted: world.deleted }),
     fingerprint: async () => world.digest,
@@ -809,11 +814,11 @@ test("an item without acceptance criteria stops at intake with a comment naming 
   assert.ok(!calls.some((c) => c.startsWith("provision")));
 });
 
-test("fast lane: infrastructure failure waits in UAT and retries; unparseable review asks the driver", async () => {
+test("fast lane: infrastructure failure waits in UAT and retries; a review that submits nothing asks the driver", async () => {
   const { ops, calls, world } = fakeWorld();
   world.gateFailures = 0;
   world.uatResults = ["infrastructure", "passed"];
-  world.reviewReplies = ["looks fine to me", "still no block"]; // the review, then its reformat
+  world.reviewReplies = ["looks fine to me", "still no block"]; // the review, then the retry asking it to submit
   const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
   const fx = () => createFactory(ops, db);
   const id = runIdFor("7");
@@ -1201,8 +1206,8 @@ test("a refused draft the planner fixes on its retry waits for approval; a writt
   assert.deepEqual(world.history.slice(2), ["The plan was refused", "Your agent revised the plan"]);
 });
 
-const json = (findings: object[]) =>
-  "```json\n" + JSON.stringify({ findings }) + "\n```";
+const json = (findings: object[], proposedPrs?: string[]) =>
+  "```json\n" + JSON.stringify({ findings, ...(proposedPrs && { proposedPrs }) }) + "\n```";
 
 const high = (description: string) => ({
   severity: "high",
@@ -1230,12 +1235,12 @@ test("standard: every plan reviewed, at most two automatic revisions, then it wa
   world.reviewer = (prompt) => {
     if (prompt.startsWith("Review the plan for"))
       return prompt.includes("/skill:plan-fitness")
-        ? `${json([high("no step handles Slack timing out")])}\n\nProposed PRs:\n1. Fail fast: inquiry route\n2. Retry later: queue`
+        ? json([high("no step handles Slack timing out")], ["Fail fast: inquiry route", "Retry later: queue"])
         : json([]);
 
     if (prompt.includes("/skill:interrogate")) return "no block here";
 
-    if (prompt.startsWith("A code reviewer wrote") && prompt.includes("no block here"))
+    if (prompt.startsWith("This call ended without a submission") && prompt.includes("no block here"))
       return "still none";
 
     if (prompt.includes("/skill:architect"))
@@ -1275,7 +1280,7 @@ test("standard: every plan reviewed, at most two automatic revisions, then it wa
   );
 
   // Approved with the finding open: coding goes on. The architect's blocking finding goes to the coder; the
-  // reviewer with no parseable findings is skipped.
+  // reviewer that submits nothing is skipped.
   v = await resume(fx(), id, { approve: true });
   assert.equal(v.waiting?.kind, "outcome-approval");
   assert.ok(world.history.includes("Round 1 · review: 1 blocking"));
@@ -1284,7 +1289,7 @@ test("standard: every plan reviewed, at most two automatic revisions, then it wa
   assert.ok(
     world.prompts.some((p) => p.startsWith("coder:") && p.includes("[architect] logic belongs in the service")),
   );
-  // Two review rounds of four reviewers, plus the unparseable one asked again each round.
+  // Two review rounds of four reviewers, plus the one that submits nothing asked again each round.
   assert.equal(
     world.prompts.filter((p) => p.startsWith("review:") && !p.includes("Review the plan for")).length,
     10,
@@ -1888,6 +1893,20 @@ test("without a plan the planner drafts it as before, then checks it", async () 
   assert.equal(v.waiting?.given, undefined);
   assert.deepEqual(v.waiting?.minor, ["minor thing"]);
   assert.deepEqual(calls.filter((c) => c === "pi planner"), ["pi planner", "pi planner"]);
+});
+
+test("a check that submits nothing, even when asked again, becomes one blocking question at plan approval", async () => {
+  const { ops, calls, world } = fakeWorld();
+  world.issueBody = GIVEN;
+  world.checkReplies = ["The plan is ready.", "Still ready."];
+  const db = `file:${join(mkdtempSync(join(tmpdir(), "fx-")), "factory.db")}`;
+  const v = await start(createFactory(ops, db), "1706");
+  assert.equal(v.waiting?.kind, "plan-approval");
+  assert.deepEqual(v.waiting?.blocking, [
+    "The planner's check gave no readable result: send the plan back to check it again.",
+  ]);
+  assert.equal(calls.filter((c) => c === "pi planner").length, 2, "the check, then the one retry");
+  assert.match(world.prompts.at(-1)!, /^planner: This call ended without a submission[\s\S]*The plan is ready\./);
 });
 
 test("standard: a given plan's review findings wait for the developer; the send-back's review only checks them", async () => {

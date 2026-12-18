@@ -10,6 +10,7 @@ import type { StackOps } from '../src/stack.ts'
 import { card } from '../src/board.ts'
 import { memberIssue, type UatReport } from '../src/rules.ts'
 import { createFactory, laneState, resume, runIdFor, stackState, startStack, view } from '../src/runs.ts'
+import { submittedIn } from './fake-agent.ts'
 
 const parentBody = '### Why\n\nSuppliers retype offers.\n\n### Outcome\n\nImport offers\n\n### Acceptance\n\n- An uploaded PDF lists its offers.\n\n### PRs in order\n\n#### Database (by hand)\n\n#### Read offers\n\n##### Acceptance\n\n- A PDF lists its offers.\n\n#### Review them\n\n##### Acceptance\n\n- Each offer can be accepted.\n\n### Lane\n\nfast lane'
 
@@ -33,7 +34,11 @@ function fakes() {
     createSubIssue: async (parent, title, _body, after) => { const n = String(next++); open.add(n); calls.push(`sub #${n} of #${parent}: ${title}${after ? ` after #${after}` : ''}`); return n },
     retitleIssue: async (n, title) => { calls.push(`retitle #${n}: ${title}`) },
     updateIssueSection: async (n, name, text) => { calls.push(`#${n} ${name}: ${text.replace(/\n/g, ' / ')}`) },
-    withReviewCheckout: async (_name, work) => work(async prompt => reviewReply(prompt)),
+    withReviewCheckout: async (_name, work) =>
+      work(async (prompt, section) => {
+        const reply = reviewReply(prompt)
+        return { reply, submitted: submittedIn(section, reply) }
+      }),
     splitOf: async (_branch, member) => splits.get(member) ?? [],
     issueOpen: async n => open.has(n),
     closeIssue: async (n, comment) => { open.delete(n); calls.push(`close #${n}: ${comment}`) },
@@ -55,7 +60,7 @@ function fakes() {
   }
 
   // Fast-lane members only need to reach their first wait (the plan).
-  const ops = { readIssue: async (number: number) => ({ number, title: 'member', body: memberIssue({ parent: { number: '1423', title: 'Import offers', body: parentBody, url: 'u', author: 'adam', comments: [] }, branch: 'stack/x', design: 'd', index: 0, total: 1, member: { title: 'member', byHand: false, acceptance: ['It works.'] } }).body, url: 'u', author: 'adam', comments: [] }), claim: async () => {}, branchExists: async () => false, uatBaseline: async () => 'f'.repeat(40), provision: async (branch: string) => `/wt/${branch}`, runPi: async () => 'no plan', knowledge: async () => ({ adrs: [], adrTemplate: '' }), record: async () => {} } as unknown as Ops
+  const ops = { readIssue: async (number: number) => ({ number, title: 'member', body: memberIssue({ parent: { number: '1423', title: 'Import offers', body: parentBody, url: 'u', author: 'adam', comments: [] }, branch: 'stack/x', design: 'd', index: 0, total: 1, member: { title: 'member', byHand: false, acceptance: ['It works.'] } }).body, url: 'u', author: 'adam', comments: [] }), claim: async () => {}, branchExists: async () => false, uatBaseline: async () => 'f'.repeat(40), provision: async (branch: string) => `/wt/${branch}`, runPi: async () => ({ reply: 'no plan', submitted: null }), knowledge: async () => ({ adrs: [], adrTemplate: '' }), record: async () => {} } as unknown as Ops
   return { calls, history, designs, open, stackOps, ops, splits, finals, bodies, setReviewer: (f: (prompt: string) => string) => { reviewReply = f } }
 }
 
@@ -152,8 +157,8 @@ test('standard stack: design reviewed, proposed PR list approved, a member split
   const { calls, history, open, stackOps, ops, splits, setReviewer } = fakes()
   stackOps.readIssue = async number => ({ number, title: 'Import offers', body: parentBody.replace('fast lane', 'standard'), url: 'u', author: 'adam', comments: [] })
   setReviewer(prompt => prompt.includes('/skill:plan-fitness')
-    ? '```json\n{"findings":[{"severity":"high","file":"issue","line":0,"description":"Read offers is two PRs"}]}\n```\nProposed PRs:\n1. Database (by hand)\n2. Read offers\n3. Review them'
-    : '```json\n{"findings":[]}\n```')
+    ? '```json\n{"findings":[{"severity":"high","file":"issue","line":0,"description":"Read offers is two PRs"}],"proposedPrs":["Database (by hand)","Read offers","Review them"]}\n```'
+    : 'the design reads well')
   const db = `file:${join(mkdtempSync(join(tmpdir(), 'fx-')), 'factory.db')}`
   const fx = () => createFactory(ops, db, stackOps)
   const id = runIdFor("1423")
@@ -164,9 +169,10 @@ test('standard stack: design reviewed, proposed PR list approved, a member split
   assert.deepEqual((v.waiting!.findings as Array<{ description: string }>).map(f => f.description), ['[plan-fitness] Read offers is two PRs'])
   assert.deepEqual(v.waiting!.proposed, [{ title: 'Database', byHand: true }, { title: 'Read offers', byHand: false }, { title: 'Review them', byHand: false }])
   assert.ok(history.includes('Design review: 1 finding'))
+  assert.deepEqual(v.waiting!.unreviewed, ['architect'], 'a design reviewer that submits nothing, on its call and on its retry, is skipped')
 
   // Shorten the proposal to see it applied: approving with it rewrites the parent's list and makes its sub-issues.
-  setReviewer(() => '```json\n{"findings":[]}\n```\nProposed PRs:\n1. Read offers\n2. Review them')
+  setReviewer(() => '```json\n{"findings":[],"proposedPrs":["Read offers","Review them"]}\n```')
   v = await resume(fx(), id, { reject: 'drop the database PR' })
   v = await resume(fx(), id, { design: 'Tables X and Y, existing' })
   v = await resume(fx(), id, { approve: true, useProposed: true })

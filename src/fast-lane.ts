@@ -18,9 +18,8 @@ import {
   blockingFindings,
   breakdownPrompt,
   coderPrompt,
-  findingsFormatPrompt,
+  submitAgainPrompt,
   parsePlan,
-  parseCheck,
   formSection,
   protectedEdit,
   planPrompt,
@@ -34,7 +33,6 @@ import {
   parsePrSections,
   acceptanceLevel,
   ACCEPTANCE_NOTES,
-  parseFindings,
   catalogEntries,
   termEntries,
   retiredSection,
@@ -45,7 +43,6 @@ import {
   laneOf,
   notReadyComment,
   readiness,
-  parseProposedPrs,
   planReviewPrompt,
   splitMembers,
   validSlices,
@@ -88,6 +85,7 @@ import {
   coversOf,
   selectRegression,
 } from "./rules.ts";
+import { SUBMISSIONS, type Section, type Submitted } from "./submit.ts";
 
 /** Which merged checks ran, and why: for the history and the card. */
 const regressionNote = (regression: Record<string, string>) =>
@@ -116,11 +114,12 @@ export type Ops = {
   uatBaseline(at?: string, after?: string, inputs?: boolean): Promise<string>;
   provision(branch: string, base: string, tester: boolean): Promise<string>;
   checkWorktree(worktree: string): Promise<void>;
-  runPi(
+  runPi<S extends Section>(
     worktree: string,
     role: "coder" | "review" | "planner",
     prompt: string,
-  ): Promise<string>;
+    section?: S,
+  ): Promise<{ reply: string; submitted: Submitted<S> | null }>;
   /** Formats changed files and refuses migrations; returns the changed files, and which of them the change deletes. */
   inspect(
     worktree: string,
@@ -520,44 +519,52 @@ const draftText = (d: NonNullable<ReturnType<typeof parsePlan>>) =>
 
 export type Reviews = {
   findings: Finding[];
-  /** Reviewers whose reply had no parseable findings, even when asked again: recorded and skipped. */
-  unparsed: string[];
+  /** Reviewers that submitted nothing valid, even when asked again: recorded and skipped. */
+  skipped: string[];
   /** A proposed PR list (the first reviewer's that has one), or []. */
   proposed: string[];
 };
+
+type Submitting<T> = (prompt: string) => Promise<{ reply: string; submitted: T | null }>;
+
+/** One call that must submit; when it submits nothing valid, one more call asking it to submit its own reply. */
+async function askToSubmit<T>(prompt: string, call: Submitting<T>) {
+  const first = await call(prompt);
+
+  if (first.submitted) return first;
+
+  const again = await call(submitAgainPrompt(first.reply));
+  return { reply: first.reply, submitted: again.submitted };
+}
 
 /** One fresh read-only call per skill, in parallel; each finding tagged with its reviewer. */
 export async function runReviewers(
   skills: string[],
   prompt: (skill: string) => string,
-  call: (prompt: string) => Promise<string>,
+  call: Submitting<Submitted<"review">>,
 ): Promise<Reviews> {
   const results = await Promise.all(
-    skills.map(async (skill) => {
-      const reply = await call(prompt(skill));
-
-      const findings =
-        parseFindings(reply) ??
-        parseFindings(await call(findingsFormatPrompt(reply)));
-
-      return { skill, findings, proposed: parseProposedPrs(reply) };
-    }),
+    skills.map(async (skill) => ({
+      skill,
+      submitted: (await askToSubmit(prompt(skill), call)).submitted,
+    })),
   );
 
   return {
     findings: results.flatMap((r) =>
-      r.findings ? tagged(r.skill, r.findings) : [],
+      r.submitted ? tagged(r.skill, r.submitted.findings) : [],
     ),
-    unparsed: results.filter((r) => !r.findings).map((r) => r.skill),
-    proposed: results.map((r) => r.proposed).find((p) => p.length > 1) ?? [],
+    skipped: results.filter((r) => !r.submitted).map((r) => r.skill),
+    proposed:
+      results.map((r) => r.submitted?.proposedPrs ?? []).find((p) => p.length > 1) ?? [],
   };
 }
 
 export const describeReviews = (r: Reviews) =>
   [
     r.findings.length ? describeFindings(r.findings) : "No findings.",
-    r.unparsed.length &&
-      `No parseable findings from: ${r.unparsed.join(", ")} (skipped).`,
+    r.skipped.length &&
+      `Submitted nothing valid after a retry: ${r.skipped.join(", ")} (skipped).`,
     r.proposed.length &&
       `Proposed PRs:\n${r.proposed.map((p, i) => `${i + 1}. ${p}`).join("\n")}`,
   ]
@@ -587,13 +594,14 @@ export function createFastLane(ops: Ops): Map<string, Step> {
     [adrSection(known.adrs), docsSection(known, use)].filter(Boolean).join("\n\n");
 
   /** One agent call; what the agent says slowed it down goes into the item's friction. */
-  const ask = async (
+  const ask = async <S extends Section>(
     state: LaneState,
     role: "coder" | "review" | "planner",
     prompt: string,
+    section?: S,
   ) => {
-    const reply = await ops.runPi(state.worktree, role, prompt);
-    const reported = parseFriction(reply);
+    const result = await ops.runPi(state.worktree, role, prompt, section);
+    const reported = parseFriction(result.reply);
 
     if (reported.length)
       await measure(state, {
@@ -603,7 +611,7 @@ export function createFastLane(ops: Ops): Map<string, Step> {
         })),
       });
 
-    return reply;
+    return result;
   };
 
   // Every step counts its errors and retries, and the time a human gate waited, where the lane already passes.
@@ -1060,19 +1068,14 @@ export function createFastLane(ops: Ops): Map<string, Step> {
 
       /** The planner's check of a plan, read-only: what it finds is the human's to answer, never a rewrite. */
       const check = async (p: Plan) => {
-        const checked = fromHuman(
-          parseCheck(
-            await ask(
-              state,
-              "planner",
-              planPrompt(state.issue!, { check: p, notes: why }, state.scope, knowledge),
-            ),
-          ),
+        const { submitted } = await askToSubmit(
+          planPrompt(state.issue!, { check: p, notes: why }, state.scope, knowledge),
+          (prompt) => ask(state, "planner", prompt, "check"),
         );
 
         return (
-          checked ?? {
-            ...parseCheck("```json\n{}\n```")!,
+          fromHuman(submitted) ?? {
+            ...SUBMISSIONS.check.parse({}),
             blocking: [
               "The planner's check gave no readable result: send the plan back to check it again.",
             ],
@@ -1099,7 +1102,7 @@ export function createFastLane(ops: Ops): Map<string, Step> {
               knowledge.adrs,
               earlier.length ? describeFindings(earlier) : undefined,
             ),
-          (prompt) => ask(state, "review", prompt),
+          (prompt) => ask(state, "review", prompt, "review"),
         );
 
         const open = reviews.findings.filter((f) => f.severity !== "low");
@@ -1145,7 +1148,7 @@ export function createFastLane(ops: Ops): Map<string, Step> {
           ...(reviews && {
             findings: reviews.findings,
             proposedPrs: reviews.proposed,
-            unreviewed: reviews.unparsed,
+            unreviewed: reviews.skipped,
           }),
           ...(state.scope && { scope: state.scope }),
           ...(d.estimate && { estimate: d.estimate, limit }),
@@ -1212,11 +1215,13 @@ export function createFastLane(ops: Ops): Map<string, Step> {
         const reply = async (r: typeof revise) =>
           fromHuman(
             parsePlan(
-              await ask(
-                state,
-                "planner",
-                planPrompt(state.issue!, r, state.scope, knowledge),
-              ),
+              (
+                await ask(
+                  state,
+                  "planner",
+                  planPrompt(state.issue!, r, state.scope, knowledge),
+                )
+              ).reply,
             ),
           );
 
@@ -1452,11 +1457,13 @@ export function createFastLane(ops: Ops): Map<string, Step> {
         if (!steps.length)
           steps =
             parseSteps(
-              await ops.runPi(
-                state.worktree,
-                "planner",
-                breakdownPrompt(state.plan!),
-              ),
+              (
+                await ops.runPi(
+                  state.worktree,
+                  "planner",
+                  breakdownPrompt(state.plan!),
+                )
+              ).reply,
             ) ?? [];
 
         state = { ...state, steps };
@@ -1476,7 +1483,7 @@ export function createFastLane(ops: Ops): Map<string, Step> {
       const before = midRound ? null : await ops.fingerprint(state.worktree);
 
       const giveStep = async (index: number, again: boolean) => {
-        const stepReply = await ask(
+        const { reply: stepReply } = await ask(
           state,
           "coder",
           coderPrompt(
@@ -1511,7 +1518,7 @@ export function createFastLane(ops: Ops): Map<string, Step> {
       }
 
       if (!resuming) {
-        const reply = await ask(
+        const { reply } = await ask(
           state,
           "coder",
           coderPrompt(
@@ -1671,7 +1678,7 @@ export function createFastLane(ops: Ops): Map<string, Step> {
     }) => {
       if (!inputData.ok) return inputData;
 
-      const call = (prompt: string) => ask(state, "review", prompt);
+      const call = (prompt: string) => ask(state, "review", prompt, "review");
 
       const knowledge = [
         knowledgeText(await ops.knowledge(state.baseline), PRIMITIVES_USE.review),
@@ -1686,11 +1693,14 @@ export function createFastLane(ops: Ops): Map<string, Step> {
         ? { findings: state.reviewed, reply: state.coderReply ?? "" }
         : undefined;
 
+      const savedExtras =
+        suspendData?.kind === "findings" ? (suspendData.extra as Reviews | undefined) : undefined;
+
       const extras: Promise<Reviews> =
         state.lane !== "standard"
-          ? Promise.resolve({ findings: [], unparsed: [], proposed: [] })
-          : suspendData?.kind === "findings" && suspendData.extra
-            ? Promise.resolve(suspendData.extra as Reviews)
+          ? Promise.resolve({ findings: [], skipped: [], proposed: [] })
+          : savedExtras?.skipped
+            ? Promise.resolve(savedExtras)
             : runReviewers(
                 CODE_REVIEWERS,
                 (skill) =>
@@ -1710,7 +1720,7 @@ export function createFastLane(ops: Ops): Map<string, Step> {
       let reply = "";
 
       if (!findings) {
-        reply = await call(
+        const submitting = await askToSubmit(
           reviewPrompt(
             `origin/${state.base}`,
             state.plan!,
@@ -1719,10 +1729,11 @@ export function createFastLane(ops: Ops): Map<string, Step> {
             knowledge,
             last,
           ),
+          call,
         );
-        findings =
-          parseFindings(reply) ??
-          parseFindings(await call(findingsFormatPrompt(reply)));
+
+        reply = submitting.reply;
+        findings = submitting.submitted?.findings ?? null;
       }
 
       const extra = await extras;
@@ -1731,16 +1742,16 @@ export function createFastLane(ops: Ops): Map<string, Step> {
         return suspend({
           kind: "findings",
           message:
-            "The reviewer gave no parseable findings, even when asked again. Retry runs the review again.",
+            "The reviewer submitted nothing valid after a retry. Retry runs the review again.",
           reply,
           extra,
         });
 
-      if (extra.unparsed.length)
+      if (extra.skipped.length)
         await ops.record(
           state.worktree,
           `Round ${state.cycles} · skipped reviewers`,
-          `No parseable findings from: ${extra.unparsed.join(", ")}.`,
+          `Submitted nothing valid after a retry: ${extra.skipped.join(", ")}.`,
         );
 
       findings = [...findings, ...extra.findings];

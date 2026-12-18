@@ -282,7 +282,7 @@ function reviewBlock(w) {
   if (!w.findings) return "";
 
   const skipped = w.unreviewed?.length
-    ? `<p class="muted">No readable findings from ${esc(w.unreviewed.join(", "))}; skipped.</p>`
+    ? `<p class="muted">Submitted nothing valid after a retry: ${esc(w.unreviewed.join(", "))}; skipped.</p>`
     : "";
 
   return `<h3>Reviewers: ${w.findings.length ? `${w.findings.length} still open (approve anyway, or send it back)` : "nothing open"}</h3>${w.findings.length ? `<ul>${w.findings.map((f) => `<li><b>${esc(f.severity)}</b> ${esc(f.description)}${f.file && f.file !== "issue" ? ` <code>${esc(f.file)}:${f.line}</code>` : ""}</li>`).join("")}</ul>` : ""}${skipped}`;

@@ -37,7 +37,7 @@
 //   flowline approve <item> [--baseline SHA]     human: approve the plan or outcome shown (needs a terminal);
 //                                             --baseline moves acceptance to a later commit on the base branch
 //   flowline reject <item> <why>          human: send the plan or outcome back
-//   flowline findings <item> <findings.json>     driver: record review findings the reviewer could not format
+//   flowline findings <item> <findings.json>     driver: record review findings the reviewer could not submit
 //   flowline retry <item> [--note N] [--proceed] [--baseline SHA]
 //                                             continue after a fix; --proceed tests the change without a coder
 //                                             round, --baseline moves acceptance to a later base-branch commit

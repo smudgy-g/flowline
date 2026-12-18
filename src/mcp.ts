@@ -202,7 +202,8 @@ async function describeRun(
       `### Glossary changes proposed (approving the plan approves them)\n${list(validChanges(w.newTerms, TermChange), termLine)}`,
     w?.findings &&
       `### Reviewers: ${findings.length ? `${findings.length} still open` : "nothing open"}\n${list(findings, (f) => `${f.severity}: ${f.description}${f.file && f.file !== "issue" ? ` (${f.file}:${f.line})` : ""}`)}`,
-    w?.unreviewed?.length && `No readable findings from ${w.unreviewed.join(", ")}.`,
+    w?.unreviewed?.length &&
+      `Submitted nothing valid after a retry: ${w.unreviewed.join(", ")} (skipped).`,
     w?.proposedPrs?.length && `### The reviewers propose splitting it into PRs\n${list(w.proposedPrs, String)}`,
     (w?.lowNotes ?? lane?.lowNotes)?.length &&
       `### Review notes (not blocking)\n${list(w?.lowNotes ?? lane?.lowNotes, String)}`,

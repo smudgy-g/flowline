@@ -50,7 +50,8 @@ you can't point to in the code or the issue isn't a finding.
 
 ## Output
 
-Use the findings format the caller asks for. Otherwise, one JSON block:
+Submit your review with the command the caller gives, in the shape it asks for: each finding a severity, a
+file, a line and a description, such as
 
 ```json
 {"findings":[{"severity":"high","file":"server/utils/collectLeadQualification.ts","line":269,
@@ -58,5 +59,5 @@ Use the findings format the caller asks for. Otherwise, one JSON block:
 ```
 
 For a plan or design with no file yet, use the file the step names, or the issue (`file: "issue"`, `line: 0`).
-When you propose a different PR list, also give it whole at the end, under `Proposed PRs:`, one numbered line
-each, as `N. <outcome>: <scope>`. An empty findings list is a good result; don't invent gaps.
+When you propose a different PR list, submit it whole as `proposedPrs`, one entry each, as `<outcome>: <scope>`.
+An empty findings list is a good result; don't invent gaps.
