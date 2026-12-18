@@ -27,6 +27,7 @@
     "test": "node --test 'test/*.test.ts' && node --test scripts/*.test.mjs",
     "format": "eslint src test scripts trackers --fix && prettier --write README.md docs src/board package.json .prettierrc.json eslint.config.mjs",
     "lint": "eslint src test scripts trackers && prettier --check README.md docs src/board package.json .prettierrc.json eslint.config.mjs",
+    "test:live": "pnpm run build && FLOWLINE_LIVE=1 node --test 'test/live/*.test.ts'",
     "check": "pnpm run lint && tsc -p tsconfig.check.json && node --test 'test/*.test.ts' && node --test scripts/*.test.mjs"
   },
   "dependencies": {
