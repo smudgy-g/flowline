@@ -45,11 +45,11 @@ list) echo "[$(sed 's/.*/{"name":"&","status":"running"}/' boxes | paste -sd, -)
 policy) [[ $2 == ls ]] && echo '{"rules":[{"id":"default-deny-all","scope":"global","resource_type":"network","decision":"deny"}]}'; true;;
 secret) [[ $2 == set-custom ]] && echo "secret $2 $4 $6" >>dispatched || echo "secret $2 $4" >>dispatched;;
 create) [[ -e nocreate && $3 == *-tester ]] && exit 1; [[ \${12} == --pull ]] && echo "create $3 \${*:17}" >>dispatched || echo "create $3 bare \${*:13}" >>dispatched; echo "$3" >>boxes;;
-exec) shift; wd=; while [[ $1 == --env || $1 == --workdir ]]; do [[ $1 == --workdir ]] && wd=$2; shift 2; done; box=$1; shift 6
+exec) shift; wd=; allenv=; while [[ $1 == --env || $1 == --workdir ]]; do [[ $1 == --workdir ]] && wd=$2; [[ $1 == --env ]] && allenv="$allenv $2"; shift 2; done; box=$1; shift 6
   if [[ $2 != *factory-pi.mjs ]]; then echo "$box ran $1" >>dispatched; exit; fi
-  echo "$box ran pi $4" >>dispatched
-  [[ $4 == tester ]] && { mkdir -p "$wd/.flowline-check"; echo check >"$wd/.flowline-check/run"; }
-  [[ $4 == setup ]] && { mkdir -p "$wd/.factory"; echo setup >"$wd/.factory/sandbox-setup.sh"; }
+  echo "$box ran pi" >>dispatched
+  echo "$allenv" | grep -qo '"writes":"tests"' && { mkdir -p "$wd/.flowline-check"; echo check >"$wd/.flowline-check/run"; }
+  echo "$allenv" | grep -qo '"writes":"setup"' && { mkdir -p "$wd/.factory"; echo setup >"$wd/.factory/sandbox-setup.sh"; }
   [[ -e evil ]] && echo changed >"$wd/main.go"; echo '{"assertions":["a"],"assumptions":[]}';;
 stop) echo "stop $2" >>dispatched;;
 rm) echo "rm $3" >>dispatched; grep -vxF "$3" boxes >boxes.tmp; mv boxes.tmp boxes;;
@@ -73,7 +73,7 @@ esac\n`, { mode: 0o755 });
     "secret set-custom fx-42-item-tester api.tester.example",
     "fx-42-item-tester ran sh",
     "fx-42-item-tester ran setup",
-    "fx-42-item-tester ran pi tester",
+    "fx-42-item-tester ran pi",
     "stop fx-42-item-tester",
     "rm fx-42-item-tester",
     "",
@@ -113,9 +113,9 @@ esac\n`, { mode: 0o755 });
     "access review",
     "secret set-custom fx-42-item-review api.anthropic.com",
     "fx-42-item-review ran sh",
-    "fx-42-item-review ran pi review",
-    "fx-42-item-review ran pi review",
-    "fx-42-item-review ran pi review",
+    "fx-42-item-review ran pi",
+    "fx-42-item-review ran pi",
+    "fx-42-item-review ran pi",
     "stop fx-42-item-review",
     "rm fx-42-item-review",
     "",
@@ -131,7 +131,7 @@ esac\n`, { mode: 0o755 });
     "access planner",
     "secret set-custom fx-setup-N api.anthropic.com",
     "fx-setup-N ran sh",
-    "fx-setup-N ran pi setup",
+    "fx-setup-N ran pi",
     "stop fx-setup-N",
     "rm fx-setup-N",
     "",

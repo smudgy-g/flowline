@@ -1,17 +1,12 @@
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmdirSync, unlinkSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, realpathSync, rmdirSync, unlinkSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
-import { execFile, execFileSync } from 'node:child_process'
-import { promisify } from 'node:util'
 import { basename, dirname, join, matchesGlob, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { runCheck, requireSkills, roleInstruction, commandsEnv } from './role-tools.mjs'
 
-// Besides its worktree, a Pi session may read only factory.config.json's `readable` (e.g. migrations, for schema
-// context), which the factory passes as FACTORY_READABLE.
 const readable = JSON.parse(process.env.FACTORY_READABLE ?? '[]')
-const testPaths = JSON.parse(process.env.FACTORY_TEST_PATHS ?? '[]')
 
-// A tool's path as Pi resolves it: a leading '@' is dropped and '~' is the home folder.
 function toolPath(root, path = '.') {
   let p = path.startsWith('@') ? path.slice(1) : path
 
@@ -20,7 +15,6 @@ function toolPath(root, path = '.') {
   return resolve(root, p)
 }
 
-// The path with every symlink in its existing part followed.
 function realish(file) {
   let p = file, rest = ''
 
@@ -29,24 +23,16 @@ function realish(file) {
   return join(realpathSync(p), rest)
 }
 
-/** All `flowline setup sandbox|acceptance|docs` may write: the scripts, settings and docs they propose. */
 export const SETUP_FILES = ['.factory/sandbox-setup.sh', '.factory/sandbox-proposal.json',
   '.factory/acceptance/stage.sh', '.factory/acceptance/run.sh', '.factory/acceptance-proposal.json',
   '.factory/docs/primitives.yaml', '.factory/docs/context.yaml', 'AGENTS.md']
 
-// One setup step writes only its own files (FACTORY_SETUP_FILES), never more than SETUP_FILES.
-const setupScope = JSON.parse(process.env.FACTORY_SETUP_FILES ?? 'null')
-const setupFiles = SETUP_FILES.filter(f => !setupScope || setupScope.includes(f))
-
 const inside = (dir, file) => file === dir || file.startsWith(`${dir}${sep}`)
 
-// `delete` (ours, below) is guarded as a write.
-// `codemode` runs a script whose tool calls come back through this guard one by one (Pi's nested tool calls),
-// and it can call only the role's own tools.
-export function authorizeTool(worktree, role, event, readRoots = readable, tests = testPaths, setup = setupFiles) {
+export function authorizeTool(worktree, declaration, event, readRoots = readable) {
   if (event.toolName === 'codemode') return undefined
 
-  if (event.toolName === 'check') return role === 'coder' ? undefined : { block: true, reason: 'Unapproved tool' }
+  if (event.toolName === 'check') return declaration.check ? undefined : { block: true, reason: 'Unapproved tool' }
 
   if (event.toolName === 'bash') return undefined
 
@@ -61,10 +47,14 @@ export function authorizeTool(worktree, role, event, readRoots = readable, tests
     return roots.some(dir => inside(dir, target)) ? undefined : { block: true, reason: 'Outside worktree' }
   }
 
-  if (role === 'review' || role === 'planner') return { block: true, reason: 'Read-only role' }
+  if (declaration.tools === 'read') return { block: true, reason: 'Read-only role' }
 
-  if (role === 'setup' && !setup.includes(relative(root, toolPath(root, event.input.path))))
-    return { block: true, reason: `Setup writes only ${setup.join(' and ')}` }
+  if (declaration.writes === 'setup') {
+    const paths = declaration.paths ?? []
+
+    if (!paths.includes(relative(root, toolPath(root, event.input.path))))
+      return { block: true, reason: `Setup writes only ${paths.join(' and ')}` }
+  }
 
   const file = toolPath(root, event.input.path)
   const local = relative(root, file)
@@ -83,19 +73,21 @@ export function authorizeTool(worktree, role, event, readRoots = readable, tests
     parent = dirname(parent)
   }
 
-  // The work item's and the stack's history (written by the factory) are read-only to every agent.
   const records = ['factory', 'stack'].map(name => join('.agents', 'artefacts', name))
 
   if (records.some(dir => local === dir || local.startsWith(`${dir}${sep}`)))
     return { block: true, reason: 'Factory history is read-only' }
 
-  if (role === 'tester' && !tests.some(pattern => matchesGlob(local, pattern)))
-    return { block: true, reason: 'Tester writes tests only' }
+  if (declaration.writes === 'tests') {
+    const tests = declaration.paths ?? []
+
+    if (!tests.some(pattern => matchesGlob(local, pattern)))
+      return { block: true, reason: 'Tester writes tests only' }
+  }
 
   return undefined
 }
 
-/** The `delete` tool: one file, or an empty directory, at a path authorizeTool allowed. Never recursive. */
 export function deletePath(worktree, path) {
   const file = toolPath(realpathSync(worktree), path)
   const stat = lstatSync(file, { throwIfNoEntry: false })
@@ -109,80 +101,31 @@ export function deletePath(worktree, path) {
   return `Deleted ${path}`
 }
 
-// What the task changed: uncommitted files, and commits since the base.
-function gitOptions(worktree) {
-  const registration = JSON.parse(process.env.FACTORY_TASK_GIT || '{}')
-
-  if (!registration.GIT_DIR || registration.GIT_WORK_TREE !== worktree) throw new Error('Missing trusted Git registration')
-
-  return { cwd: worktree, encoding: 'utf8', env: { ...process.env, ...registration } }
-}
-
-function changedPaths(worktree) {
-  return [...new Set([
-    ...execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], gitOptions(worktree))
-      .split('\n').filter(Boolean).map(line => line.slice(3)),
-    ...execFileSync('git', ['diff', '--name-only', `${process.env.FACTORY_BASE}...HEAD`], gitOptions(worktree))
-      .split('\n').filter(Boolean),
-  ])]
-}
-
-const commandsEnv = () => JSON.parse(process.env.FACTORY_COMMANDS_ENV ?? '{}')
-
-/**
- * The coder's `check`: what the factory's lint and typecheck gates would say, so it fixes them in the same call
- * instead of costing a round. ESLint and Prettier fix what they can first, as the gates' autofix does.
- */
-export async function runCheck(worktree, signal) {
-  signal?.throwIfAborted()
-  const globs = JSON.parse(process.env.FACTORY_CHANGED_CODE ?? '[]')
-  const env = { ...process.env, ...commandsEnv() }
-  const code = changedPaths(worktree).filter(f => existsSync(join(worktree, f)) && globs.some(g => matchesGlob(f, g)))
-
-  for (const command of JSON.parse(process.env.FACTORY_CHECK_COMMANDS ?? '[]')) {
-    if (command.includes('{changedCode}') && !code.length) continue
-
-    const [bin, ...args] = command.flatMap(a => a === '{changedCode}' ? code : [a])
-
-    try {
-      await promisify(execFile)(bin, args, { cwd: worktree, env, signal, maxBuffer: 64 * 1024 * 1024 })
-    } catch (error) {
-      signal?.throwIfAborted()
-      return `${command.join(' ')}: failed\n${`${error.stdout ?? ''}${error.stderr || error.message}`.slice(-6000)}`
-    }
-  }
-
-  return 'Project checks passed'
-}
-
 export const projectBash = (sdk, worktree) =>
   sdk.createBashToolDefinition(worktree, { spawnHook: context => ({ ...context, env: { ...context.env, ...commandsEnv() } }) })
 
 export const piDist = () => dirname(fileURLToPath(import.meta.resolve('@earendil-works/pi-coding-agent')))
 
-export async function loadFactoryResources(worktree, role = 'review') {
+export async function loadFactoryResources(worktree, declaration = { tools: 'read', check: false, writes: 'nothing', paths: [] }) {
   const dist = piDist()
 
   const sdk = await import(pathToFileURL(join(dist, 'index.js')).href)
 
-  // Pi's own TypeBox, for the delete tool's schema.
   const { Type } = await import(pathToFileURL(createRequire(join(dist, 'index.js')).resolve('typebox')).href)
 
-  // As the pi CLI does at start-up: honour HTTPS_PROXY (the factory VM's egress proxy). No-op without one.
   ;(await import(pathToFileURL(join(dist, 'core/http-dispatcher.js')).href)).configureHttpDispatcher()
 
   const loader = new sdk.DefaultResourceLoader({
     cwd: worktree, agentDir: sdk.getAgentDir(), noExtensions: true, noSkills: true,
     extensionFactories: [sdk.createCodemodeExtension({ models: false }), (pi) => {
-      // Every call, nested codemode calls and our own `delete` included, passes Pi's tool_call hook.
-      pi.on('tool_call', (event) => authorizeTool(worktree, role, event))
+      pi.on('tool_call', (event) => authorizeTool(worktree, declaration, event))
       pi.registerTool(projectBash(sdk, worktree))
       pi.registerTool({
         name: 'delete', label: 'delete', description: 'Delete a file, or an empty directory, in the worktree.',
         promptSnippet: 'Delete a file or an empty directory',
         parameters: Type.Object({ path: Type.String({ description: 'Path to the file or empty directory to delete' }) }),
         async execute(_id, { path }) {
-          const denied = authorizeTool(worktree, role, { toolName: 'delete', input: { path } })
+          const denied = authorizeTool(worktree, declaration, { toolName: 'delete', input: { path } })
 
           if (denied) throw new Error(denied.reason)
 
@@ -190,7 +133,7 @@ export async function loadFactoryResources(worktree, role = 'review') {
         },
       })
 
-      if (role === 'coder') pi.registerTool({
+      if (declaration.check) pi.registerTool({
         name: 'check', label: 'Check',
         description: "Run the project's autofix and check commands on the worktree, as the factory's gates will. Call it before you stop.",
         parameters: Type.Object({}),
@@ -205,16 +148,11 @@ export async function loadFactoryResources(worktree, role = 'review') {
   return { sdk, loader }
 }
 
-/**
- * Default models, overridable per role in project config. A bare id uses the Codex login.
- * `pi --list-models` shows the available choices.
- */
 const DEFAULT_MODELS = { coder: 'gpt-6.1-terra', review: 'gpt-6.2-sol', planner: 'anthropic/claude-opus-5-5', tester: 'gpt-6-luna' }
 export const MODELS = Object.fromEntries(['coder', 'tester', 'review', 'planner'].map(role =>
   [role, process.env[`FACTORY_MODEL_${role.toUpperCase()}`] || DEFAULT_MODELS[role]]))
 
-/** A role's model as `[provider, id]`; a bare id is a Codex model. */
-export const roleModel = role => MODELS[role === 'setup' ? 'planner' : role]
+export const roleModel = declaration => MODELS[declaration.model]
 
 export function modelSpec(spec) {
   const slash = spec.indexOf('/')
@@ -309,57 +247,23 @@ export async function providerAccess(policies = JSON.parse(process.env.FACTORY_M
   return access
 }
 
-export function requireSkills(worktree, names) {
-  return names.map(name => {
-    const filePath = join(worktree, '.agents/skills', name, 'SKILL.md')
-
-    if (!existsSync(filePath)) throw new Error(`Missing /skill:${name} in factory worktree`)
-
-    return filePath
-  })
-}
-
-// factory.config.json's skills.coder, which the factory passes as FACTORY_CODER_SKILLS.
-const coderConfig = () => JSON.parse(process.env.FACTORY_CODER_SKILLS ?? '{"always":[],"areas":{}}')
-
-/** The coder's skills: the ones it always gets, and each area's whose paths (globs) match a path it touches. */
-export function coderSkills(paths, { always, areas } = coderConfig()) {
-  const touched = Object.values(areas).filter(area => paths.some(path => area.paths.some(glob => matchesGlob(path, glob))))
-  return [...new Set([...always, ...touched.flatMap(area => area.skills)])]
-}
-
-export function roleInstruction(worktree, role, prompt) {
-  const named = [...prompt.matchAll(/\/skill:([a-z0-9-]+)/g)].map(match => match[1])
-
-  const withSkills = (skillPaths, rules = '') =>
-    `${skillPaths.map(path => readFileSync(path, 'utf8')).join('\n\n')}\n\n${rules}${prompt.replace(/\/skill:([a-z0-9-]+)/g, '$1')}`
-
-  if (role === 'coder') {
-    const paths = changedPaths(worktree)
-    const planned = prompt.match(/[\w@.()[\]-]+(?:\/[\w@.()[\]-]+)+/g) ?? []
-    const skills = requireSkills(worktree, [...new Set([...named, ...coderSkills([...paths, ...planned])])])
-    return withSkills(skills, "Follow AGENTS.md's testing rules.\n\n")
-  }
-
-  return named.length ? withSkills(requireSkills(worktree, named)) : prompt
-}
+export { runCheck, requireSkills, coderSkills, roleInstruction, commandsEnv } from './role-tools.mjs'
 
 async function main() {
-  const [worktree, role, prompt] = process.argv.slice(2)
+  const [worktree, prompt] = process.argv.slice(2)
+  const declaration = JSON.parse(process.env.FACTORY_ROLE ?? 'null')
 
-  if (!worktree || !['coder', 'tester', 'review', 'planner', 'setup', 'check'].includes(role) || !prompt) throw new Error('Invalid Pi invocation')
+  if (!worktree || !declaration || !prompt) throw new Error('Invalid Pi invocation')
 
   if (existsSync(join(worktree, '.env'))) throw new Error('Worktree .env is present')
 
-  if (role === 'check') { requireSkills(worktree, JSON.parse(prompt)); return }
+  const { sdk, loader } = await loadFactoryResources(worktree, declaration)
 
-  const { sdk, loader } = await loadFactoryResources(worktree, role)
-
-  const instruction = roleInstruction(worktree, role, prompt)
+  const instruction = roleInstruction(worktree, declaration.skills, prompt)
 
   const runtime = await sdk.ModelRuntime.create()
 
-  const policy = modelPolicy(process.env.FACTORY_MODEL_POLICY && JSON.parse(process.env.FACTORY_MODEL_POLICY), roleModel(role))
+  const policy = modelPolicy(process.env.FACTORY_MODEL_POLICY && JSON.parse(process.env.FACTORY_MODEL_POLICY), roleModel(declaration))
 
   const selectModel = spec => {
     const [provider, id] = modelSpec(spec)
@@ -374,8 +278,8 @@ async function main() {
 
   const { session } = await sdk.createAgentSession({
     cwd: worktree, model, modelRuntime: runtime, resourceLoader: loader,
-    tools: [...(role === 'review' || role === 'planner' ? ['read', 'grep', 'find', 'ls', 'codemode']
-      : ['read', 'grep', 'find', 'ls', 'edit', 'write', 'delete', 'codemode', ...(role === 'coder' ? ['check'] : [])]),
+    tools: [...(declaration.tools === 'read' ? ['read', 'grep', 'find', 'ls', 'codemode']
+      : ['read', 'grep', 'find', 'ls', 'edit', 'write', 'delete', 'codemode', ...(declaration.check ? ['check'] : [])]),
       'bash'],
     sessionManager: sdk.SessionManager.inMemory(),
   })
@@ -385,7 +289,6 @@ async function main() {
   try {
     model = await promptWithFallback(session, instruction, policy, selectModel)
 
-    // Keep the answer parseable while recording which model actually ran in the history.
     const note = `${model.provider}/${model.id}` === `${modelSpec(policy.primary).join('/')}`
       ? '' : `(Fallback model: ${model.provider}/${model.id}.)\n\n`
 
@@ -393,13 +296,6 @@ async function main() {
   } finally { clearTimeout(timer); session.dispose() }
 }
 
-/**
- * Pi 1.5.2's `read` streams its file with the call's abort signal. Cancelling a read mid-stream (a codemode script
- * that ends before its reads finish, a session abort) makes the stream emit an AbortError after the reader has
- * stopped listening, and Node turns that into an uncaught exception that ends this process. The read was cancelled on
- * purpose, so only that error is ignored; anything else still ends the process as before.
- * ponytail: drop once Pi's read handles its own aborted stream.
- */
 export function ignoreCancelledStreams() {
   process.on('uncaughtException', (error) => {
     if (error?.code === 'ABORT_ERR') return
@@ -411,12 +307,13 @@ export function ignoreCancelledStreams() {
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname)) {
   ignoreCancelledStreams()
-  const roles = process.argv[3] && process.argv.slice(3)
+  const args = process.argv.slice(3)
 
   const write = value => process.stdout.write(JSON.stringify(value))
 
-  ;(process.argv[2] === 'access' ? providerAccess(undefined, roles).then(write)
-    : process.argv[2] === 'role-models' ? Promise.resolve(write(roleModels(undefined, roles)))
+  ;(process.argv[2] === 'access' ? providerAccess(undefined, args.length ? args : undefined).then(write)
+    : process.argv[2] === 'role-models' ? Promise.resolve(write(roleModels(undefined, args.length ? args : undefined)))
+    : process.argv[2] === 'skills' ? Promise.resolve(requireSkills(process.argv[3], JSON.parse(process.argv[4])))
     : main())
     .catch(error => { console.error(error); process.exitCode = 1 })
 }

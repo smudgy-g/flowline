@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import './workflow-profile.ts';
 import { refusedChanges } from '../src/rules.ts';
+import { ROLES } from '../src/roles.ts';
 
 const snap = (entries: Record<string, string>) => new Map(Object.entries(entries));
 
@@ -21,6 +22,25 @@ test('after an agent step: read-only roles change nothing, the tester only its c
   assert.deepEqual(refusedChanges('coder', after, snap({ ...Object.fromEntries(after), 'a.ts': '1' })), []);
   assert.deepEqual(refusedChanges('review', after, new Map(after)), []);
   assert.deepEqual(refusedChanges('coder', snap({ '.agents/artefacts/factory/x': '1' }), snap({})), ['.agents/artefacts/factory/x']);
+});
+
+test('refusedChanges per writes kind: nothing refuses all, worktree allows all, tests only its scope, setup only its scope', () => {
+  const before = snap({ 'a.ts': '1' });
+  const after = snap({ 'a.ts': '2', 'tests/x.test.ts': 'x' });
+
+  assert.deepEqual(refusedChanges('planner', before, after), ['a.ts', 'tests/x.test.ts']);
+  assert.deepEqual(refusedChanges('coder', before, after), []);
+  assert.deepEqual(refusedChanges('tester', before, after, ['tests/**']), ['a.ts']);
+  assert.deepEqual(refusedChanges('setup', before, after, ['.factory/sandbox-setup.sh']), ['a.ts', 'tests/x.test.ts']);
+});
+
+test('a baseline written with a role name is checked with that role writes kind', () => {
+  const before = snap({ 'a.ts': '1' });
+  const after = snap({ 'a.ts': '2' });
+  assert.equal(ROLES.review.writes, 'nothing');
+  assert.deepEqual(refusedChanges('review', before, after), ['a.ts']);
+  assert.equal(ROLES.coder.writes, 'worktree');
+  assert.deepEqual(refusedChanges('coder', before, after), []);
 });
 
 test('a step snapshot covers changed and untracked files and the records copy, and refuses a new symlink', async (t) => {

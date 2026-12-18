@@ -110,9 +110,9 @@ Where a role's prompt, not code, is what holds a rule ([the audit](configurable-
 - The tester's assumptions reach the coder as the tester wrote them: nothing checks that they describe what a user sees rather than how the check works.
 - Each pack's skill files stay in the worktree and any role can still read them as files; only what each role is told it has changes.
 - A skill is found only as `.agents/skills/<name>/SKILL.md`, so a pack that nests skills in subdirectories is not found.
-- Choosing a role's skills is Pi's code (`scripts/factory-pi.mjs`) until the [harness build order](roadmap.md#bring-your-own-agent-harness)'s second step moves it out with the role tools.
 - A harness that discovers `.agents/skills/` in the worktree itself would list every skill to every role again, so its adapter has to turn that discovery off or keep the folder out of its view.
-- The coder's skills by area, its `check` tool and the early refusal of writes to test paths live in Pi's extension (`scripts/factory-pi.mjs`); `guarded()` checks every role's writes afterwards whatever runs it.
+- The harness interface covers running a role, not preparing a sandbox for one: Pi is still the only harness that can be chosen, and a second needs the setup half first.
+- The early refusal of writes (Pi's `authorizeTool` in `scripts/factory-pi.mjs`) is Pi's; `guarded()` in `ops.ts` is the guarantee for every harness, whatever runs it.
 
 ## Project secrets
 

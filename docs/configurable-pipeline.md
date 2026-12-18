@@ -116,7 +116,7 @@ Each guarantee, and whether code or only a prompt holds it, from `rules.ts`, `fa
 
 Not a Flowline guarantee, despite its wording: `goldfish-review`'s "pass nothing from the interview" is for the developer's own agent when planning; no run uses it.
 
-Found on the way: the coder's skills by area (`FACTORY_CODER_SKILLS`), the `check` tool and the early refusal of writes to test paths live in Pi's extension (`scripts/factory-pi.mjs`). `guarded()` checks writes whatever the agent, but the rest moves into Flowline's [contract](roadmap.md#bring-your-own-agent-harness) before another agent can run a role.
+Found on the way: the coder's skills by area, the `check` tool and the role's prompt building now live in `scripts/role-tools.mjs` and `src/roles.ts`, with only the early refusal of writes still Pi's (`authorizeTool` in `scripts/factory-pi.mjs`). `guarded()` in `ops.ts` checks every role's writes afterwards, whatever harness runs it.
 
 ### The security review, as an added step
 

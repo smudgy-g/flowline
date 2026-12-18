@@ -39,6 +39,8 @@ import { tracker } from "./tracker.ts";
 import { info } from "./ui.ts";
 import type { Ops } from "./fast-lane.ts";
 import type { StackOps } from "./stack.ts";
+import { ROLES, type RoleName } from "./roles.ts";
+import { piHarness } from "./harness.ts";
 import {
   addFriction,
   ADR_DIR,
@@ -450,7 +452,7 @@ export async function snapshot(worktree: string) {
   return new Map([...(await contents(worktree)), ...records.flat()]);
 }
 
-async function afterStep(worktree: string, role: string, before: Map<string, string>, scope: string[] = []) {
+async function afterStep(worktree: string, role: RoleName, before: Map<string, string>, scope: string[] = []) {
   const refused = refusedChanges(role, before, await snapshot(worktree), scope);
 
   if (refused.length) throw Error(`The ${role} step changed what its role may not change: ${refused.join(", ")}`);
@@ -460,7 +462,7 @@ async function afterStep(worktree: string, role: string, before: Map<string, str
 
 const stepsInFlight = new Set<string>();
 
-export async function guarded<T>(worktree: string, role: string, step: () => Promise<T>, scope: string[] = [], baselines?: string) {
+export async function guarded<T>(worktree: string, role: RoleName, step: () => Promise<T>, scope: string[] = [], baselines?: string) {
   for (const name of baselines ? await readdir(baselines).catch(() => []) : []) {
     const file = join(baselines!, name);
 
@@ -900,7 +902,7 @@ async function createAgentSandbox(item: string, worktree: string, mounts: string
   if (auth.code) throw Error(`Writing Pi's placeholder logins in ${name} failed: ${auth.output.slice(-3000)}`);
 }
 
-async function checkoutSandbox(item: string, dir: string, role: string, bare = false, readable = config.readable) {
+async function checkoutSandbox(item: string, dir: string, role: RoleName, bare = false, readable = config.readable) {
   const secrets = role === "tester" ? await projectSecrets(`fx-${item}`, "tester") : [];
 
   await refuseRemoteCredential();
@@ -1117,9 +1119,11 @@ export async function withSetupCheckout<T>(
           await checkoutSandbox(item, dir, "planner", true, []);
 
           return (await pi(dir, "setup", prompt, {
-            FACTORY_READABLE: "[]",
-            FACTORY_SETUP_FILES: JSON.stringify(scope),
-            ...(planner ? { FACTORY_MODEL_POLICY: JSON.stringify(planner) } : {}),
+            paths: scope,
+            vars: {
+              FACTORY_READABLE: "[]",
+              ...(planner ? { FACTORY_MODEL_POLICY: JSON.stringify(planner) } : {}),
+            },
           }, item)).reply;
         } finally {
           await sandbox.remove(item);
@@ -1470,35 +1474,41 @@ async function readSubmission(item: string, worktree: string, path: string, sect
   }
 }
 
-/** One Pi call as `role` in `worktree`; `env` overrides the defaults (the tester's own write paths). */
-async function pi<S extends Section>(worktree: string, role: string, prompt: string, env: Record<string, string>, item: string, records?: string, section?: S): Promise<{ reply: string; submitted: Submitted<S> | null }> {
+const harness = piHarness;
+
+async function pi<S extends Section>(worktree: string, role: RoleName, prompt: string, env: { paths?: string[]; vars?: Record<string, string> }, item: string, records?: string, section?: S): Promise<{ reply: string; submitted: Submitted<S> | null }> {
     await checkWorktree(worktree);
     const selected = currentModels()[role as "tester"];
     const path = section ? `/tmp/flowline/${randomUUID()}.json` : undefined;
+    const fullPrompt = section ? `${prompt}\n\n${submitPrompt(section, SUBMIT)}` : prompt;
 
-    const argv = [
-      `${installRoot}/scripts/factory-pi.mjs`,
-      worktree,
-      role,
-      section ? `${prompt}\n\n${submitPrompt(section, SUBMIT)}` : prompt,
-    ];
+    const roleDecl = ROLES[role];
+    const resolved = resolvePaths(role, env.paths);
+    const roleWithPaths = { ...roleDecl, paths: resolved };
 
-    const vars = {
+    const piVars: Record<string, string> = {
       FACTORY_TASK_GIT: JSON.stringify(await taskGitEnv(client, worktree)),
       FACTORY_BASE: `origin/${await baseOf(worktree)}`,
       FACTORY_READABLE: JSON.stringify([
         ...config.readable,
         historyDir(worktree),
       ]),
-      FACTORY_TEST_PATHS: JSON.stringify(config.paths.tests),
       FACTORY_CODER_SKILLS: JSON.stringify(config.skills.coder),
       FACTORY_CHECK_COMMANDS: JSON.stringify([...config.commands.autofix, ...config.commands.check]),
       FACTORY_COMMANDS_ENV: JSON.stringify(config.commands.env),
       FACTORY_CHANGED_CODE: JSON.stringify(config.commands.changedCode),
       ...(selected ? { FACTORY_MODEL_POLICY: JSON.stringify(selected) } : {}),
       ...(path ? { FLOWLINE_SUBMISSION: path } : {}),
-      ...env,
     };
+
+    const { argv, env: commandEnv } = await harness.command({
+      worktree,
+      prompt: fullPrompt,
+      role: roleWithPaths,
+      vars: { ...piVars, ...(env.vars ?? {}) },
+    });
+
+    const allEnv = { ...piVars, ...commandEnv };
 
     return guarded(
       worktree,
@@ -1507,9 +1517,9 @@ async function pi<S extends Section>(worktree: string, role: string, prompt: str
         usingSandbox(item, async () => {
           if (path) await clearSubmission(item, worktree, path).catch(() => {});
 
-          const r = await sandbox.exec(item, ["node", ...argv], { env: vars, timeoutMinutes: GATE_MINUTES, workdir: worktree });
+          const r = await sandbox.exec(item, ["node", ...argv], { env: allEnv, timeoutMinutes: GATE_MINUTES, workdir: worktree });
 
-          if (r.code) throw Error(`Pi in sandbox fx-${item} failed (${r.code}): ${r.output.slice(-3000)}`);
+          if (r.code) throw Error(`${harness.name} in sandbox fx-${item} failed (${r.code}): ${r.output.slice(-3000)}`);
 
           const reply = (r.stdout ?? r.output).trim();
 
@@ -1518,9 +1528,21 @@ async function pi<S extends Section>(worktree: string, role: string, prompt: str
             submitted: (section && path ? await readSubmission(item, worktree, path, section, records) : null) as Submitted<S> | null,
           };
         }),
-      JSON.parse(role === "tester" ? vars.FACTORY_TEST_PATHS : (env.FACTORY_SETUP_FILES ?? "[]")),
+      resolved,
       records && join(records, "steps"),
     );
+}
+
+function resolvePaths(role: RoleName, paths?: string[]): string[] {
+  const writes = ROLES[role].writes;
+
+  if (paths) return paths;
+
+  if (writes === "tests") return config.paths.tests;
+
+  if (writes === "nothing" || writes === "worktree") return [];
+
+  throw new Error(`${role}: writes is '${writes}' but no paths were given`);
 }
 
 export const realOps: Ops = {
@@ -1692,7 +1714,7 @@ export const realOps: Ops = {
 
   checkWorktree,
 
-  runPi: (worktree, role, prompt, section) => pi(worktree, role, prompt, {}, basename(worktree), historyDir(worktree), section),
+  runPi: (worktree, role, prompt, section) => pi(worktree, role as RoleName, prompt, {}, basename(worktree), historyDir(worktree), section),
 
   async writeCheck(workItem, base, prompt, revise) {
     // The tester's own detached checkout of the base branch: no plan, no change, no history of the item.
@@ -1712,7 +1734,7 @@ export const realOps: Ops = {
 
         if (!setup.ok) throw Error(`${setup.gate}: ${setup.output}`);
 
-        return (await pi(dir, "tester", prompt, { FACTORY_TEST_PATHS: JSON.stringify([`${CHECK_DIR}/**`]) }, item)).reply;
+        return (await pi(dir, "tester", prompt, { paths: [`${CHECK_DIR}/**`] }, item)).reply;
       });
 
       const files = await readCheck(join(dir, CHECK_DIR));
@@ -1876,8 +1898,8 @@ export const realOps: Ops = {
     await checkWorktree(worktree);
     await run(installRoot, "node", [
       `${installRoot}/scripts/factory-pi.mjs`,
+      "skills",
       worktree,
-      "check",
       JSON.stringify(skills),
     ]);
   },
@@ -2095,7 +2117,7 @@ export const realStackOps: StackOps = {
     try {
       await addSkills(dir);
       await checkoutSandbox(item, dir, "review");
-      return await usingSandbox(item, () => work((prompt, section) => pi(dir, "review", prompt, {}, item, undefined, section)));
+      return await usingSandbox(item, () => work((prompt, section) => pi(dir, "review" as RoleName, prompt, {}, item, undefined, section)));
     } finally {
       await sandbox.remove(item).finally(() => run(client, "git", ["worktree", "remove", "--force", dir]));
     }

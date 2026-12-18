@@ -5,6 +5,7 @@ import { matchesGlob } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import type { Section } from "./submit.ts";
+import { ROLES, type RoleName } from "./roles.ts";
 
 export type Issue = {
   number: string;
@@ -1907,12 +1908,13 @@ export function refusedChanges(
   after: Map<string, string>,
   scope: string[] = [],
 ) {
+  const writes = ROLES[role as RoleName]?.writes ?? "nothing";
   return [...new Set([...before.keys(), ...after.keys()])]
     .filter((f) => before.get(f) !== after.get(f))
     .filter(
       (f) =>
         RECORDS.some((dir) => f === dir || f.startsWith(`${dir}/`)) ||
-        (role !== "coder" && !scope.some((g) => covered(f, g))),
+        (writes !== "worktree" && !scope.some((g) => covered(f, g))),
     )
     .sort();
 }
