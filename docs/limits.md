@@ -111,7 +111,7 @@ Where a role's prompt, not code, is what holds a rule ([the audit](configurable-
 - Each pack's skill files stay in the worktree and any role can still read them as files; only what each role is told it has changes.
 - A skill is found only as `.agents/skills/<name>/SKILL.md`, so a pack that nests skills in subdirectories is not found.
 - A harness that discovers `.agents/skills/` in the worktree itself would list every skill to every role again, so its adapter has to turn that discovery off or keep the folder out of its view.
-- The harness interface covers running a role, not preparing a sandbox for one: Pi is still the only harness that can be chosen, and a second needs the setup half first.
+- The harness interface covers both running a role and preparing a sandbox for one, and Pi is still its only implementation, so it is the only harness that can be chosen.
 - The early refusal of writes (Pi's `authorizeTool` in `scripts/harnesses/pi.mjs`) is Pi's; `guarded()` in `ops.ts` is the guarantee for every harness, whatever runs it.
 
 ## Project secrets

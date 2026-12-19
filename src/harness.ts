@@ -1,7 +1,5 @@
-import { execFile } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { config, currentModels, installRoot } from "./config.ts";
 import type { Role } from "./roles.ts";
 import {
@@ -14,6 +12,8 @@ import {
   type SandboxSecret,
 } from "./sandbox.ts";
 
+export type Run = (cwd: string, bin: string, args: string[], env: Record<string, string>) => Promise<string>;
+
 export interface Harness<Logins = unknown> {
   name: string;
   command(call: {
@@ -25,24 +25,18 @@ export interface Harness<Logins = unknown> {
   setup: {
     kit: string;
     mounts(): string[];
-    logins(roles: string[]): Promise<Logins>;
+    logins(roles: string[], run: Run): Promise<Logins>;
     secrets(sandbox: string, logins: Logins): SandboxSecret[];
     after(item: string, sandbox: string, logins: Logins): Promise<void>;
   };
 }
 
-const { NODE_ENV: _serverMode, ...inherited } = process.env;
-const exec = promisify(execFile);
-
-async function piAccess(roles: string[]) {
-  const { stdout } = await exec(
+async function piAccess(roles: string[], run: Run) {
+  const stdout = await run(
+    installRoot,
     "node",
     [join(installRoot, "scripts/harnesses/pi.mjs"), "access", ...roles],
-    {
-      cwd: installRoot,
-      env: { ...inherited, FACTORY_MODEL_POLICIES: JSON.stringify(currentModels()) },
-      maxBuffer: 64 * 1024 * 1024,
-    },
+    { FACTORY_MODEL_POLICIES: JSON.stringify(currentModels()) },
   );
 
   return signedIn(JSON.parse(stdout));

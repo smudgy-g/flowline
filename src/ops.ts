@@ -891,7 +891,7 @@ async function checkoutSandbox(item: string, dir: string, role: RoleName, bare =
 
   await refuseRemoteCredential();
   await sandbox.remove(item);
-  await createAgentSandbox(item, dir, await agentMounts([await gitRoot(dir)], readable), await harness().setup.logins([role]), bare, secrets);
+  await createAgentSandbox(item, dir, await agentMounts([await gitRoot(dir)], readable), await harness().setup.logins([role], run), bare, secrets);
 }
 
 export async function prepareSandbox(item: string, worktree: string, tester = false) {
@@ -901,11 +901,11 @@ export async function prepareSandbox(item: string, worktree: string, tester = fa
   await checkWorktree(worktree);
   await refuseRemoteCredential();
 
-  if (tester) await harness().setup.logins(["tester"]);
+  if (tester) await harness().setup.logins(["tester"], run);
 
   const mounts = await agentMounts([historyDir(worktree), await gitRoot(worktree)]);
   const name = `fx-${item}`;
-  const logins = await harness().setup.logins([]);
+  const logins = await harness().setup.logins([], run);
   const secrets = await projectSecrets(name, "item");
 
   const existing = (await sandbox.list()).find((s) => s.name === name);
