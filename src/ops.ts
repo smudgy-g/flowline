@@ -29,13 +29,13 @@ import {
   projectRoot,
   stateRoot,
 } from "./config.ts";
-import { SHELL_KIT, templateTag } from "./kit.ts";
+import { kitUnused, SHELL_KIT, templateTag } from "./kit.ts";
 import { admit, checkItemName, projectSecrets, readOnlyMounts, sandbox, type SandboxSecret } from "./sandbox.ts";
 import { projectCommands, usingSandbox } from "./project-commands.ts";
 import { gitHint, promptlessGit, remoteCredential, taskGitEnv } from "./worktree-git.ts";
 import { validateSubmission, type Section, type Submitted } from "./submit.ts";
 import { tracker } from "./tracker.ts";
-import { info } from "./ui.ts";
+import { info, warn } from "./ui.ts";
 import type { Ops } from "./fast-lane.ts";
 import type { StackOps } from "./stack.ts";
 import { ROLES, type RoleName } from "./roles.ts";
@@ -794,6 +794,27 @@ export async function ownsWorktree(worktree: string): Promise<boolean> {
   );
 }
 
+const mixinSources = async () =>
+  (
+    await Promise.all(
+      harness().setup.mixins.map(async (dir) =>
+        Promise.all((await readdir(dir)).sort().map((file) => readFile(join(dir, file), "utf8"))),
+      ),
+    )
+  ).flat();
+
+async function requireNode(item: string) {
+  if (!(await sandbox.exec(item, ["node", "--version"], { timeoutMinutes: 1 })).code) return;
+
+  const { kit, mixins } = harness().setup;
+
+  throw Error(
+    mixins.length
+      ? `Flowline's Node mixin ${mixins.join(", ")} left no Node in a sandbox built from ${kit}, which Flowline needs to run ${harness().name} in the sandbox. Flowline's pinned kit or the mixin no longer fit: update Flowline.`
+      : `The sandbox kit ${kit} has no Node, which Flowline needs to run Pi in the sandbox. Use a kit with Node, for example ${SHELL_KIT}.`,
+  );
+}
+
 export async function projectTemplate() {
   const ref = `origin/${config.base}`;
   await run(client, "git", ["fetch", "origin", config.base]);
@@ -803,6 +824,7 @@ export async function projectTemplate() {
     config.commands.setup,
     config.commands.env,
     await run(client, "git", ["ls-tree", "-r", "-z", ref], {}, true),
+    await mixinSources(),
   );
 
   const name = `flowline-${basename(stateRoot).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-$/, "")}:${tag}`;
@@ -818,16 +840,17 @@ export async function projectTemplate() {
 
       info("Building this project's sandbox template…");
 
+      if (harness() !== piHarness && config.sandbox.kit !== SHELL_KIT) warn(kitUnused(config.sandbox.kit));
+
       await run(client, "git", ["-c", "core.hooksPath=/dev/null", "worktree", "add", "--detach", dir, ref]);
 
       try {
         await sandbox.remove(item);
-        await createWithSecrets(`fx-${item}`, secrets, (hosts) => sandbox.create(item, dir, harness().setup.kit, false, [], [], undefined, hosts));
+        await createWithSecrets(`fx-${item}`, secrets, (hosts) =>
+          sandbox.create(item, dir, harness().setup.kit, false, [], [], undefined, hosts, harness().setup.mixins, harness().setup.kitHosts),
+        );
 
-        if ((await sandbox.exec(item, ["node", "--version"], { timeoutMinutes: 1 })).code)
-          throw Error(
-            `The sandbox kit ${harness().setup.kit} has no Node, which Flowline needs to run Pi in the sandbox. Use a kit with Node, for example ${SHELL_KIT}.`,
-          );
+        await requireNode(item);
 
         const setup = await projectCommands(dir, config.commands.setup);
 
@@ -879,9 +902,17 @@ async function createAgentSandbox(item: string, worktree: string, mounts: string
   const name = `fx-${item}`;
   const template = bare ? undefined : await projectTemplate();
 
+  const { kit, kitHosts, mixins } = harness().setup;
+
   await createWithSecrets(name, [...harness().setup.secrets(name, logins), ...secrets], (hosts) =>
-    sandbox.create(item, worktree, harness().setup.kit, false, mounts, [], template, hosts),
+    sandbox.create(item, worktree, kit, false, mounts, [], template, hosts, bare ? mixins : [], kitHosts),
   );
+
+  if (bare && mixins.length)
+    await requireNode(item).catch(async (error) => {
+      await sandbox.remove(item);
+      throw error;
+    });
 
   await harness().setup.after(item, name, logins);
 }
@@ -1505,7 +1536,12 @@ async function pi<S extends Section>(worktree: string, role: RoleName, prompt: s
 
           const r = await sandbox.exec(item, ["node", ...argv], { env: allEnv, timeoutMinutes: GATE_MINUTES, workdir: worktree });
 
-          if (r.code) throw Error(`${harness().name} in sandbox fx-${item} failed (${r.code}): ${r.output.slice(-3000)}`);
+          if (r.code) {
+            if (records)
+              await addEntry(records, `${harness().name} stopped the step`, r.output.trim().split("\n")[0].replace(/^Error: /, "")).catch(() => {});
+
+            throw Error(`${harness().name} in sandbox fx-${item} failed (${r.code}): ${r.output.slice(-3000)}`);
+          }
 
           const reply = (r.stdout ?? r.output).trim();
 
@@ -1920,7 +1956,7 @@ export const realOps: Ops = {
       const mounts = [await realpath(await gitRoot(worktree))];
       const template = await projectTemplate();
 
-      await createWithSecrets(`fx-${item}`, secrets, (hosts) => sandbox.create(item, worktree, harness().setup.kit, false, mounts, [], template, hosts));
+      await createWithSecrets(`fx-${item}`, secrets, (hosts) => sandbox.create(item, worktree, harness().setup.kit, false, mounts, [], template, hosts, [], harness().setup.kitHosts));
 
       return await usingSandbox(item, async () => {
         const setup = await projectCommands(worktree, config.commands.setup, [], log, item);

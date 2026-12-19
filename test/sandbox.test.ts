@@ -6,7 +6,7 @@ import test from 'node:test';
 import './workflow-profile.ts';
 import { admit, checkItemName, piAuth, placeholder, readOnlyMounts, sandboxClient, secretArgs, signedIn, staleSandbox } from '../src/sandbox.ts';
 import { homedir } from 'node:os';
-import { templateTag } from '../src/kit.ts';
+import { sbxVersionProblem, templateTag } from '../src/kit.ts';
 
 test('offline lifecycle; preserve argv and status; invalid ids, absent VMs and full workers fail closed', async t => {
   const dir = await realpath(await mkdtemp(join(tmpdir(),'factory-sbx-'))); t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -186,4 +186,71 @@ test('a sandbox used by parallel steps stops only after the last one finishes', 
   finish();
   await slow;
   assert.deepEqual(stops, ['1-a']);
+});
+
+test('sbx older than the oldest tested is refused at create, read once per process; a newer one only warns', async t => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(),'factory-sbxver-'))); t.after(()=>rm(dir,{recursive:true,force:true}));
+  const calls: string[][] = [];
+
+  const s = sandboxClient(async a => (calls.push(a), { code: 0, output: a[0] === '--version' ? 'sbx version 0.54.1' : '' }),
+    { kit: 'k:1', cpus: 1, memory: '1g', allowlist: [], maxConcurrent: 1 }, join(dir, 'lock'));
+
+  await assert.rejects(s.create('a', dir, 'k:1'), /sbx 0\.54\.1 is older than the 0\.55\.0 Flowline needs: update sbx/);
+  await assert.rejects(s.create('b', dir, 'k:1'), /older/);
+  assert.equal(calls.filter(c => c[0] === '--version').length, 1);
+  assert.equal(calls.filter(c => c[0] === 'create').length, 0);
+
+  assert.equal(sbxVersionProblem('sbx version 0.55.0'), undefined);
+  assert.equal(sbxVersionProblem('0.60.2')?.refuse, false);
+  assert.match(sbxVersionProblem('0.60.2')!.message, /sbx 0\.60\.2 is newer than the 0\.55\.0 Flowline was tested with; if sandboxes fail, open an issue saying so/);
+  assert.equal(sbxVersionProblem('1.0.0')?.refuse, false);
+  assert.equal(sbxVersionProblem('0.9.0')?.refuse, true);
+  assert.equal(sbxVersionProblem('0'), undefined);
+});
+
+test('a kit mixin is passed as --kit, a failed build names it, and only hosts the kit adds beyond the known ones are refused, removing the sandbox', async t => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(),'factory-mixin-'))); t.after(()=>rm(dir,{recursive:true,force:true}));
+  const calls: string[][] = []; let created = false; let kitHosts = 'api.anthropic.com,dhi.io'; let broken = false;
+  const deny = { id: 'default-deny-all', scope: 'global', resource_type: 'network', decision: 'deny' };
+
+  const s = sandboxClient(async a => {
+    calls.push(a);
+
+    if (a[0] === 'list') return { code: 0, output: '[]' };
+
+    if (a[0] === 'policy' && a[1] === 'ls') return { code: 0, output: JSON.stringify({ rules: [deny, ...(created ? [{ id: 'kit', scope: 'sandbox', resource_type: 'network', decision: 'allow', resources: kitHosts }, { id: 'other', scope: 'global', resource_type: 'network', decision: 'deny' }] : [])] }) };
+
+    if (a[0] === 'create') { if (broken) return { code: 1, output: 'build failed' };
+
+ created = true; }
+
+    return { code: 0, output: '' };
+  }, { kit: 'k:1', cpus: 1, memory: '1g', allowlist: ['registry.npmjs.org'], maxConcurrent: 1 }, join(dir, 'lock'));
+
+  const known = ['api.anthropic.com', 'dhi.io', 'claude.com'];
+  await s.create('1-a', dir, 'k:1', false, [], [], undefined, ['x.example'], ['/m/flowline-node/'], known);
+  assert.deepEqual(calls.find(a => a[0] === 'create')?.slice(-4, -2), ['--kit', '/m/flowline-node/']);
+  assert.ok(!calls.some(a => a[0] === 'rm'));
+
+  created = false; kitHosts = 'api.anthropic.com,x.example,registry.npmjs.org';
+  await s.create('2-a', dir, 'k:1', false, [], [], undefined, ['x.example'], [], known);
+
+  created = false; kitHosts = 'api.anthropic.com,evil.example,worse.example';
+  await assert.rejects(s.create('3-a', dir, 'k:1', false, [], [], undefined, [], [], known), /allows evil\.example, worse\.example in fx-3-a/);
+  assert.deepEqual(calls.at(-1), ['rm', '--force', 'fx-3-a']);
+
+  created = false; calls.length = 0;
+  await s.create('4-a', dir, 'k:1');
+  assert.equal(calls.filter(a => a[0] === 'policy' && a[1] === 'ls').length, 1, 'no kit host check without an expected list');
+
+  broken = true;
+  await assert.rejects(s.create('5-a', dir, 'k:1', false, [], [], undefined, [], ['/m/flowline-node/'], known), /Creating fx-5-a from k:1 with Flowline's mixin \/m\/flowline-node\/ failed: sbx create \(1\): build failed/);
+});
+
+test('the template tag follows the mixin files, and a template without a mixin keeps its tag', () => {
+  const tree = ['100644 blob a\tpnpm-lock.yaml', ''].join('\0');
+  const tag = templateTag('k:1', [], {}, tree);
+  assert.equal(templateTag('k:1', [], {}, tree, []), tag);
+  assert.notEqual(templateTag('k:1', [], {}, tree, ['yaml', 'dockerfile']), tag);
+  assert.notEqual(templateTag('k:1', [], {}, tree, ['yaml', 'dockerfile 2']), templateTag('k:1', [], {}, tree, ['yaml', 'dockerfile']));
 });

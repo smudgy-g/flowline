@@ -137,3 +137,30 @@ test('a repository with no config is told to run flowline setup, not shown a con
 
   assert.match(status, /No \.factory\/config\.json here or above: run `flowline setup` to set this repository up\./);
 });
+
+test('under Claude Code the header says the models that will run, marking one replaced, and a signed-out sbx leaves the models step to do', async t => {
+  const p = await setUpProject(t);
+  const settings = join(p.state, 'settings.json');
+  await writeFile(settings, JSON.stringify({ harness: 'claude-code', models: { coder: 'openai/gpt-6.1-terra', planner: 'anthropic/claude-sonnet-5-5' } }));
+
+  assert.equal(p.status(), [
+    'Board: not running (flowline server start)',
+    'Claude Code: planner claude-sonnet-5-5, coder claude-sonnet-5-5 (replaces openai/gpt-6.1-terra), review claude-opus-5-5, tester claude-sonnet-5-5',
+    'Setup: flowline setup models',
+    `Local: the harness, planner and coder models (${settings})`,
+  ].join('\n'));
+
+  await writeFile(join(p.root, 'bin/sbx'), '#!/bin/sh\nif [ "$2" = secret ]; then echo "anthropic   (oauth configured)"; else echo \'{"rules":[{"id":"default-deny-all","decision":"deny"}]}\'; fi\n');
+  assert.doesNotMatch(p.status(), /Setup:/);
+});
+
+test('a newer sbx than the tested one is one line in the header, an older one fails the machine step', async t => {
+  const p = await setUpProject(t);
+  const sbx = (version: string) => writeFile(join(p.root, 'bin/sbx'), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "sbx version ${version}"; else echo '{"rules":[{"id":"default-deny-all","decision":"deny"}]}'; fi\n`);
+
+  await sbx('0.99.0');
+  assert.equal(p.status(), 'Board: not running (flowline server start)\nsbx 0.99.0 is newer than the 0.55.0 Flowline was tested with; if sandboxes fail, open an issue saying so.');
+
+  await sbx('0.54.1');
+  assert.equal(p.status(), 'Board: not running (flowline server start)\nSetup: flowline setup');
+});

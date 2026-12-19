@@ -30,7 +30,7 @@ What worked: a staging sandbox with only registry access pulled the browser and 
 
 ## Coding agents inside a sandbox
 
-Tested on the laptop (sbx 0.55.0, Claude Code 2.1.335 in the `claude` kit), so these hold for that host only. Flowline runs Pi, not Claude Code, in its sandboxes ([below](#pi-inside-a-sandbox), [how](internals.md#how-it-works)).
+Tested on the laptop (sbx 0.55.0, Claude Code 2.1.335 in the `claude` kit), so these hold for that host only. Flowline runs Pi by default and Claude Code when this machine's settings say so, in its sandboxes ([below](#pi-inside-a-sandbox), [how](internals.md#how-it-works)).
 
 **What worked:**
 
@@ -42,7 +42,7 @@ Tested on the laptop (sbx 0.55.0, Claude Code 2.1.335 in the `claude` kit), so t
 
 **What did not work, or misleads:**
 
-- **An API key or token through the proxy:** a stored `anthropic` API key never reached Anthropic from a claude-kit sandbox (the kit's own `api.anthropic.com` rule bypasses inspection, so the sentinel `proxy-managed` is sent as is). A `claude setup-token` token stored as a custom secret failed too: whenever a claude-kit sandbox's Anthropic traffic is inspected, the proxy strips `Authorization` and `x-api-key`. A shell-kit sandbox leaves those headers alone; a real token there was not tried.
+- **An API key or token through the proxy:** _Re-checked 2026-12-19 (sbx 0.55.0, the `claude` kit of that day): a made-up key stored for one sandbox with `sbx secret set anthropic --sandbox <name>` was injected as `x-api-key` on every `api.anthropic.com` request (`proxy: injected header` in sbx's daemon log at debug, `sbx daemon log-level set all debug`), and Anthropic answered 401, so what follows no longer holds; a real key was not tried._ Earlier: a stored `anthropic` API key never reached Anthropic from a claude-kit sandbox (the kit's own `api.anthropic.com` rule bypasses inspection, so the sentinel `proxy-managed` is sent as is). A `claude setup-token` token stored as a custom secret failed too: whenever a claude-kit sandbox's Anthropic traffic is inspected, the proxy strips `Authorization` and `x-api-key`. A shell-kit sandbox leaves those headers alone; a real token there was not tried.
 - **`SBX_CRED_*_MODE` says nothing about whether a login works:** it was `none` with a working subscription. Check with `claude auth status` or a first cheap call.
 - **`GH_TOKEN` is always set** in local sandboxes, to a fixed placeholder compiled into `sbx`. It does not mean GitHub access works.
 - **Codex and OpenCode** start headless (`codex exec`, which needs a git repository or `--skip-git-repo-check`; `opencode run`), but no model call succeeded: no OpenAI key was stored, and the Anthropic key failed as above.
@@ -69,7 +69,7 @@ The harness spike (2026-12-18, the [roadmap](roadmap.md#bring-your-own-agent-har
 - A sandbox that sat idle was stopped, and the next `sbx exec` started it again, printing `✓ sandbox … — started` on stderr only.
 - **Not tried:** a run longer than the token's refresh, a fallback model, the tester's and setup's write scopes under Claude Code, and the same on Codex or opencode.
 
-`pnpm run test:live` repeats this on another machine (`test/live/claude-code.test.ts`, outside `pnpm run check` and CI): it builds `dist`, then creates the template, checks the login, runs the coder and the reviewer, and removes its sandboxes, template, assembled image and project whatever happens. It needs sbx's subscription login first (`sbx run --name login claude <any dir>`, `/login`, exit, `sbx rm -f login`) and spends a few cents of the subscription; `FLOWLINE_LIVE_MODEL` changes the model from Sonnet. About a minute on the laptop.
+`pnpm run test:live` is Flowline's conformance test for every harness (`test/live/harness.test.ts`, outside `pnpm run check` and CI), and the credentials check to run by hand when a harness pin moves ([the rule](contributing.md#bumping-a-harness-pin)). It builds `dist`, then, for `pi` and `claude-code` in turn, drives a throwaway project under `~/.local/state/flowline-live/<run>` (a lint that refuses semicolons, a local bare repository as `origin`) through Flowline's own functions rather than a hand-written command: the logins check, the template build (on the claude kit with Flowline's Node mixin for Claude Code), the item sandbox from `prepareSandbox` and the kit's host check; the coder through `pi()` and `guarded()`, which must end with the check passing; a reviewer that hands in a valid review through `submit`; the tester writing its check; and the setup role writing only its own files. It prints per call whether the agent submitted first time or on the retry, a first data point and not a threshold, and removes its sandboxes, template, image and project whatever happens. A harness with no login on the machine is skipped with a line saying so; `FLOWLINE_LIVE_HARNESS=pi` (or `claude-code`) runs one, and `FLOWLINE_LIVE_MODEL` (a `provider/model` id, `anthropic/claude-sonnet-5-5` by default) chooses the model for every role. It needs real logins (Pi's, or sbx's `anthropic` login from `flowline login`) and spends a few cents of a subscription and a couple of minutes per harness.
 
 ### Pi inside a sandbox
 

@@ -22,6 +22,7 @@ import {
   stateRoot,
 } from "./config.ts";
 import { SHELL_KIT } from "./kit.ts";
+import { harness, piHarness } from "./harness.ts";
 import { MissingSecrets, sandboxClient } from "./sandbox.ts";
 import {
   offlineAcceptance,
@@ -472,7 +473,7 @@ async function propose(
             : `Try ${attempt} of ${ATTEMPTS}: fixing…`,
         );
         await ask(
-          `${skill}\n\nThe repository is the current directory, a checkout of origin/${profile.base}. The sandbox kit is \`${profile.sandbox?.kit}\`. ${step.context}\n\n` +
+          `${skill}\n\nThe repository is the current directory, a checkout of origin/${profile.base}. ${harness() === piHarness ? `The sandbox kit is \`${profile.sandbox?.kit}\`.` : "Your sandbox is Docker's claude image (Debian, no `xz`, Node present), not the project's `sandbox.kit`, which is not used."} ${step.context}\n\n` +
             (failure
               ? `Your last proposal failed:\n\n${failure}\n\nRead ${step.files.join(", ")}, fix them and write them again.`
               : `Write ${step.files.join(", ")}.`),
@@ -1040,7 +1041,7 @@ export async function setupUpdate() {
       JSON.parse(read(".factory/config.json") ?? "{}").sandbox?.kit ?? "",
       read,
       instructions,
-    );
+    ).filter((row) => row.name !== "sandbox kit" || harness() === piHarness);
 
   const outOfDate = () => compare().filter((row) => row.state === "out of date");
   const rows = compare();

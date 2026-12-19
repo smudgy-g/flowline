@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { commandsEnv, roleInstruction } from './role-tools.mjs'
 
 const RUN_MINUTES = 30
@@ -12,11 +13,17 @@ async function main() {
 
   if (existsSync(join(worktree, '.env'))) throw new Error('Worktree .env is present')
 
-  const { run } = await import(`./harnesses/${harness}.mjs`)
+  const { run, checkTool } = await import(`./harnesses/${harness}.mjs`)
+
+  const roleTools = fileURLToPath(new URL('./role-tools.mjs', import.meta.url))
+
+  const checkLine = declaration.check && !checkTool
+    ? `\n\nBefore you stop, run: node ${roleTools} check ${worktree}  and fix everything it reports, until it prints Project checks passed.`
+    : ''
 
   const answer = await run({
     worktree,
-    prompt: roleInstruction(worktree, declaration.skills, prompt),
+    prompt: roleInstruction(worktree, declaration.skills, prompt) + checkLine,
     role: declaration,
     models: process.env.FACTORY_MODEL_POLICY && JSON.parse(process.env.FACTORY_MODEL_POLICY),
     env: { ...process.env, ...commandsEnv() },

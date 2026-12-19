@@ -152,3 +152,31 @@ test('a sandbox kit must name its version', () => {
   assert.ok(!pinned('docker.io/sbx/shell:latest'));
   assert.ok(!pinned('localhost:5000/kit'));
 });
+
+test('setup says the project\'s own kit is not used when this machine runs Claude Code, and says nothing for Pi or the default kit', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'factory-setup-claude-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  execFileSync('git', ['init', '-qb', 'main'], { cwd: root });
+  await mkdir(join(root, '.factory'), { recursive: true });
+  await mkdir(join(root, 'state'), { recursive: true });
+  const config = { base: 'main', paths: { tests: ['test/**'] }, sandbox: { kit: 'ghcr.io/team/kit:1', cpus: 2, memory: '2g', maxConcurrent: 1 }, commands: { changedCode: ['**/*'], gates: [['true']] } };
+  await writeFile(join(root, '.factory/config.json'), JSON.stringify(config));
+  const bin = join(root, 'bin');
+  await mkdir(bin);
+  await writeFile(join(bin, 'sbx'), '#!/bin/sh\nexit 1\n');
+  await chmod(join(bin, 'sbx'), 0o755);
+  const settings = join(root, 'state/settings.json');
+
+  const setup = () => execFileSync(process.execPath, [cli, 'setup'], {
+    cwd: root, encoding: 'utf8',
+    env: { ...process.env, LC_ALL: 'C', HOME: root, PATH: `${bin}:${process.env.PATH}`, FACTORY_STATE: join(root, 'state') },
+  });
+
+  const warning = /sandbox\.kit \(ghcr\.io\/team\/kit:1\) is not used under Claude Code: the project's setup script runs on the claude image \(docker\.io\/sbx\/claude:2\.1\.352\)\./;
+  assert.doesNotMatch(setup(), warning);
+  await writeFile(settings, JSON.stringify({ harness: 'claude-code' }));
+  assert.match(setup(), warning);
+  config.sandbox.kit = 'docker.io/sbx/shell:1.0.3';
+  await writeFile(join(root, '.factory/config.json'), JSON.stringify(config));
+  assert.doesNotMatch(setup(), /is not used under Claude Code/);
+});

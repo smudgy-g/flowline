@@ -12,6 +12,7 @@
   "files": [
     "dist",
     "scripts",
+    "kits",
     "skills",
     "steps",
     "trackers",

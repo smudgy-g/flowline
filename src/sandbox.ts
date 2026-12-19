@@ -8,6 +8,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { config, installRoot, stateRoot } from "./config.ts";
+import { sbxVersionProblem } from "./kit.ts";
 
 type Result = { code: number; output: string; stdout?: string };
 type Cli = (argv: string[]) => Promise<Result>;
@@ -336,6 +337,33 @@ export function sandboxClient(
       throw Error("Sandbox capacity reached; stop an idle sandbox and retry");
   };
 
+  const policyRules = async () =>
+    z
+      .object({
+        rules: z.array(
+          z.object({
+            id: z.string(),
+            scope: z.string(),
+            resource_type: z.string(),
+            decision: z.string(),
+            resources: z.union([z.string(), z.array(z.string())]).optional(),
+            resource: z.string().optional(),
+          }),
+        ),
+      })
+      .parse(JSON.parse(await must(["policy", "ls", "--json"])))
+      .rules;
+
+  let version: Promise<string> | undefined;
+
+  const refuseOldSbx = async () => {
+    version ??= call(["--version"]).then((r) => r.output);
+
+    const problem = sbxVersionProblem(await version);
+
+    if (problem?.refuse) throw Error(problem.message);
+  };
+
   const templates = async () =>
     z
       .array(z.object({ id: z.string(), repository: z.string(), tag: z.string() }))
@@ -373,8 +401,12 @@ export function sandboxClient(
       writable: string[] = [],
       template?: string,
       hosts: string[] = [],
+      mixins: string[] = [],
+      kitHosts?: string[],
     ) {
       const name = id(item, offline);
+
+      await refuseOldSbx();
 
       if (name.length > 63) throw Error(`Sandbox name ${name} is longer than sbx's 63 characters: use a shorter work item name`);
 
@@ -395,18 +427,7 @@ export function sandboxClient(
 
         capacity(all);
 
-        const { rules } = z
-          .object({
-            rules: z.array(
-              z.object({
-                id: z.string(),
-                scope: z.string(),
-                resource_type: z.string(),
-                decision: z.string(),
-              }),
-            ),
-          })
-          .parse(JSON.parse(await must(["policy", "ls", "--json"])));
+        const rules = await policyRules();
 
         if (
           !rules.some(
@@ -435,11 +456,16 @@ export function sandboxClient(
           "none",
           ...(offline ? ["--deny-network", "**"] : []),
           ...(template ? ["--pull", "never", "-t", template] : []),
+          ...mixins.flatMap((m) => ["--kit", m]),
           kit,
           worktree,
           ...writable,
           ...readOnly.map((p) => `${p}:ro`),
-        ]);
+        ]).catch((err) => {
+          if (!mixins.length) throw err;
+
+          throw Error(`Creating ${name} from ${kit} with Flowline's mixin ${mixins.join(", ")} failed: ${err.message}`);
+        });
 
         try {
           const allow = [...new Set([...settings.allowlist, ...hosts])];
@@ -453,6 +479,29 @@ export function sandboxClient(
               name,
               allow.join(","),
             ]);
+
+          if (kitHosts) {
+            const known = [...allow, ...kitHosts];
+
+            const extra = [
+              ...new Set(
+                (await policyRules())
+                  .filter(
+                    (r) =>
+                      r.decision === "allow" &&
+                      r.scope !== "global" &&
+                      /^(network|http)/.test(r.resource_type) &&
+                      !rules.some((before) => before.id === r.id),
+                  )
+                  .flatMap((r) => [r.resources ?? r.resource ?? []].flat().flatMap((h) => h.split(",")))
+                  .map((h) => h.trim())
+                  .filter((h) => h && !known.includes(h)),
+              ),
+            ];
+
+            if (extra.length)
+              throw Error(`The kit ${kit} allows ${extra.join(", ")} in ${name}, hosts Flowline does not know it opens: update Flowline.`);
+          }
         } catch (err) {
           await must(["rm", "--force", name]);
           throw err;

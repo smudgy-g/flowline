@@ -30,6 +30,10 @@ A commit subject reads `type(scope): what changed`, lowercase, in the same plain
 
 Well-named functions and variables explain the code; anything else goes in the PR or the docs. This includes `ponytail:` comments. The no-comments review runs in Flowline's code review, next to ponytail-review. Existing comments in `src/` are left for Flowline to clean up itself later: the aim is to use Flowline to build Flowline.
 
+## Bumping a harness pin
+
+A harness's pin is Claude Code's claude kit (`CLAUDE_KIT` in `src/kit.ts`, with the hosts the kit opens and the Anthropic models offered, which move with it) or Pi (`@earendil-works/pi-coding-agent` in `package.json`). A pin bump lands only with `pnpm run test:live` passing on that harness, run by hand on a machine with a real login (it is not in CI), and its commit body says so, with the sbx version it ran on. Where the live test passed on a newer sbx than the one Flowline records as newest tested (`SBX_NEWEST_TESTED` in `src/kit.ts`), update that in the same commit; raise `SBX_OLDEST` only when an older sbx is known to break. Re-read the kit's hosts at the new version (`sbx policy ls` in a sandbox created from it) and update `CLAUDE_KIT_HOSTS`.
+
 ## Credentials and accounts
 
 Never use a stored login, API key or account without asking the developer first, even for a quick test or spike. A stored login may belong to an account that must not be used.

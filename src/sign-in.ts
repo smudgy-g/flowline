@@ -8,6 +8,8 @@ import {
   setModel,
   settingsFile,
 } from "./config.ts";
+import { claudeModels, harness, piHarness, type Run } from "./harness.ts";
+import { ANTHROPIC_MODELS } from "./kit.ts";
 import { type ProviderAccess, signedIn } from "./sandbox.ts";
 import {
   choose,
@@ -103,7 +105,11 @@ function loginProblem(logins: ProviderAccess[]) {
   }
 }
 
-export function modelProvidersSignedIn() {
+const unused: Run = async () => "";
+
+export async function modelProvidersSignedIn() {
+  if (harness() !== piHarness) return harness().setup.logins([], unused).then(() => true, () => false);
+
   try {
     return !loginProblem(providerLogins());
   } catch {
@@ -111,21 +117,22 @@ export function modelProvidersSignedIn() {
   }
 }
 
+const teamScope = { value: "team" as const, label: "the team", hint: ".factory/config.json" };
+
+const localScope = { value: "local" as const, label: "this machine only", hint: settingsFile };
+
 const prompts: Questions = {
   model: (role, choices) =>
     choose(
       `Which model should ${role} use?`,
       choices.map((model) => ({ value: model, label: model })),
     ),
-  scope: (role, model) =>
-    choose(`Set ${role} to ${model} for`, [
-      { value: "team" as const, label: "the team", hint: ".factory/config.json" },
-      {
-        value: "local" as const,
-        label: "this machine only",
-        hint: settingsFile,
-      },
-    ]),
+  scope: (role, model) => choose(`Set ${role} to ${model} for`, [teamScope, localScope]),
+};
+
+const claudePrompts: Questions = {
+  ...prompts,
+  scope: (role, model) => choose(`Set ${role} to ${model} for`, [localScope, teamScope]),
 };
 
 const where = (scope: "team" | "local") =>
@@ -169,6 +176,33 @@ export async function chooseModels(
   }
 }
 
+async function setupClaudeModels() {
+  const signedIn = () => harness().setup.logins([], unused).then(() => undefined, (error: Error) => error.message);
+
+  let problem = await signedIn();
+
+  if (problem && interactive() && (await yesNo("Sign in to Claude Code now? (flowline login)"))) {
+    await harness().setup.signIn();
+    problem = await signedIn();
+  }
+
+  if (problem) fail(problem);
+  else ok("Claude Code: signed in to Claude");
+
+  const before = await claudeModels();
+  const replaced = ROLES.filter((role) => before[role].replaced);
+
+  if (replaced.length && interactive()) await chooseModels(replaced, ANTHROPIC_MODELS, claudePrompts);
+
+  const resolved = await claudeModels();
+
+  for (const role of ROLES) for (const notice of resolved[role].notices) warn(notice);
+
+  for (const role of ROLES) ok(`${role}: ${resolved[role].primary}`);
+
+  outro(problem ?? "Claude Code will use the models above.");
+}
+
 export async function setupModels({
   models = [],
 }: { models?: string[] } = {}) {
@@ -179,6 +213,8 @@ export async function setupModels({
     await setModel(role, model);
     ok(`${role}: ${model} (${where("team")})`);
   }
+
+  if (harness() !== piHarness) return setupClaudeModels();
 
   let logins = providerLogins();
 
@@ -235,4 +271,10 @@ function signIn(provider: string) {
   const { status } = spawnSync(command, argv, { stdio: "inherit" });
 
   if (status !== 0) fail(`flowline pi auth login ${provider} did not finish`);
+}
+
+export async function login() {
+  intro("flowline login");
+  await harness().setup.signIn();
+  outro(`${harness().name}: sign-in finished. \`flowline setup models\` checks that every model in effect has a login.`);
 }

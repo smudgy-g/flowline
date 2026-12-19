@@ -17,6 +17,8 @@
 //                                         --attach (-a) keeps it in this terminal (Ctrl-C stops it)
 //   flowline server status                the board's URL, or that it is not running
 //   flowline server stop                  stop this repo's server
+//   flowline login                        sign in to the harness this machine uses (`harness` in settings): Claude Code asks
+//                                         for a subscription or an API key and stores it in sbx; Pi runs `flowline pi auth login`
 //   flowline pi <args>                    run the Pi that Flowline pins, e.g. `flowline pi --list-models`
 //   flowline mcp                          MCP server on stdio for your own agent: docs, templates, items and their runs
 //   flowline skills install               add the work-item skill to .claude/skills, so your agent knows the flow
@@ -174,6 +176,9 @@ async function main() {
 
   if (command === "setup" && issueArg === "update")
     return (await import("./sandbox-setup.ts")).setupUpdate();
+
+  if (command === "login" && !issueArg)
+    return (await import("./sign-in.ts")).login();
 
   if (command === "assets")
     return (await import("./sandbox-setup.ts")).restage();

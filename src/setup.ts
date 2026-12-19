@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SHELL_KIT } from "./kit.ts";
+import { kitUnused, SBX_OLDEST, SHELL_KIT, sbxVersionProblem } from "./kit.ts";
 import { findProjectRoot } from "./project-root.ts";
 import { choose, fail, info, intro, note, ok, outro, warn, yesNo } from "./ui.ts";
 import { gitHint, promptlessGit } from "./worktree-git.ts";
@@ -43,6 +43,10 @@ const steps = (root: string, base: string): Step[] => {
       done: () => checks(root).every(([, check]) => check()),
       run: async () => {
         for (const [what, check] of checks(root)) (check() ? ok : fail)(what);
+
+        const newer = sbxVersionProblem(sbxVersion(root) ?? "");
+
+        if (newer && !newer.refuse) warn(newer.message);
       },
     },
     {
@@ -208,6 +212,7 @@ async function writeProject(root: string, base: string) {
   }
 
   await askEditor(config, root);
+  await askHarness(config);
 
   const ignore = join(dir, ".gitignore");
 
@@ -347,6 +352,30 @@ async function askEditor(file: string, root: string) {
   ok(`editor: ${command.join(" ")} (this machine's settings)`);
 }
 
+const HARNESS_LABELS = { pi: "Pi", "claude-code": "Claude Code" } as const;
+
+async function askHarness(file: string) {
+  const settings = await import("./config.ts").catch(() => undefined);
+
+  if (!settings) return;
+
+  if (!settings.localSettings().harness) {
+    const harness = await choose<"pi" | "claude-code">("Your agents run on", [
+      { value: "pi", label: HARNESS_LABELS.pi, hint: "the default: any provider Pi has a login for" },
+      { value: "claude-code", label: HARNESS_LABELS["claude-code"], hint: "your Claude subscription or Anthropic API key, signed in with `flowline login`" },
+    ]);
+
+    if (harness) {
+      await settings.setLocalHarness(harness);
+      ok(`harness: ${HARNESS_LABELS[harness]} (this machine's settings)`);
+    }
+  }
+
+  const kit = JSON.parse(read(file) ?? "{}").sandbox?.kit;
+
+  if (settings.localSettings().harness === "claude-code" && kit && kit !== SHELL_KIT) warn(kitUnused(kit));
+}
+
 /** The path of a `git status --porcelain` line ("XY path"), even one whose leading space was trimmed. */
 export const porcelainPath = (line: string) =>
   line.replace(/^\s*\S{1,2}\s+/, "");
@@ -431,6 +460,16 @@ function currentBranch(root: string) {
   }
 }
 
+const sbxVersion = (root: string) => {
+  try {
+    return quiet("sbx", ["--version"], root);
+  } catch {
+    return undefined;
+  }
+};
+
+export const installedSbxProblem = () => sbxVersionProblem(sbxVersion(process.cwd()) ?? "");
+
 /** What a run will need, reported now rather than as a failure halfway through a lane. */
 function checks(root: string): Array<[string, () => boolean]> {
   const has = (cmd: string, args: string[], cwd = root) => {
@@ -442,10 +481,18 @@ function checks(root: string): Array<[string, () => boolean]> {
     }
   };
 
+  const found = sbxVersion(root);
+  const problem = sbxVersionProblem(found ?? "");
+  const tooOld = problem?.refuse ? problem : undefined;
+
   return [
     [
       "sbx is installed (every project command runs in a sandbox)",
       () => has("sbx", ["--version"]),
+    ],
+    [
+      tooOld?.message ?? `sbx is ${SBX_OLDEST} or newer, the oldest Flowline works with`,
+      () => found !== undefined && !tooOld,
     ],
     [
       "sbx has a deny-all network policy",

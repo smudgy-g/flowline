@@ -247,6 +247,8 @@ export async function providerAccess(policies = JSON.parse(process.env.FACTORY_M
   return access
 }
 
+export const checkTool = true
+
 export async function run({ worktree, prompt, role, models, signal }) {
   ignoreCancelledStreams()
 

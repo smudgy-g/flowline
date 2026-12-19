@@ -236,7 +236,10 @@ export const Config = z.strictObject({
     .prefault({}),
 });
 
+export const HARNESSES = ["pi", "claude-code"] as const;
+
 const Settings = z.strictObject({
+  harness: z.enum(HARNESSES).optional(),
   models: Models.prefault({}),
   editor: Command.optional(),
 });
@@ -331,6 +334,12 @@ export async function setModel(
 
 export async function setLocalEditor(editor: string[]) {
   const settings = Settings.parse({ ...localSettings(), editor });
+  await mkdir(stateRoot, { recursive: true });
+  await writeJson(settingsFile, settings);
+}
+
+export async function setLocalHarness(harness: (typeof HARNESSES)[number]) {
+  const settings = Settings.parse({ ...localSettings(), harness });
   await mkdir(stateRoot, { recursive: true });
   await writeJson(settingsFile, settings);
 }

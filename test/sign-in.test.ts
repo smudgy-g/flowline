@@ -137,3 +137,28 @@ test('the model table Pi prints becomes provider/model choices, and its no-model
     ['anthropic/claude-opus-5-5', 'anthropic/claude-sonnet-5']);
   assert.deepEqual(JSON.parse(p.inProcess('console.log(JSON.stringify(parseModelTable("No models available. Sign in with pi auth login <provider>.")))')), []);
 });
+
+test('under Claude Code the models step checks sbx\'s Claude login, says which models Claude Code replaces, never touches Pi, and flowline login needs a terminal', async t => {
+  const p = await project(t);
+  const sbx = join(p.root, 'bin/sbx');
+  const stub = (secrets: string) => `#!/bin/sh\nif [ "$1" = "--version" ]; then echo 0.55.0; elif [ "$2" = secret ]; then echo "${secrets}"; else echo '{"rules":[{"id":"default-deny-all","decision":"deny"}]}'; fi\n`;
+  const signedOut = stub('no secrets');
+  const signedIn = stub('anthropic          (oauth configured)');
+  await writeFile(p.settings, JSON.stringify({ harness: 'claude-code', models: { planner: 'openai-codex/gpt-6.1-terra', coder: 'anthropic/claude-opus-5-5' } }));
+
+  await writeFile(sbx, signedOut);
+  const out = p.run(['setup', 'models']);
+  assert.match(out, /✗ Claude Code has no Claude login in sbx\. Run `flowline login`, then retry\./);
+  assert.match(p.run(['status']), /\nSetup: flowline setup models\n/);
+
+  await writeFile(sbx, signedIn);
+  const done = p.run(['setup', 'models']);
+  assert.match(done, /✓ Claude Code: signed in to Claude/);
+  assert.match(done, /! planner: openai-codex\/gpt-6\.1-terra is not an Anthropic model; Claude Code uses claude-opus-5-5\./);
+  assert.match(done, /✓ planner: claude-opus-5-5\n.*✓ coder: claude-opus-5-5\n.*✓ review: claude-opus-5-5\n.*✓ tester: claude-sonnet-5-5/);
+  assert.match(done, /Claude Code will use the models above\./);
+  assert.equal(await p.calls(), '', 'Pi is never asked');
+  assert.doesNotMatch(p.run(['status']), /Setup:/);
+
+  assert.throws(() => p.run(['login']), /Signing in to Claude Code needs a terminal: run `flowline login` in one\./);
+});
