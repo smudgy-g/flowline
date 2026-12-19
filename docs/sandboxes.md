@@ -85,7 +85,7 @@ Tested 2026-12-07 on the laptop (sbx 0.55.0, shell kit `docker.io/sbx/shell:1.0.
 
 ### Flowline's runner inside a sandbox
 
-Tested 2026-12-07 on the laptop (sbx 0.55.0, shell kit `docker.io/sbx/shell:1.0.3`: Node v24.22.2, git 2.47.3; Pi 1.8.0 needs Node 22.19 or newer), on a throwaway project with no credentials, from a template. The Flowline checkout, the item's records and the project's `.git` were mounted read-only (`sbx list` shows them in `workspaces` with a `:ro` suffix). `scripts/factory-pi.mjs` ran from the mounted install and loaded Pi; the coder role read the changed files with git and stopped at "Pi model/auth unavailable", as no credential was there. Inside, `git status` worked through the worktree's `.git` pointer, `git commit` failed on the read-only index lock, and writing to the install failed. `runCheck` ran the check commands with `commands.env`.
+Tested 2026-12-07 on the laptop (sbx 0.55.0, shell kit `docker.io/sbx/shell:1.0.3`: Node v24.22.2, git 2.47.3; Pi 1.8.0 needs Node 22.19 or newer), on a throwaway project with no credentials, from a template. The Flowline checkout, the item's records and the project's `.git` were mounted read-only (`sbx list` shows them in `workspaces` with a `:ro` suffix). The runner (then `scripts/factory-pi.mjs`, now `scripts/factory.mjs` with Pi's adapter) ran from the mounted install and loaded Pi; the coder role read the changed files with git and stopped at "Pi model/auth unavailable", as no credential was there. Inside, `git status` worked through the worktree's `.git` pointer, `git commit` failed on the read-only index lock, and writing to the install failed. `runCheck` ran the check commands with `commands.env`.
 
 ### Sandbox templates
 

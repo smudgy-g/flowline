@@ -76,7 +76,7 @@ test('staging runs stage.sh with network and the assets directory mounted writab
   };
 
   assert.equal(await stage('/w/assets-1', '/state/cache/assets-x', profile, client), '');
-  assert.deepEqual(calls, [['remove', 'assets-1'], ['create', 'assets-1', '/w/assets-1', false, [], ['/state/cache/assets-x']],
+  assert.deepEqual(calls, [['remove', 'assets-1'], ['create', 'assets-1', '/w/assets-1', 'docker.io/sbx/shell:1.0.3', false, [], ['/state/cache/assets-x']],
     ['bash .factory/acceptance/stage.sh', '/state/cache/assets-x'], ['remove', 'assets-1']]);
 });
 
@@ -298,7 +298,7 @@ test("try_setup's acceptance kind stages in the sandbox it is given, and leaves 
   const mounted: string[] = [];
 
   const client = {
-    create: async (_item: string, _dir: string, _offline?: boolean, _readOnly?: string[], writable: string[] = []) => { mounted.push(...writable); },
+    create: async (_item: string, _dir: string, _kit: string, _offline?: boolean, _readOnly?: string[], writable: string[] = []) => { mounted.push(...writable); },
     remove: async () => {},
     blocked: async () => ['registry.npmjs.org'],
     exec: async (_item: string, argv: string[]) => ({ code: 1, output: `npm ERR! 403 ${argv.join(' ')}` }),

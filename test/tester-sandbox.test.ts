@@ -46,7 +46,7 @@ policy) [[ $2 == ls ]] && echo '{"rules":[{"id":"default-deny-all","scope":"glob
 secret) [[ $2 == set-custom ]] && echo "secret $2 $4 $6" >>dispatched || echo "secret $2 $4" >>dispatched;;
 create) [[ -e nocreate && $3 == *-tester ]] && exit 1; [[ \${12} == --pull ]] && echo "create $3 \${*:17}" >>dispatched || echo "create $3 bare \${*:13}" >>dispatched; echo "$3" >>boxes;;
 exec) shift; wd=; allenv=; while [[ $1 == --env || $1 == --workdir ]]; do [[ $1 == --workdir ]] && wd=$2; [[ $1 == --env ]] && allenv="$allenv $2"; shift 2; done; box=$1; shift 6
-  if [[ $2 != *factory-pi.mjs ]]; then echo "$box ran $1" >>dispatched; exit; fi
+  if [[ $2 != *factory.mjs ]]; then echo "$box ran $1" >>dispatched; exit; fi
   echo "$box ran pi" >>dispatched
   echo "$allenv" | grep -qo '"writes":"tests"' && { mkdir -p "$wd/.flowline-check"; echo check >"$wd/.flowline-check/run"; }
   echo "$allenv" | grep -qo '"writes":"setup"' && { mkdir -p "$wd/.factory"; echo setup >"$wd/.factory/sandbox-setup.sh"; }
@@ -155,4 +155,14 @@ esac\n`, { mode: 0o755 });
   await realOps.provision("43-item", "main", true);
   const log = (await readFile(join(root, "dispatched"), "utf8")).split("\n");
   assert.deepEqual(log.slice(log.lastIndexOf("access tester")).filter((l) => !l.includes("template-")).map((l) => l.split(" ").slice(0, 3).join(" ")), ["access tester", "access ", "secret set-custom fx-43-item", "secret set-custom fx-43-item", `create fx-43-item ${root}/trees/43-item`, "fx-43-item ran sh", "fx-43-item ran setup", "stop fx-43-item", ""], "the tester's logins are checked, then the item's sandbox is made with its model credentials and project secrets, and set up");
+
+  const worktree = join(root, "trees/43-item");
+  const harnessFile = join(root, "state/items/43-item/harness");
+  const { builtByHarness } = await import("../src/ops.ts");
+  assert.equal(await readFile(harnessFile, "utf8"), "Pi", "the harness that built the sandbox is recorded beside the item's history");
+  assert.equal(await builtByHarness(worktree), true);
+  await writeFile(harnessFile, "Claude Code");
+  assert.equal(await builtByHarness(worktree), false, "a sandbox built by another harness is not current");
+  await rm(harnessFile);
+  assert.equal(await builtByHarness(worktree), true, "a sandbox made before Flowline recorded the harness is Pi's");
 });

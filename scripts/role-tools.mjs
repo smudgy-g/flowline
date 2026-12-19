@@ -81,3 +81,5 @@ if (process.argv[2] === 'check' && process.argv[3]) {
   const result = await runCheck(process.argv[3])
   process.stdout.write(result)
 }
+
+if (process.argv[2] === 'skills' && process.argv[3]) requireSkills(process.argv[3], JSON.parse(process.argv[4]))

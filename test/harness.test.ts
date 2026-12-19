@@ -3,13 +3,14 @@ import test from 'node:test';
 import './workflow-profile.ts';
 import { piHarness } from '../src/harness.ts';
 
-test('Pi command() returns argv with script, worktree and prompt but no role, and FACTORY_ROLE carries the declaration', async () => {
+test('Pi command() returns argv with the master script, its own name, worktree and prompt but no role, and FACTORY_ROLE carries the declaration', async () => {
   const role = { tools: 'write' as const, check: true, writes: 'worktree' as const, model: 'coder' as const, skills: 'coder' as const, paths: [] as string[] };
   const result = await piHarness.command({ worktree: '/work', prompt: 'do it', role, vars: {} });
-  assert.equal(result.argv.length, 3);
-  assert.match(result.argv[0], /factory-pi\.mjs$/);
-  assert.equal(result.argv[1], '/work');
-  assert.equal(result.argv[2], 'do it');
+  assert.equal(result.argv.length, 4);
+  assert.match(result.argv[0], /factory\.mjs$/);
+  assert.equal(result.argv[1], 'pi');
+  assert.equal(result.argv[2], '/work');
+  assert.equal(result.argv[3], 'do it');
   assert.deepEqual(JSON.parse(result.env.FACTORY_ROLE), role);
 });
 

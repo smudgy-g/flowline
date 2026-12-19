@@ -36,7 +36,7 @@ Three conditions come with the model, and they are step work, not runner work:
 
 ## Bring your own agent harness
 
-Pi is the only harness today: its implementation of the harness interface (`src/harness.ts`) says to run `scripts/factory-pi.mjs` with a worktree and a prompt, and the role's declaration from `src/roles.ts` as `FACTORY_ROLE`; `pi()` in `ops.ts` runs that in the item's sandbox. The idea is that `flowline setup` asks which harness this developer already pays for, and Pi, Claude Code, Codex or opencode runs the roles with that developer's own subscription, as the tracker and acceptance adapters already let a project bring its own.
+Pi is the only harness today: its implementation of the harness interface (`src/harness.ts`) says to run `scripts/factory.mjs` with its own name, a worktree and a prompt, and the role's declaration from `src/roles.ts` as `FACTORY_ROLE`; `pi()` in `ops.ts` runs that in the item's sandbox. The idea is that `flowline setup` asks which harness this developer already pays for, and Pi, Claude Code, Codex or opencode runs the roles with that developer's own subscription, as the tracker and acceptance adapters already let a project bring its own.
 
 The guard that makes this possible is already written and is not Pi's. `guarded()` in `ops.ts` snapshots the worktree before a step and enforces the role's write scope on what actually changed afterwards, on failure too, with a baseline file on disk so a crash mid-step is still checked on the next run. Pi's own `authorizeTool` is an early stop, not the guarantee. So a new harness has to run in the sandbox and write only inside the worktree; it does not have to reproduce Pi's tool authorisation.
 

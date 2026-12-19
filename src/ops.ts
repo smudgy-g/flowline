@@ -20,7 +20,6 @@ import {
 import { Document, isMap, parseDocument, YAMLMap, YAMLSeq } from "yaml";
 import { z } from "zod";
 import { basename, dirname, join, matchesGlob, normalize, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import {
   config,
@@ -31,7 +30,7 @@ import {
   stateRoot,
 } from "./config.ts";
 import { SHELL_KIT, templateTag } from "./kit.ts";
-import { admit, checkItemName, piAuth, placeholder, projectSecrets, readOnlyMounts, sandbox, secretArgs, signedIn, type Access, type SandboxSecret } from "./sandbox.ts";
+import { admit, checkItemName, projectSecrets, readOnlyMounts, sandbox, type SandboxSecret } from "./sandbox.ts";
 import { projectCommands, usingSandbox } from "./project-commands.ts";
 import { gitHint, promptlessGit, remoteCredential, taskGitEnv } from "./worktree-git.ts";
 import { validateSubmission, type Section, type Submitted } from "./submit.ts";
@@ -40,7 +39,7 @@ import { info } from "./ui.ts";
 import type { Ops } from "./fast-lane.ts";
 import type { StackOps } from "./stack.ts";
 import { ROLES, type RoleName } from "./roles.ts";
-import { piHarness } from "./harness.ts";
+import { harness, piHarness } from "./harness.ts";
 import {
   addFriction,
   ADR_DIR,
@@ -189,6 +188,12 @@ export const historyDir = (worktree: string) => {
 
 export const historyFile = (worktree: string) =>
   `${historyDir(worktree)}/history.md`;
+
+const harnessFile = (worktree: string) => `${historyDir(worktree)}/harness`;
+
+export const builtByHarness = async (worktree: string) =>
+  (await readFile(harnessFile(worktree), "utf8").catch(() => piHarness.name)) ===
+  harness().name;
 
 /** Every round's check output, each under its own heading; the board shows its end. */
 export const checksLog = (worktree: string) =>
@@ -794,7 +799,7 @@ export async function projectTemplate() {
   await run(client, "git", ["fetch", "origin", config.base]);
 
   const tag = templateTag(
-    config.sandbox.kit,
+    harness().setup.kit,
     config.commands.setup,
     config.commands.env,
     await run(client, "git", ["ls-tree", "-r", "-z", ref], {}, true),
@@ -817,11 +822,11 @@ export async function projectTemplate() {
 
       try {
         await sandbox.remove(item);
-        await createWithSecrets(`fx-${item}`, secrets, (hosts) => sandbox.create(item, dir, false, [], [], undefined, hosts));
+        await createWithSecrets(`fx-${item}`, secrets, (hosts) => sandbox.create(item, dir, harness().setup.kit, false, [], [], undefined, hosts));
 
         if ((await sandbox.exec(item, ["node", "--version"], { timeoutMinutes: 1 })).code)
           throw Error(
-            `The sandbox kit ${config.sandbox.kit} has no Node, which Flowline needs to run Pi in the sandbox. Use a kit with Node, for example ${SHELL_KIT}.`,
+            `The sandbox kit ${harness().setup.kit} has no Node, which Flowline needs to run Pi in the sandbox. Use a kit with Node, for example ${SHELL_KIT}.`,
           );
 
         const setup = await projectCommands(dir, config.commands.setup);
@@ -857,17 +862,8 @@ async function refuseRemoteCredential() {
 const agentMounts = async (paths: string[], readable = config.readable) =>
   readOnlyMounts(
     await realpath(installRoot),
-    dirname(dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent")))),
+    harness().setup.mounts(),
     await Promise.all([...readable.filter((p) => existsSync(p)), ...paths].map((p) => realpath(p))),
-  );
-
-const modelAccess = async (roles: string[] = []) =>
-  signedIn(
-    JSON.parse(
-      await run(installRoot, "node", [`${installRoot}/scripts/factory-pi.mjs`, "access", ...roles], {
-        FACTORY_MODEL_POLICIES: JSON.stringify(currentModels()),
-      }),
-    ),
   );
 
 async function createWithSecrets(name: string, secrets: SandboxSecret[], create: (hosts: string[]) => Promise<void>) {
@@ -879,27 +875,15 @@ async function createWithSecrets(name: string, secrets: SandboxSecret[], create:
   });
 }
 
-const modelSecrets = (name: string, access: Access[]): SandboxSecret[] =>
-  access.map((a) => ({
-    hosts: a.hosts,
-    placeholder: placeholder(name, a),
-    args: secretArgs(name, a, [process.execPath, process.argv[1]]),
-  }));
-
-async function createAgentSandbox(item: string, worktree: string, mounts: string[], access: Access[], bare = false, secrets: SandboxSecret[] = []) {
+async function createAgentSandbox(item: string, worktree: string, mounts: string[], logins: unknown, bare = false, secrets: SandboxSecret[] = []) {
   const name = `fx-${item}`;
   const template = bare ? undefined : await projectTemplate();
 
-  await createWithSecrets(name, [...modelSecrets(name, access), ...secrets], (hosts) =>
-    sandbox.create(item, worktree, false, mounts, [], template, hosts),
+  await createWithSecrets(name, [...harness().setup.secrets(name, logins), ...secrets], (hosts) =>
+    sandbox.create(item, worktree, harness().setup.kit, false, mounts, [], template, hosts),
   );
 
-  const auth = await sandbox.exec(item, ["sh", "-c", 'mkdir -p ~/.pi/agent && printf %s "$FACTORY_PI_AUTH" > ~/.pi/agent/auth.json'], {
-    env: { FACTORY_PI_AUTH: JSON.stringify(piAuth(name, access)) },
-    timeoutMinutes: 1,
-  });
-
-  if (auth.code) throw Error(`Writing Pi's placeholder logins in ${name} failed: ${auth.output.slice(-3000)}`);
+  await harness().setup.after(item, name, logins);
 }
 
 async function checkoutSandbox(item: string, dir: string, role: RoleName, bare = false, readable = config.readable) {
@@ -907,7 +891,7 @@ async function checkoutSandbox(item: string, dir: string, role: RoleName, bare =
 
   await refuseRemoteCredential();
   await sandbox.remove(item);
-  await createAgentSandbox(item, dir, await agentMounts([await gitRoot(dir)], readable), await modelAccess([role]), bare, secrets);
+  await createAgentSandbox(item, dir, await agentMounts([await gitRoot(dir)], readable), await harness().setup.logins([role]), bare, secrets);
 }
 
 export async function prepareSandbox(item: string, worktree: string, tester = false) {
@@ -917,26 +901,30 @@ export async function prepareSandbox(item: string, worktree: string, tester = fa
   await checkWorktree(worktree);
   await refuseRemoteCredential();
 
-  if (tester) await modelAccess(["tester"]);
+  if (tester) await harness().setup.logins(["tester"]);
 
   const mounts = await agentMounts([historyDir(worktree), await gitRoot(worktree)]);
   const name = `fx-${item}`;
-  const access = await modelAccess();
+  const logins = await harness().setup.logins([]);
   const secrets = await projectSecrets(name, "item");
 
   const existing = (await sandbox.list()).find((s) => s.name === name);
 
   const current =
     existing?.workspaces?.join("\n") === [worktree, ...mounts.map((p) => `${p}:ro`)].join("\n") &&
+    (await builtByHarness(worktree)) &&
     (await sandbox.placeholders(item)).sort().join("\n") ===
-      [...access.map((a) => placeholder(name, a)), ...secrets.map((s) => s.placeholder)].sort().join("\n");
+      [...harness().setup.secrets(name, logins), ...secrets].map((s) => s.placeholder).sort().join("\n");
 
   if (existing && !current) {
     info(`Recreating sandbox ${name} with Flowline's read-only mounts and model credentials`);
     await sandbox.remove(item);
   }
 
-  if (!current) await createAgentSandbox(item, worktree, mounts, access, false, secrets);
+  if (!current) {
+    await createAgentSandbox(item, worktree, mounts, logins, false, secrets);
+    await writeFile(harnessFile(worktree), harness().name);
+  }
 
   const setup = await projectCommands(worktree, config.commands.setup);
 
@@ -964,7 +952,7 @@ export async function offlineAcceptance(
   await sandbox.remove(item, true);
 
   try {
-    await sandbox.create(item, a.scratch, true, [
+    await sandbox.create(item, a.scratch, config.sandbox.kit, true, [
       a.inputs,
       a.source,
       a.checks,
@@ -1076,7 +1064,7 @@ export async function overlayFactory(from: string, dir: string) {
 /**
  * `flowline setup sandbox|acceptance|docs`: a detached checkout of the base branch, with this checkout's .factory/
  * setup committed over it (`overlayFactory`), removed afterwards. The setup agent may write only `files` there
- * (within factory-pi.mjs's SETUP_FILES); `untracked` lists what else a try left behind.
+ * (within harnesses/pi.mjs's SETUP_FILES); `untracked` lists what else a try left behind.
  */
 export async function withSetupCheckout<T>(
   work: (
@@ -1474,8 +1462,6 @@ async function readSubmission(item: string, worktree: string, path: string, sect
   }
 }
 
-const harness = piHarness;
-
 async function pi<S extends Section>(worktree: string, role: RoleName, prompt: string, env: { paths?: string[]; vars?: Record<string, string> }, item: string, records?: string, section?: S): Promise<{ reply: string; submitted: Submitted<S> | null }> {
     await checkWorktree(worktree);
     const selected = currentModels()[role as "tester"];
@@ -1501,7 +1487,7 @@ async function pi<S extends Section>(worktree: string, role: RoleName, prompt: s
       ...(path ? { FLOWLINE_SUBMISSION: path } : {}),
     };
 
-    const { argv, env: commandEnv } = await harness.command({
+    const { argv, env: commandEnv } = await harness().command({
       worktree,
       prompt: fullPrompt,
       role: roleWithPaths,
@@ -1519,7 +1505,7 @@ async function pi<S extends Section>(worktree: string, role: RoleName, prompt: s
 
           const r = await sandbox.exec(item, ["node", ...argv], { env: allEnv, timeoutMinutes: GATE_MINUTES, workdir: worktree });
 
-          if (r.code) throw Error(`${harness.name} in sandbox fx-${item} failed (${r.code}): ${r.output.slice(-3000)}`);
+          if (r.code) throw Error(`${harness().name} in sandbox fx-${item} failed (${r.code}): ${r.output.slice(-3000)}`);
 
           const reply = (r.stdout ?? r.output).trim();
 
@@ -1897,7 +1883,7 @@ export const realOps: Ops = {
   async checkSkills(worktree, skills) {
     await checkWorktree(worktree);
     await run(installRoot, "node", [
-      `${installRoot}/scripts/factory-pi.mjs`,
+      `${installRoot}/scripts/role-tools.mjs`,
       "skills",
       worktree,
       JSON.stringify(skills),
@@ -1934,7 +1920,7 @@ export const realOps: Ops = {
       const mounts = [await realpath(await gitRoot(worktree))];
       const template = await projectTemplate();
 
-      await createWithSecrets(`fx-${item}`, secrets, (hosts) => sandbox.create(item, worktree, false, mounts, [], template, hosts));
+      await createWithSecrets(`fx-${item}`, secrets, (hosts) => sandbox.create(item, worktree, harness().setup.kit, false, mounts, [], template, hosts));
 
       return await usingSandbox(item, async () => {
         const setup = await projectCommands(worktree, config.commands.setup, [], log, item);

@@ -4,10 +4,10 @@ import { existsSync, mkdtempSync, mkdirSync, symlinkSync, rmSync, writeFileSync,
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { authorizeTool, capOutput, deletePath, fallbackReason, loadFactoryResources, modelPolicy, MODELS, piDist, promptWithFallback, roleModel, roleModels } from './factory-pi.mjs'
+import { authorizeTool, capOutput, deletePath, fallbackReason, loadFactoryResources, modelPolicy, MODELS, piDist, promptWithFallback, roleModel, roleModels } from './pi.mjs'
 
 test('Pi SDK resolves from Flowline\'s own install', () => {
-  assert.equal(piDist(), realpathSync(join(import.meta.dirname, '../node_modules/@earendil-works/pi-coding-agent/dist')))
+  assert.equal(piDist(), realpathSync(join(import.meta.dirname, '../../node_modules/@earendil-works/pi-coding-agent/dist')))
 })
 
 test('Pi tool guard restricts writes, symlinks, shell, and review roles', () => {

@@ -76,15 +76,17 @@ export async function admit<T>(
 const within = (dir: string, path: string) =>
   !relative(dir, path).startsWith("..");
 
-export function readOnlyMounts(install: string, pi: string, paths: string[]) {
+export function readOnlyMounts(install: string, programs: string[], paths: string[]) {
   let root = install;
 
-  while (!within(root, pi)) root = dirname(root);
+  for (const program of programs) {
+    while (!within(root, program)) root = dirname(root);
 
-  if (within(root, homedir()))
-    throw Error(
-      `Flowline (${install}) and its Pi (${pi}) share no folder below your home; reinstall Flowline with npm or pnpm`,
-    );
+    if (within(root, homedir()))
+      throw Error(
+        `Flowline (${install}) and its Pi (${program}) share no folder below your home; reinstall Flowline with npm or pnpm`,
+      );
+  }
 
   const all = [...new Set([root, ...paths])];
   return all.filter((p) => !all.some((o) => o !== p && within(o, p)));
@@ -365,6 +367,7 @@ export function sandboxClient(
     async create(
       item: string,
       worktree: string,
+      kit: string,
       offline = false,
       readOnly: string[] = [],
       writable: string[] = [],
@@ -432,7 +435,7 @@ export function sandboxClient(
           "none",
           ...(offline ? ["--deny-network", "**"] : []),
           ...(template ? ["--pull", "never", "-t", template] : []),
-          settings.kit,
+          kit,
           worktree,
           ...writable,
           ...readOnly.map((p) => `${p}:ro`),

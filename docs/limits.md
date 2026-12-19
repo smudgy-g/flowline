@@ -99,7 +99,7 @@ What the built features don't do yet, or do with a known corner. [What's not bui
 - In a stack's standard lane, the design reviewers may spend tokens before the stack tester's sandbox fails on a missing login.
 - When `flowline setup update` tries a different kit, the setup agent still runs in the project's current kit.
 - The setup agent's sandbox, from the bare kit, has no Node check: a kit without Node fails with the kit's own error.
-- Running `scripts/factory-pi.mjs` by hand on the host offers bash there; no Flowline path does this.
+- Running `scripts/factory.mjs` by hand on the host offers bash there; no Flowline path does this.
 
 ## Roles and their prompts
 
@@ -112,7 +112,7 @@ Where a role's prompt, not code, is what holds a rule ([the audit](configurable-
 - A skill is found only as `.agents/skills/<name>/SKILL.md`, so a pack that nests skills in subdirectories is not found.
 - A harness that discovers `.agents/skills/` in the worktree itself would list every skill to every role again, so its adapter has to turn that discovery off or keep the folder out of its view.
 - The harness interface covers running a role, not preparing a sandbox for one: Pi is still the only harness that can be chosen, and a second needs the setup half first.
-- The early refusal of writes (Pi's `authorizeTool` in `scripts/factory-pi.mjs`) is Pi's; `guarded()` in `ops.ts` is the guarantee for every harness, whatever runs it.
+- The early refusal of writes (Pi's `authorizeTool` in `scripts/harnesses/pi.mjs`) is Pi's; `guarded()` in `ops.ts` is the guarantee for every harness, whatever runs it.
 
 ## Project secrets
 

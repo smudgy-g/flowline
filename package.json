@@ -24,11 +24,11 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && rm -f dist/board.html && mkdir -p dist/board && cp src/board/* dist/board/",
     "prepack": "npm run build",
-    "test": "node --test 'test/*.test.ts' && node --test scripts/*.test.mjs",
+    "test": "node --test 'test/*.test.ts' && node --test 'scripts/**/*.test.mjs'",
     "format": "eslint src test scripts trackers --fix && prettier --write README.md docs src/board package.json .prettierrc.json eslint.config.mjs",
     "lint": "eslint src test scripts trackers && prettier --check README.md docs src/board package.json .prettierrc.json eslint.config.mjs",
     "test:live": "pnpm run build && FLOWLINE_LIVE=1 node --test 'test/live/*.test.ts'",
-    "check": "pnpm run lint && tsc -p tsconfig.check.json && node --test 'test/*.test.ts' && node --test scripts/*.test.mjs"
+    "check": "pnpm run lint && tsc -p tsconfig.check.json && node --test 'test/*.test.ts' && node --test 'scripts/**/*.test.mjs'"
   },
   "dependencies": {
     "@clack/prompts": "1.9.0",

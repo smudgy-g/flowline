@@ -193,7 +193,7 @@ export async function tryProposal(
   const item = basename(dir);
   const { setup, check, gates, env } = Config.parse(profile).commands;
   await client.remove(item);
-  await client.create(item, dir);
+  await client.create(item, dir, Config.parse(profile).sandbox.kit);
 
   try {
     return (
@@ -214,7 +214,7 @@ export async function stage(
 ) {
   const item = basename(dir);
   await client.remove(item);
-  await client.create(item, dir, false, [], [assets]);
+  await client.create(item, dir, Config.parse(profile).sandbox.kit, false, [], [assets]);
 
   try {
     return await runAll(client, item, [["bash", STAGE]], {

@@ -38,7 +38,7 @@ function piCommand(args: string[]): [string, string[]] {
   if (standIn) return [standIn, args];
 
   const program = HELPER_COMMANDS.includes(args[0])
-    ? join(installRoot, "scripts/factory-pi.mjs")
+    ? join(installRoot, "scripts/harnesses/pi.mjs")
     : fileURLToPath(
         new URL(
           "bundle/cli.js",

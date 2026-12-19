@@ -26,19 +26,19 @@ test('offline lifecycle; preserve argv and status; invalid ids, absent VMs and f
     return {code:0,output:''};
   },{kit:'shell',cpus:2,memory:'2g',allowlist:['registry.npmjs.org'],maxConcurrent:1},join(dir,'lock'));
 
-  await assert.rejects(s.create('../escape',dir),/Invalid/);
-  await assert.rejects(s.create('-flag',dir),/Invalid/);
-  await assert.rejects(s.create(`${'a'.repeat(54)}-tester`,dir),/longer than sbx's 63 characters/);
+  await assert.rejects(s.create('../escape',dir,'shell'),/Invalid/);
+  await assert.rejects(s.create('-flag',dir,'shell'),/Invalid/);
+  await assert.rejects(s.create(`${'a'.repeat(54)}-tester`,dir,'shell'),/longer than sbx's 63 characters/);
   await s.remove(`${'a'.repeat(54)}-tester`);
   assert.throws(()=>checkItemName('a'.repeat(54)),/54 characters, more than the 53/);
   checkItemName('a'.repeat(53));
   await assert.rejects(s.exec('42-test',['true'],{timeoutMinutes:1}),/Missing/);
-  await s.create('42-test',dir,true);
+  await s.create('42-test',dir,'shell',true);
   assert.ok(calls.some(a=>a.includes('--deny-network') && a.includes('**')));
   assert.ok(!calls.some(a=>a.includes('allow')));
   assert.ok(!calls.some(a=>a.includes('-t')));
-  await assert.rejects(s.create('43-test',dir,false,[],[],'flowline-p:bbb'),/capacity/);
-  active=false; await s.create('44-test',dir,false,[],[],'flowline-p:bbb',['api.anthropic.com','registry.npmjs.org']); active=true;
+  await assert.rejects(s.create('43-test',dir,'shell',false,[],[],'flowline-p:bbb'),/capacity/);
+  active=false; await s.create('44-test',dir,'shell',false,[],[],'flowline-p:bbb',['api.anthropic.com','registry.npmjs.org']); active=true;
   assert.deepEqual(calls.find(a=>a[0]==='policy'&&a.includes('fx-44-test'))?.at(-1),'registry.npmjs.org,api.anthropic.com');
   assert.deepEqual(calls.find(a=>a[0]==='create'&&a[2]==='fx-44-test')?.slice(-6,-1),['--pull','never','-t','flowline-p:bbb','shell']);
   assert.deepEqual(await s.exec('42-test',['echo','a; b'],{env:{CI:'true'},timeoutMinutes:2,offline:true}),{code:17,output:'not green'});
@@ -132,13 +132,14 @@ test('a second template build waits for the first, then reuses it', async t => {
   assert.equal(built, 1);
 });
 
-test('read-only mounts cover Flowline and its Pi however they were installed, with nothing nested', () => {
+test('read-only mounts cover Flowline and the harness program it mounts, however they were installed, with nothing nested', () => {
   const npm = '/usr/lib/node_modules/flowline';
-  assert.deepEqual(readOnlyMounts(npm, `${npm}/node_modules/@earendil-works/pi-coding-agent`, ['/p/.git', '/s/items/a']), [npm, '/p/.git', '/s/items/a']);
+  assert.deepEqual(readOnlyMounts(npm, [`${npm}/node_modules/@earendil-works/pi-coding-agent`], ['/p/.git', '/s/items/a']), [npm, '/p/.git', '/s/items/a']);
   const links = `${homedir()}/.local/share/pnpm/store/v11/links`;
-  assert.deepEqual(readOnlyMounts(`${links}/@/flowline/0.1.0/h1/node_modules/flowline`, `${links}/@earendil-works/pi-coding-agent/1.8.0/h2/node_modules/@earendil-works/pi-coding-agent`, []), [links]);
-  assert.deepEqual(readOnlyMounts('/src/flowline', '/src/flowline/node_modules/.pnpm/pi/node_modules/pi', ['/src/flowline/.git', '/p/.git', '/p/.git']), ['/src/flowline', '/p/.git']);
-  assert.throws(() => readOnlyMounts(`${homedir()}/a/flowline`, `${homedir()}/b/pi`, []), /share no folder/);
+  assert.deepEqual(readOnlyMounts(`${links}/@/flowline/0.1.0/h1/node_modules/flowline`, [`${links}/@earendil-works/pi-coding-agent/1.8.0/h2/node_modules/@earendil-works/pi-coding-agent`], []), [links]);
+  assert.deepEqual(readOnlyMounts('/src/flowline', ['/src/flowline/node_modules/.pnpm/pi/node_modules/pi'], ['/src/flowline/.git', '/p/.git', '/p/.git']), ['/src/flowline', '/p/.git']);
+  assert.deepEqual(readOnlyMounts(`${homedir()}/a/flowline`, [], ['/p/.git']), [`${homedir()}/a/flowline`, '/p/.git'], 'a harness whose program is in its own image mounts the install alone');
+  assert.throws(() => readOnlyMounts(`${homedir()}/a/flowline`, [`${homedir()}/b/pi`], []), /share no folder/);
 });
 
 test('model credentials: token-shaped placeholders per sandbox, host command secrets for logins and API keys, a missing login refused', () => {

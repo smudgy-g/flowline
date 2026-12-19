@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { basename, dirname, join, matchesGlob, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { runCheck, requireSkills, roleInstruction, commandsEnv } from './role-tools.mjs'
+import { runCheck, commandsEnv } from '../role-tools.mjs'
 
 const readable = JSON.parse(process.env.FACTORY_READABLE ?? '[]')
 
@@ -247,23 +247,14 @@ export async function providerAccess(policies = JSON.parse(process.env.FACTORY_M
   return access
 }
 
-export { runCheck, requireSkills, coderSkills, roleInstruction, commandsEnv } from './role-tools.mjs'
+export async function run({ worktree, prompt, role, models, signal }) {
+  ignoreCancelledStreams()
 
-async function main() {
-  const [worktree, prompt] = process.argv.slice(2)
-  const declaration = JSON.parse(process.env.FACTORY_ROLE ?? 'null')
-
-  if (!worktree || !declaration || !prompt) throw new Error('Invalid Pi invocation')
-
-  if (existsSync(join(worktree, '.env'))) throw new Error('Worktree .env is present')
-
-  const { sdk, loader } = await loadFactoryResources(worktree, declaration)
-
-  const instruction = roleInstruction(worktree, declaration.skills, prompt)
+  const { sdk, loader } = await loadFactoryResources(worktree, role)
 
   const runtime = await sdk.ModelRuntime.create()
 
-  const policy = modelPolicy(process.env.FACTORY_MODEL_POLICY && JSON.parse(process.env.FACTORY_MODEL_POLICY), roleModel(declaration))
+  const policy = modelPolicy(models, roleModel(role))
 
   const selectModel = spec => {
     const [provider, id] = modelSpec(spec)
@@ -278,22 +269,24 @@ async function main() {
 
   const { session } = await sdk.createAgentSession({
     cwd: worktree, model, modelRuntime: runtime, resourceLoader: loader,
-    tools: [...(declaration.tools === 'read' ? ['read', 'grep', 'find', 'ls', 'codemode']
-      : ['read', 'grep', 'find', 'ls', 'edit', 'write', 'delete', 'codemode', ...(declaration.check ? ['check'] : [])]),
+    tools: [...(role.tools === 'read' ? ['read', 'grep', 'find', 'ls', 'codemode']
+      : ['read', 'grep', 'find', 'ls', 'edit', 'write', 'delete', 'codemode', ...(role.check ? ['check'] : [])]),
       'bash'],
     sessionManager: sdk.SessionManager.inMemory(),
   })
 
-  const timer = setTimeout(() => { void session.abort() }, 30 * 60 * 1000)
+  const abort = () => { void session.abort() }
+
+  signal?.addEventListener('abort', abort, { once: true })
 
   try {
-    model = await promptWithFallback(session, instruction, policy, selectModel)
+    model = await promptWithFallback(session, prompt, policy, selectModel)
 
     const note = `${model.provider}/${model.id}` === `${modelSpec(policy.primary).join('/')}`
       ? '' : `(Fallback model: ${model.provider}/${model.id}.)\n\n`
 
-    process.stdout.write(note + (session.getLastAssistantText() || ''))
-  } finally { clearTimeout(timer); session.dispose() }
+    return note + (session.getLastAssistantText() || '')
+  } finally { signal?.removeEventListener('abort', abort); session.dispose() }
 }
 
 export function ignoreCancelledStreams() {
@@ -306,14 +299,12 @@ export function ignoreCancelledStreams() {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname)) {
-  ignoreCancelledStreams()
   const args = process.argv.slice(3)
 
   const write = value => process.stdout.write(JSON.stringify(value))
 
   ;(process.argv[2] === 'access' ? providerAccess(undefined, args.length ? args : undefined).then(write)
     : process.argv[2] === 'role-models' ? Promise.resolve(write(roleModels(undefined, args.length ? args : undefined)))
-    : process.argv[2] === 'skills' ? Promise.resolve(requireSkills(process.argv[3], JSON.parse(process.argv[4])))
-    : main())
+    : Promise.reject(new Error(`Unknown Pi command: ${process.argv[2]}`)))
     .catch(error => { console.error(error); process.exitCode = 1 })
 }
