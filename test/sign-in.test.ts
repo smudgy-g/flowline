@@ -117,18 +117,6 @@ test('the team-or-local question writes the file its answer names, for the roles
   assert.equal((await p.teamConfig()).models.planner, 'anthropic/claude-sonnet-5', 'the team was the answer this time');
 });
 
-test('--model writes each role without asking', async t => {
-  const p = await project(t);
-  const out = p.run(['setup', 'models', '--model', 'planner=anthropic/claude-opus-5-5', '--model', 'coder=anthropic/claude-sonnet-5']);
-
-  assert.match(out, /planner: anthropic\/claude-opus-5-5 \(\.factory\/config\.json\)/);
-  assert.match(out, /coder: anthropic\/claude-sonnet-5 \(\.factory\/config\.json\)/);
-  assert.equal((await p.teamConfig()).models.planner, 'anthropic/claude-opus-5-5');
-  assert.equal((await p.teamConfig()).models.coder, 'anthropic/claude-sonnet-5');
-  assert.doesNotMatch(await p.calls(), /list-models|auth login/, 'nothing is asked and no login is run');
-  assert.throws(() => p.run(['setup', 'models', '--model', 'planner']), /Usage: flowline setup models --model/);
-});
-
 test('the model table Pi prints becomes provider/model choices, and its no-models message none', async t => {
   const p = await project(t);
   const table = JSON.stringify(MODEL_TABLE);
@@ -161,4 +149,26 @@ test('under Claude Code the models step checks sbx\'s Claude login, says which m
   assert.doesNotMatch(p.run(['status']), /Setup:/);
 
   assert.throws(() => p.run(['login']), /Signing in to Claude Code needs a terminal: run `flowline login` in one\./);
+});
+
+test('flowline harness shows where the harness comes from, switches it in this machine\'s settings, checks the new harness\'s logins and refuses anything else', async t => {
+  const p = await project(t);
+  assert.equal(p.run(['harness']).trim(), 'pi (default)');
+
+  const toClaude = p.run(['harness', 'claude-code']);
+  assert.equal((await p.localSettings()).harness, 'claude-code');
+  assert.match(toClaude, /Claude Code has no Claude login in sbx\. Run `flowline login`, then retry\./);
+  assert.match(toClaude, /Claude Code: planner claude-opus-5-5, coder claude-sonnet-5-5, review claude-opus-5-5, tester claude-sonnet-5-5/);
+  assert.match(toClaude, /Takes effect from each item's next step\./);
+  assert.equal(p.run(['harness']).trim(), `claude-code (${p.settings})`);
+
+  const toPi = p.run(['harness', 'pi']);
+  assert.equal((await p.localSettings()).harness, 'pi');
+  assert.match(toPi, /\nSigned in\.\n/);
+  assert.doesNotMatch(toPi, /Claude Code:/);
+
+  for (const args of [['harness', 'codex'], ['harness', 'pi', 'claude-code']])
+    assert.throws(() => p.run(args), /Usage: flowline harness \[pi\|claude-code\]/, args.join(' '));
+
+  assert.equal((await p.localSettings()).harness, 'pi', 'a bad argument writes nothing');
 });

@@ -8,7 +8,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { config, installRoot, stateRoot } from "./config.ts";
-import { sbxVersionProblem } from "./kit.ts";
+import { CLAUDE_KIT, sbxVersionProblem } from "./kit.ts";
 
 type Result = { code: number; output: string; stdout?: string };
 type Cli = (argv: string[]) => Promise<Result>;
@@ -337,7 +337,7 @@ export function sandboxClient(
       throw Error("Sandbox capacity reached; stop an idle sandbox and retry");
   };
 
-  const policyRules = async () =>
+  const policyRules = async (sandboxName?: string) =>
     z
       .object({
         rules: z.array(
@@ -351,7 +351,7 @@ export function sandboxClient(
           }),
         ),
       })
-      .parse(JSON.parse(await must(["policy", "ls", "--json"])))
+      .parse(JSON.parse(await must(["policy", "ls", ...(sandboxName ? [sandboxName] : []), "--json"])))
       .rules;
 
   let version: Promise<string> | undefined;
@@ -483,25 +483,26 @@ export function sandboxClient(
           if (kitHosts) {
             const known = [...allow, ...kitHosts];
 
-            const added = (await policyRules())
+            const opened = (await policyRules(name))
               .filter(
                 (r) =>
                   r.decision === "allow" &&
-                  r.scope !== "global" &&
-                  /^(network|http)/.test(r.resource_type) &&
-                  !rules.some((before) => before.id === r.id),
+                  r.scope === `sandbox:${name}` &&
+                  /^(network|http)/.test(r.resource_type),
               )
               .flatMap((r) => [r.resources ?? r.resource ?? []].flat().flatMap((h) => h.split(",")))
-              .map((h) => h.trim())
+              .map((h) => h.trim().replace(/:\d+$/, ""))
               .filter(Boolean);
 
-            if (!offline && allow.length && !allow.some((h) => added.includes(h)))
-              throw Error(`Flowline cannot read sbx's policy rules: the hosts it just allowed in ${name} are not among the rules sbx lists as new. Update Flowline.`);
+            if (!offline && allow.length && !allow.some((h) => opened.includes(h)))
+              throw Error(`Flowline cannot read sbx's policy rules: the hosts it just allowed in ${name} are not among the rules sbx lists for it. Update Flowline.`);
 
-            const extra = [...new Set(added.filter((h) => !known.includes(h)))];
+            const extra = [...new Set(opened.filter((h) => !known.includes(h)))];
 
             if (extra.length)
-              throw Error(`The kit ${kit} allows ${extra.join(", ")} in ${name}, hosts Flowline does not know it opens: update Flowline.`);
+              throw Error(
+                `The kit ${kit} opens ${extra.join(", ")} in ${name}, which Flowline was not told about. If you trust them, add them to \`sandbox.allowlist\` in \`.factory/config.json\` and retry.${kit === CLAUDE_KIT ? " Flowline's pin of the claude kit lists the hosts it expects; if the kit changed, update Flowline." : ""}`,
+              );
           }
         } catch (err) {
           await must(["rm", "--force", name]);

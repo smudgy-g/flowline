@@ -4,8 +4,8 @@
 //
 //   flowline setup [--yes]                prepare this repository: .factory/, machine checks, then offers each
 //                                         setup step below not yet done (--yes runs them and writes, no questions)
-//   flowline setup models [--model <role>=<provider/model>]   sign in to the providers the models in effect use,
-//                                         and choose a model per role; `flowline setup agents` runs the same step
+//   flowline setup models                 sign in to the providers the models in effect use, and choose a model for
+//                                         each role that cannot run; `flowline setup agents` runs the same step
 //   flowline setup secrets                store this machine's value for each secret .factory/config.json declares
 //   flowline setup sandbox                an agent proposes the sandbox setup; tried in a sandbox, written if you agree
 //   flowline setup acceptance             the same for offline acceptance: a staging script and a starter adapter
@@ -19,6 +19,7 @@
 //   flowline server stop                  stop this repo's server
 //   flowline login                        sign in to the harness this machine uses (`harness` in settings): Claude Code asks
 //                                         for a subscription or an API key and stores it in sbx; Pi runs `flowline pi auth login`
+//   flowline harness [pi|claude-code]     show this machine's harness, or switch to the other one and check its logins
 //   flowline pi <args>                    run the Pi that Flowline pins, e.g. `flowline pi --list-models`
 //   flowline mcp                          MCP server on stdio for your own agent: docs, templates, items and their runs
 //   flowline skills install               add the work-item skill to .claude/skills, so your agent knows the flow
@@ -145,7 +146,6 @@ async function main() {
       diff: { type: "boolean" },
       port: { type: "string" },
       yes: { type: "boolean" },
-      model: { type: "string", multiple: true },
       attach: { type: "boolean", short: "a" },
       all: { type: "boolean" },
       team: { type: "boolean" },
@@ -160,7 +160,7 @@ async function main() {
   if (command === "setup" && values.yes) (await import("./ui.ts")).assumeYes();
 
   if (command === "setup" && (issueArg === "models" || issueArg === "agents"))
-    return (await import("./sign-in.ts")).setupModels({ models: values.model });
+    return (await import("./sign-in.ts")).setupModels();
 
   if (command === "setup" && issueArg === "secrets")
     return (await import("./secrets.ts")).setupSecrets();
@@ -196,6 +196,9 @@ async function main() {
   }
 
   if (!command || command === "help" || command === "--help") return usage();
+
+  if (command === "harness")
+    return (await import("./sign-in.ts")).harnessCommand(positionals.slice(1));
 
   if (command === "model") {
     if (

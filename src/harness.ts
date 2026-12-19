@@ -148,3 +148,8 @@ export const claudeModels = async (): Promise<Record<"planner" | "coder" | "revi
     (["planner", "coder", "review", "tester"] as const).map((role) => [role, resolveModels(models[role], role)]),
   ) as Record<"planner" | "coder" | "review" | "tester", ResolvedModels>;
 };
+
+export const claudeModelsLine = (models: Awaited<ReturnType<typeof claudeModels>>) =>
+  `Claude Code: ${Object.entries(models)
+    .map(([role, m]) => `${role} ${m.primary}${m.replaced ? ` (replaces ${m.replaced})` : ""}`)
+    .join(", ")}`;

@@ -1,6 +1,6 @@
 import { boardUrl, owned } from "./board-process.ts";
 import { localSettings, projectRoot, settingsFile } from "./config.ts";
-import { claudeModels, harness, piHarness } from "./harness.ts";
+import { claudeModels, claudeModelsLine, harness, piHarness } from "./harness.ts";
 import { installedSbxProblem, setupStatus } from "./setup.ts";
 
 const and = (items: string[]) => new Intl.ListFormat("en-GB").format(items);
@@ -35,11 +35,7 @@ export async function statusHeader(root = projectRoot) {
 
   const claude = harness() === piHarness ? undefined : await claudeModels();
 
-  const models =
-    claude &&
-    `Claude Code: ${Object.entries(claude)
-      .map(([role, m]) => `${role} ${m.primary}${m.replaced ? ` (replaces ${m.replaced})` : ""}`)
-      .join(", ")}`;
+  const models = claude && claudeModelsLine(claude);
 
   return [
     await boardLine(),

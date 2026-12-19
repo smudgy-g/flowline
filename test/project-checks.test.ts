@@ -51,10 +51,10 @@ list) echo "[$(sed 's/.*/{"name":"&","status":"running"}/' boxes | paste -sd, -)
 "template") [[ $2 == ls ]] && echo '[]'; [[ $2 == save ]] && echo "save $3" >>dispatched; true;;
 policy) if [[ $2 == ls ]]; then
     rules='{"id":"default-deny-all","scope":"global","resource_type":"network","decision":"deny"}'
-    [[ -e allowed ]] && rules="$rules$(awk '{printf ",{\\"id\\":\\"allowed-%d\\",\\"scope\\":\\"sandbox\\",\\"resource_type\\":\\"network\\",\\"decision\\":\\"allow\\",\\"resources\\":\\"%s\\"}", NR, $0}' allowed)"
+    [[ -e allowed ]] && rules="$rules$(awk -v name="$3" '$1 == name {printf ",{\\"id\\":\\"allowed-%d\\",\\"scope\\":\\"%s\\",\\"resource_type\\":\\"network\\",\\"decision\\":\\"allow\\",\\"resources\\":[\\"%s\\"]}", NR, "sandbox:" name, $2}' allowed)"
     echo "{\\"rules\\":[$rules]}"
   fi;
-  [[ $2 == allow ]] && echo "$6" >>allowed;
+  [[ $2 == allow ]] && echo "$5 $6" >>allowed;
   [[ $2 == allow ]] && echo "allow $5 $6" >>dispatched;
   [[ $2 == log ]] && echo '{"allowed":[],"blocked":[{"host":"files.pythonhosted.org:443"},{"host":"files.pythonhosted.org:80"}]}'; true;;
 secret) echo "secret $2 $4 $6 $8" >>dispatched;;

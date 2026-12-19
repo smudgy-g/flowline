@@ -43,8 +43,8 @@ template) [[ $2 == ls ]] && echo '[]'; true;;
 secret) [[ -e nologin ]] && echo "no secrets" || echo "anthropic          (oauth configured)";;
 policy) if [[ $2 == ls ]]; then
     rules='{"id":"default-deny-all","scope":"global","resource_type":"network","decision":"deny"}'
-    [[ -e created ]] && rules="$rules,{\\"id\\":\\"kit-1\\",\\"scope\\":\\"sandbox\\",\\"resource_type\\":\\"network\\",\\"decision\\":\\"allow\\",\\"resources\\":\\"api.anthropic.com,deb.debian.org,$(cat extra 2>/dev/null)\\"}"
-    [[ -e allowed ]] && rules="$rules,{\\"id\\":\\"allowed\\",\\"scope\\":\\"sandbox\\",\\"resource_type\\":\\"network\\",\\"decision\\":\\"allow\\",\\"resources\\":\\"$(cat allowed)\\"}"
+    [[ -e created ]] && rules="$rules,{\\"id\\":\\"kit-1\\",\\"scope\\":\\"sandbox:$3\\",\\"resource_type\\":\\"network\\",\\"decision\\":\\"allow\\",\\"resources\\":[\\"api.anthropic.com:443\\",\\"deb.debian.org:80\\",\\"$(cat extra 2>/dev/null)\\"]}"
+    [[ -e allowed ]] && rules="$rules,{\\"id\\":\\"allowed\\",\\"scope\\":\\"sandbox:$3\\",\\"resource_type\\":\\"network\\",\\"decision\\":\\"allow\\",\\"resources\\":\\"$(cat allowed)\\"}"
     echo "{\\"rules\\":[$rules]}"
   fi
   [[ $2 == allow ]] && echo "$6" >allowed; true;;
@@ -62,7 +62,7 @@ esac\n`, { mode: 0o755 });
   const log = async () => (await readFile(join(root, "sbx.log"), "utf8")).split("\n");
 
   await writeFile(join(root, "extra"), "evil.example");
-  await assert.rejects(projectTemplate(), /allows evil\.example in fx-template-[0-9a-f]+, hosts Flowline does not know/);
+  await assert.rejects(projectTemplate(), /The kit docker\.io\/sbx\/claude:2\.1\.352 opens evil\.example in fx-template-[0-9a-f]+, which Flowline was not told about\./);
   assert.ok((await log()).some((l) => /^rm --force fx-template-/.test(l)), "the sandbox goes when the kit opens a host Flowline does not know");
   assert.ok(!(await log()).some((l) => l.startsWith("template save")));
 

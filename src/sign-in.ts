@@ -3,12 +3,15 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   currentModels,
+  HARNESSES,
   installRoot,
+  localSettings,
   type ModelRole,
+  setLocalHarness,
   setModel,
   settingsFile,
 } from "./config.ts";
-import { claudeModels, harness, piHarness, type Run } from "./harness.ts";
+import { claudeModels, claudeModelsLine, harness, piHarness, type Run } from "./harness.ts";
 import { ANTHROPIC_MODELS } from "./kit.ts";
 import { type ProviderAccess, signedIn } from "./sandbox.ts";
 import {
@@ -138,17 +141,6 @@ const claudePrompts: Questions = {
 const where = (scope: "team" | "local") =>
   scope === "local" ? settingsFile : ".factory/config.json";
 
-function assignment(flag: string): [ModelRole, string] {
-  const [role, model] = flag.split("=");
-
-  if (!ROLES.includes(role as ModelRole) || !model)
-    throw new Error(
-      `Usage: flowline setup models --model <${ROLES.join("|")}>=<provider/model>`,
-    );
-
-  return [role as ModelRole, model];
-}
-
 export const rolesWithoutLogin = (
   used: Record<string, string[]>,
   missing: string[],
@@ -203,16 +195,8 @@ async function setupClaudeModels() {
   outro(problem ?? "Claude Code will use the models above.");
 }
 
-export async function setupModels({
-  models = [],
-}: { models?: string[] } = {}) {
+export async function setupModels() {
   intro("flowline setup models");
-
-  for (const flag of models) {
-    const [role, model] = assignment(flag);
-    await setModel(role, model);
-    ok(`${role}: ${model} (${where("team")})`);
-  }
 
   if (harness() !== piHarness) return setupClaudeModels();
 
@@ -277,4 +261,31 @@ export async function login() {
   intro("flowline login");
   await harness().setup.signIn();
   outro(`${harness().name}: sign-in finished. \`flowline setup models\` checks that every model in effect has a login.`);
+}
+
+export async function harnessCommand(args: string[]) {
+  const usage = "Usage: flowline harness [pi|claude-code]";
+  const [choice] = args;
+
+  if (args.length > 1 || (choice && !HARNESSES.some((name) => name === choice))) throw new Error(usage);
+
+  if (!choice) {
+    const chosen = localSettings().harness;
+    console.log(chosen ? `${chosen} (${settingsFile})` : "pi (default)");
+    return;
+  }
+
+  await setLocalHarness(choice as (typeof HARNESSES)[number]);
+  console.log(`harness: ${choice} (${settingsFile})`);
+
+  const problem = await (harness() === piHarness
+    ? Promise.resolve().then(() => loginProblem(providerLogins()))
+    : harness().setup.logins([], unused).then(() => undefined)
+  ).catch((error: Error) => error.message);
+
+  console.log(problem ?? "Signed in.");
+
+  if (harness() !== piHarness) console.log(claudeModelsLine(await claudeModels()));
+
+  console.log("Takes effect from each item's next step.");
 }

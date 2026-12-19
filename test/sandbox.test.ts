@@ -6,7 +6,7 @@ import test from 'node:test';
 import './workflow-profile.ts';
 import { admit, checkItemName, piAuth, placeholder, readOnlyMounts, sandboxClient, secretArgs, signedIn, staleSandbox } from '../src/sandbox.ts';
 import { homedir } from 'node:os';
-import { sbxVersionProblem, templateTag } from '../src/kit.ts';
+import { CLAUDE_KIT, sbxVersionProblem, templateTag } from '../src/kit.ts';
 
 test('offline lifecycle; preserve argv and status; invalid ids, absent VMs and full workers fail closed', async t => {
   const dir = await realpath(await mkdtemp(join(tmpdir(),'factory-sbx-'))); t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -218,7 +218,16 @@ test('a kit mixin is passed as --kit, a failed build names it, and only hosts th
 
     if (a[0] === 'list') return { code: 0, output: '[]' };
 
-    if (a[0] === 'policy' && a[1] === 'ls') return { code: 0, output: JSON.stringify({ rules: [deny, ...(created ? [{ id: 'kit', scope: 'sandbox', resource_type: 'network', decision: 'allow', resources: kitHosts }, ...(allowed ? [{ id: 'allowed', scope: 'sandbox', resource_type: 'network', decision: 'allow', resources: allowed }] : []), { id: 'other', scope: 'global', resource_type: 'network', decision: 'deny' }] : [])] }) };
+    if (a[0] === 'policy' && a[1] === 'ls' && a[2] === '--json') return { code: 0, output: JSON.stringify({ rules: [deny] }) };
+
+    if (a[0] === 'policy' && a[1] === 'ls') {
+      const scope = `sandbox:${a[2]}`;
+      const kitRule = { id: 'kit', scope, resource_type: 'network', decision: 'allow', resources: kitHosts.split(',').map(h => h.includes('.example') || h === 'registry.npmjs.org' ? h : `${h}:443`) };
+      const global = { id: 'global', scope: 'global', resource_type: 'network', decision: 'allow', resources: ['stray.example'] };
+      const elsewhere = { id: 'elsewhere', scope: 'sandbox:fx-other', resource_type: 'network', decision: 'allow', resources: ['neighbour.example'] };
+
+      return { code: 0, output: JSON.stringify({ rules: [deny, global, elsewhere, ...(created ? [kitRule, ...(allowed ? [{ id: 'allowed', scope, resource_type: 'network', decision: 'allow', resources: allowed.split(',') }] : [])] : [])] }) };
+    }
 
     if (a[0] === 'create') { if (broken) return { code: 1, output: 'build failed' };
 
@@ -238,8 +247,12 @@ test('a kit mixin is passed as --kit, a failed build names it, and only hosts th
   await s.create('2-a', dir, 'k:1', false, [], [], undefined, ['x.example'], [], known);
 
   created = false; kitHosts = 'api.anthropic.com,evil.example,worse.example';
-  await assert.rejects(s.create('3-a', dir, 'k:1', false, [], [], undefined, [], [], known), /allows evil\.example, worse\.example in fx-3-a/);
+  await assert.rejects(s.create('3-a', dir, 'k:1', false, [], [], undefined, [], [], known), /The kit k:1 opens evil\.example, worse\.example in fx-3-a, which Flowline was not told about\. If you trust them, add them to `sandbox\.allowlist` in `\.factory\/config\.json` and retry\.$/);
   assert.deepEqual(calls.at(-1), ['rm', '--force', 'fx-3-a']);
+
+  created = false; kitHosts = 'api.anthropic.com,evil.example';
+  await assert.rejects(s.create('7-a', dir, 'k:1', false, [], [], undefined, [], [], []), /opens api\.anthropic\.com, evil\.example in fx-7-a/);
+  await assert.rejects(s.create('8-a', dir, CLAUDE_KIT, false, [], [], undefined, [], [], []), /if the kit changed, update Flowline\.$/);
 
   created = false; calls.length = 0;
   await s.create('4-a', dir, 'k:1');
