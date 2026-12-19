@@ -76,7 +76,7 @@ test('staging runs stage.sh with network and the assets directory mounted writab
   };
 
   assert.equal(await stage('/w/assets-1', '/state/cache/assets-x', profile, client), '');
-  assert.deepEqual(calls, [['remove', 'assets-1'], ['create', 'assets-1', '/w/assets-1', 'docker.io/sbx/shell:1.0.3', false, [], ['/state/cache/assets-x']],
+  assert.deepEqual(calls, [['remove', 'assets-1'], ['create', 'assets-1', '/w/assets-1', 'docker.io/sbx/shell:1.0.3', false, [], ['/state/cache/assets-x'], undefined, [], [], []],
     ['bash .factory/acceptance/stage.sh', '/state/cache/assets-x'], ['remove', 'assets-1']]);
 });
 

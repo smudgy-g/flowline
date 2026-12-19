@@ -483,21 +483,22 @@ export function sandboxClient(
           if (kitHosts) {
             const known = [...allow, ...kitHosts];
 
-            const extra = [
-              ...new Set(
-                (await policyRules())
-                  .filter(
-                    (r) =>
-                      r.decision === "allow" &&
-                      r.scope !== "global" &&
-                      /^(network|http)/.test(r.resource_type) &&
-                      !rules.some((before) => before.id === r.id),
-                  )
-                  .flatMap((r) => [r.resources ?? r.resource ?? []].flat().flatMap((h) => h.split(",")))
-                  .map((h) => h.trim())
-                  .filter((h) => h && !known.includes(h)),
-              ),
-            ];
+            const added = (await policyRules())
+              .filter(
+                (r) =>
+                  r.decision === "allow" &&
+                  r.scope !== "global" &&
+                  /^(network|http)/.test(r.resource_type) &&
+                  !rules.some((before) => before.id === r.id),
+              )
+              .flatMap((r) => [r.resources ?? r.resource ?? []].flat().flatMap((h) => h.split(",")))
+              .map((h) => h.trim())
+              .filter(Boolean);
+
+            if (!offline && allow.length && !allow.some((h) => added.includes(h)))
+              throw Error(`Flowline cannot read sbx's policy rules: the hosts it just allowed in ${name} are not among the rules sbx lists as new. Update Flowline.`);
+
+            const extra = [...new Set(added.filter((h) => !known.includes(h)))];
 
             if (extra.length)
               throw Error(`The kit ${kit} allows ${extra.join(", ")} in ${name}, hosts Flowline does not know it opens: update Flowline.`);

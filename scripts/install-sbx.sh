@@ -10,7 +10,7 @@
 # On Arch the AUR package `docker-sbx-bin` installs the same tarball system-wide, if you prefer pacman to own it.
 set -euo pipefail
 
-version=0.54.1
+version=0.55.0
 prefix=${SBX_PREFIX:-$HOME/.docker/sbx}
 while [ $# -gt 0 ]; do
   case $1 in
@@ -21,11 +21,11 @@ while [ $# -gt 0 ]; do
 done
 
 case $(uname -m) in
-  x86_64) arch=amd64; digest=98ebf37efac8def632439ae54a90a8cb76bd602ec470e839779487828857aeae;;
-  aarch64|arm64) arch=arm64; digest=9b7e4788a8ef8304a2bf5c781adb0aa5b6542c6f9d6318a53bd476e1e0998bf2;;
+  x86_64) arch=amd64; digest=82ba500e0da1c139bcef077f16a31840e04b19a0e29e32de50b0fc8e55fcec04;;
+  aarch64|arm64) arch=arm64; digest=ac105f946256bc9cf3ae321962c403e120ae3d1840468d504f26d522961cd1ae;;
   *) echo "sbx ships for x86_64 and arm64 only." >&2; exit 1;;
 esac
-[ "$version" = 0.54.1 ] || digest=      # a digest is pinned per version; a different one is checked by you
+[ "$version" = 0.55.0 ] || digest=      # a digest is pinned per version; a different one is checked by you
 
 [ -e /dev/kvm ] || { echo "No /dev/kvm: sandboxes need hardware virtualisation (enable it in the BIOS; in a VM, enable nested virtualisation)." >&2; exit 1; }
 [ -r /dev/kvm ] && [ -w /dev/kvm ] || echo "Warning: /dev/kvm is not readable and writable by you. Add yourself to the kvm group, then log in again." >&2

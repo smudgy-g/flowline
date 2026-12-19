@@ -210,7 +210,7 @@ test('sbx older than the oldest tested is refused at create, read once per proce
 
 test('a kit mixin is passed as --kit, a failed build names it, and only hosts the kit adds beyond the known ones are refused, removing the sandbox', async t => {
   const dir = await realpath(await mkdtemp(join(tmpdir(),'factory-mixin-'))); t.after(()=>rm(dir,{recursive:true,force:true}));
-  const calls: string[][] = []; let created = false; let kitHosts = 'api.anthropic.com,dhi.io'; let broken = false;
+  const calls: string[][] = []; let created = false; let kitHosts = 'api.anthropic.com,dhi.io'; let broken = false; let blind = false; let allowed = '';
   const deny = { id: 'default-deny-all', scope: 'global', resource_type: 'network', decision: 'deny' };
 
   const s = sandboxClient(async a => {
@@ -218,11 +218,13 @@ test('a kit mixin is passed as --kit, a failed build names it, and only hosts th
 
     if (a[0] === 'list') return { code: 0, output: '[]' };
 
-    if (a[0] === 'policy' && a[1] === 'ls') return { code: 0, output: JSON.stringify({ rules: [deny, ...(created ? [{ id: 'kit', scope: 'sandbox', resource_type: 'network', decision: 'allow', resources: kitHosts }, { id: 'other', scope: 'global', resource_type: 'network', decision: 'deny' }] : [])] }) };
+    if (a[0] === 'policy' && a[1] === 'ls') return { code: 0, output: JSON.stringify({ rules: [deny, ...(created ? [{ id: 'kit', scope: 'sandbox', resource_type: 'network', decision: 'allow', resources: kitHosts }, ...(allowed ? [{ id: 'allowed', scope: 'sandbox', resource_type: 'network', decision: 'allow', resources: allowed }] : []), { id: 'other', scope: 'global', resource_type: 'network', decision: 'deny' }] : [])] }) };
 
     if (a[0] === 'create') { if (broken) return { code: 1, output: 'build failed' };
 
- created = true; }
+ created = true; allowed = ''; }
+
+    if (a[0] === 'policy' && a[1] === 'allow' && !blind) allowed = a[5];
 
     return { code: 0, output: '' };
   }, { kit: 'k:1', cpus: 1, memory: '1g', allowlist: ['registry.npmjs.org'], maxConcurrent: 1 }, join(dir, 'lock'));
@@ -242,6 +244,11 @@ test('a kit mixin is passed as --kit, a failed build names it, and only hosts th
   created = false; calls.length = 0;
   await s.create('4-a', dir, 'k:1');
   assert.equal(calls.filter(a => a[0] === 'policy' && a[1] === 'ls').length, 1, 'no kit host check without an expected list');
+
+  blind = true; calls.length = 0;
+  await assert.rejects(s.create('6-a', dir, 'k:1', false, [], [], undefined, [], [], known), /Flowline cannot read sbx's policy rules/);
+  assert.deepEqual(calls.at(-1), ['rm', '--force', 'fx-6-a']);
+  blind = false;
 
   broken = true;
   await assert.rejects(s.create('5-a', dir, 'k:1', false, [], [], undefined, [], ['/m/flowline-node/'], known), /Creating fx-5-a from k:1 with Flowline's mixin \/m\/flowline-node\/ failed: sbx create \(1\): build failed/);

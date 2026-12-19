@@ -42,7 +42,12 @@ cd ${root}; shift; touch boxes
 case "$1" in
 list) echo "[$(sed 's/.*/{"name":"&","status":"running"}/' boxes | paste -sd, -)]";;
 "template") [[ $2 == ls ]] && echo '[]'; true;;
-policy) [[ $2 == ls ]] && echo '{"rules":[{"id":"default-deny-all","scope":"global","resource_type":"network","decision":"deny"}]}'; true;;
+policy) if [[ $2 == ls ]]; then
+    rules='{"id":"default-deny-all","scope":"global","resource_type":"network","decision":"deny"}'
+    [[ -e allowed ]] && rules="$rules$(awk '{printf ",{\\"id\\":\\"allowed-%d\\",\\"scope\\":\\"sandbox\\",\\"resource_type\\":\\"network\\",\\"decision\\":\\"allow\\",\\"resources\\":\\"%s\\"}", NR, $0}' allowed)"
+    echo "{\\"rules\\":[$rules]}"
+  fi;
+  [[ $2 == allow ]] && echo "$6" >>allowed; true;;
 secret) [[ $2 == set-custom ]] && echo "secret $2 $4 $6" >>dispatched || echo "secret $2 $4" >>dispatched;;
 create) [[ -e nocreate && $3 == *-tester ]] && exit 1; [[ \${12} == --pull ]] && echo "create $3 \${*:17}" >>dispatched || echo "create $3 bare \${*:13}" >>dispatched; echo "$3" >>boxes;;
 exec) shift; wd=; allenv=; while [[ $1 == --env || $1 == --workdir ]]; do [[ $1 == --workdir ]] && wd=$2; [[ $1 == --env ]] && allenv="$allenv $2"; shift 2; done; box=$1; shift 6

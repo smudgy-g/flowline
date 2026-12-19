@@ -44,11 +44,13 @@ secret) [[ -e nologin ]] && echo "no secrets" || echo "anthropic          (oauth
 policy) if [[ $2 == ls ]]; then
     rules='{"id":"default-deny-all","scope":"global","resource_type":"network","decision":"deny"}'
     [[ -e created ]] && rules="$rules,{\\"id\\":\\"kit-1\\",\\"scope\\":\\"sandbox\\",\\"resource_type\\":\\"network\\",\\"decision\\":\\"allow\\",\\"resources\\":\\"api.anthropic.com,deb.debian.org,$(cat extra 2>/dev/null)\\"}"
+    [[ -e allowed ]] && rules="$rules,{\\"id\\":\\"allowed\\",\\"scope\\":\\"sandbox\\",\\"resource_type\\":\\"network\\",\\"decision\\":\\"allow\\",\\"resources\\":\\"$(cat allowed)\\"}"
     echo "{\\"rules\\":[$rules]}"
-  fi;;
-create) touch created; echo "$3" >>boxes;;
+  fi
+  [[ $2 == allow ]] && echo "$6" >allowed; true;;
+create) touch created; rm -f allowed; echo "$3" >>boxes;;
 exec) [[ -e nonode ]] && exit 1; true;;
-rm) rm -f created; grep -vxF "$3" boxes >boxes.tmp; mv boxes.tmp boxes;;
+rm) rm -f created allowed; grep -vxF "$3" boxes >boxes.tmp; mv boxes.tmp boxes;;
 esac\n`, { mode: 0o755 });
   process.env.FACTORY_PROJECT = base;
   process.env.FACTORY_STATE = join(root, "state");

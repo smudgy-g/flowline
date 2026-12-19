@@ -99,7 +99,7 @@ What the built features don't do yet, or do with a known corner. [What's not bui
 - In a stack's standard lane, the design reviewers may spend tokens before the stack tester's sandbox fails on a missing login.
 - When `flowline setup update` tries a different kit, the setup agent still runs in the project's current kit.
 - The setup agent's sandbox, from the bare kit, has no Node check under Pi: a kit without Node fails with the kit's own error.
-- Under Claude Code the setup agent works on the claude image and skips the step that tries kits (`sandbox.kit` is not used), but the proposal it writes is still tried in a sandbox of the project's own `sandbox.kit`, not the claude image: a script that works on the shell kit and not on the claude image shows only in the template build.
+- Under Claude Code the setup agent works on the claude image and skips the step that tries kits (`sandbox.kit` is not used), and the proposal it writes is tried on the claude image too.
 - Running `scripts/factory.mjs` by hand on the host offers bash there; no Flowline path does this.
 
 ## Roles and their prompts
@@ -125,14 +125,14 @@ The harness interface covers both running a role and preparing a sandbox for one
 - **Flowline's Node mixin carries glibc Node for x64 and arm64 only.** Fine on Docker's claude image (Debian); another architecture fails at `create`.
 - **Claude Code sandboxes depend on sbx's `--kit`, marked experimental in sbx 0.55.0.** A change there breaks sandbox creation under Claude Code until Flowline follows; the live test on each bump catches it. Pi does not use it.
 - **Under Pi a kit with no Node is still refused,** as before; the mixin works only on v3 kits such as `claude`, and a project's own kit may be v1 or v2.
-- **A Claude Code sandbox can reach `deb.debian.org` and `dhi.io`** beside the model's hosts, because the claude kit opens them; Flowline checks the list but does not narrow it. The check reads the rules `sbx policy ls --json` adds when the sandbox is created, and assumes their hosts are in a `resources` (or `resource`) field; it was written against the shape of the rules Flowline already reads and has not run against a real sbx.
+- **A Claude Code sandbox can reach `deb.debian.org` and `dhi.io`** beside the model's hosts, because the claude kit opens them; Flowline checks the list but does not narrow it. The check reads the rules `sbx policy ls --json` adds when the sandbox is created, and assumes their hosts are in a `resources` (or `resource`) field; it was written against the shape of the rules Flowline already reads and has not run against a real sbx, so when the hosts Flowline itself allowed do not appear among the new rules, creation stops saying Flowline cannot read them.
 - **Claude Code with an API key is untested end to end.** The proxy injects a stored key (re-check of 2026-12-19), but whether a real key then works, and which login wins when a machine has both, is unproven.
 - **Under Claude Code a non-Anthropic model is replaced by a default,** with one line saying so at the start of the step's output; a team's OpenAI or Mistral choices do not reach a Claude Code developer. A model id with no provider counts as another provider's.
 - **Claude Code's model list is Flowline's own,** kept beside the kit's pin; a model Anthropic releases between pins can still be typed in by id but is not offered.
 - **Under Claude Code a usage limit stops the step until Retry;** Anthropic fallbacks cover outages only, and the subscription's limit blocks every model at once.
 - **Claude Code's cost and turns are not recorded** in an item's history, though its JSON result carries them.
 - **Claude Code's reads are not limited to the worktree and `readable`,** as Pi's `authorizeTool` limits them; only what is mounted in the sandbox exists to read, and writes are checked by `guarded()`.
-- **The developer's sbx and Anthropic's servers cannot be pinned.** A newer sbx gets a warning, not a refusal; a break there shows first in the live test or in a failing step. The oldest sbx known to work is 0.55.0, which `scripts/install-sbx.sh` (0.54.1 by default) does not install.
+- **The developer's sbx and Anthropic's servers cannot be pinned.** A newer sbx gets a warning, not a refusal, and an `sbx --version` Flowline cannot read or parse refuses nothing; a break there shows first in the live test or in a failing step. The oldest sbx known to work is 0.55.0, which `scripts/install-sbx.sh` installs by default.
 - **The credentials check runs by hand,** on a machine with real logins, not in CI.
 - **The live test proves each harness on the happy path only;** refusals are `guarded()`'s unit tests, and how reliably agents submit is printed, not measured over many items.
 - **The early refusal of writes** (Pi's `authorizeTool` in `scripts/harnesses/pi.mjs`) is Pi's; `guarded()` in `ops.ts` is the guarantee for every harness, whatever runs it.

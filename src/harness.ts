@@ -130,6 +130,8 @@ export const claudeCodeHarness: Harness<void> = {
         spawnSync("sbx", ["--no-input", "rm", "--force", name], { stdio: "ignore" });
         await rm(empty, { recursive: true, force: true });
       }
+
+      await claudeCodeHarness.setup.logins([], async () => "");
     },
   },
 };

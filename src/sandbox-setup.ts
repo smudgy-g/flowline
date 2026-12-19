@@ -184,6 +184,12 @@ const strays = (left: string[], own: string[]) => {
     : "";
 };
 
+const createFor = (client: Sandbox, item: string, dir: string, profile: Profile, writable: string[] = []) => {
+  const { kit, mixins, kitHosts } = harness().setup;
+
+  return client.create(item, dir, harness() === piHarness ? Config.parse(profile).sandbox.kit : kit, false, [], writable, undefined, [], mixins, kitHosts);
+};
+
 /** Runs setup, check and gates in a fresh sandbox of `dir`; returns what failed, or "" when everything passed. */
 export async function tryProposal(
   dir: string,
@@ -194,7 +200,7 @@ export async function tryProposal(
   const item = basename(dir);
   const { setup, check, gates, env } = Config.parse(profile).commands;
   await client.remove(item);
-  await client.create(item, dir, Config.parse(profile).sandbox.kit);
+  await createFor(client, item, dir, profile);
 
   try {
     return (
@@ -215,7 +221,7 @@ export async function stage(
 ) {
   const item = basename(dir);
   await client.remove(item);
-  await client.create(item, dir, Config.parse(profile).sandbox.kit, false, [], [assets]);
+  await createFor(client, item, dir, profile, [assets]);
 
   try {
     return await runAll(client, item, [["bash", STAGE]], {
