@@ -150,10 +150,13 @@ async function main() {
       all: { type: "boolean" },
       team: { type: "boolean" },
       local: { type: "boolean" },
+      help: { type: "boolean", short: "h" },
     },
   });
 
   const [command, issueArg, ...rest] = positionals;
+
+  if (values.help) return usage();
 
   // `setup` is the one command that runs before a project is configured, so nothing that reads the config may be
   // imported until after it: every import below is deferred for that reason.
@@ -195,7 +198,7 @@ async function main() {
       );
   }
 
-  if (!command || command === "help" || command === "--help") return usage();
+  if (!command || command === "help") return usage();
 
   if (command === "harness")
     return (await import("./sign-in.ts")).harnessCommand(positionals.slice(1));
