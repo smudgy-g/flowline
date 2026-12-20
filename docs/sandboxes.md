@@ -4,10 +4,11 @@ What we found running Docker Sandboxes (`sbx`) for Flowline: where it runs, what
 
 ## Support
 
-Docker's [installation requirements](https://docs.docker.com/ai/sandboxes/install/) list Ubuntu 24.04 or later for Linux, Apple-silicon macOS and Windows 11. Two hosts were used:
+Docker's [installation requirements](https://docs.docker.com/ai/sandboxes/install/) list Ubuntu 24.04 or later for Linux, Apple-silicon macOS and Windows 11. Three hosts were used:
 
 - **A disposable Ubuntu 24.04.5 guest** (QEMU with KVM, 4 vCPUs, 4 GiB RAM), sbx 0.54.1. The first `apt-get install docker-sbx` failed with 404s on Ubuntu dependencies; `apt-get -o Acquire::ForceIPv4=true -o Acquire::Retries=2 -o APT::Update::Error-Mode=any update` and a second install worked. A fresh worker needs `sbx policy init deny-all` before the first `create`. Without a keychain, login warns that secrets are stored with file permissions only.
 - **The development laptop, running Omarchy.** Docker does not support this OS. `sbx` (0.54.1, then 0.55.0) runs on it and Flowline uses it there day to day, but nothing seen on it is evidence about a supported host.
+- **An Apple-silicon Mac** (macOS 26.6.2, 8 cores, 16 GB RAM), sbx 0.57.0 from Docker's Homebrew tap, Node 22.19.0 ([below](#behaviour-checked-on-macos)).
 
 ## Behaviour checked on Ubuntu
 
@@ -16,7 +17,19 @@ Docker's [installation requirements](https://docs.docker.com/ai/sandboxes/instal
 - **Mount:** the sandbox sees the workspace at the host's absolute path; files the agent (UID 1000) creates appear as the host user's.
 - **Services:** nested Docker and Compose work: a Node HTTP fixture and a Playwright/Chromium container in the same sandbox ran a browser check against it.
 
-Timings, single samples on both hosts: a `create` that pulls its kit took 18 s to 1 min 45 s, a warm `create` 2–6 s, and `sbx exec` on a running sandbox 0.2–1.1 s.
+Timings, single samples on the two Linux hosts: a `create` that pulls its kit took 18 s to 1 min 45 s, a warm `create` 2–6 s, and `sbx exec` on a running sandbox 0.2–1.1 s.
+
+## Behaviour checked on macOS
+
+Tested 2026-12-20 on the Mac, with Flowline's own code on a throwaway project with a local bare `origin`. Flowline needed no change for macOS.
+
+- **The daemon** was already running after the install and `sbx login`; nothing had to start it.
+- **A sandbox** (shell kit `docker.io/sbx/shell:1.0.3`) is Linux on arm64. The first `create` took 37.8 s, a later one 3.3 s, and an `exec` that restarted a stopped sandbox 1.4 s. Exit codes came through, a file written by the agent (UID 1000) belonged to the Mac user (UID 501), and a write to a read-only mount was refused.
+- **Network:** an allowlisted host answered 200 and any other got 403, listed by `sbx policy log`. In a sandbox created with `--deny-network '**'` both got 403.
+- **A whole fast-lane item,** a formatting change with no dependencies, on Claude models through Pi with an Anthropic subscription: template build, plan, coder, checks in a fresh sandbox, review, offline acceptance on the pushed commit and delivery with the local tracker, with no errors, retries or blocked hosts. Both approvals were given on the board.
+- **A project secret from the keychain:** `flowline secret set` stored a dummy value with `security`. The sandbox's environment held only the placeholder, and the value was not in its environment or in files under its home, `/tmp`, `/etc` or `/run`. `https://postman-echo.com/basic-auth` answered 200 to the placeholder and 401 to a wrong login. `flowline secret rm` removed the keychain entry.
+- **Claude Code:** `pnpm run test:live` passed in 46 s ([what it covers](#claude-code-from-a-project-template)). sbx needed its own `/login`.
+- **Not tried:** the standard lane, a stack, `full` acceptance, GitHub delivery, the `flowline setup` agent steps, and a project whose setup installs a toolchain or dependencies.
 
 ## Offline acceptance
 

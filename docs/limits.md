@@ -118,7 +118,7 @@ Where a role's prompt, not code, is what holds a rule ([the audit](configurable-
 
 - A secret that is not sent as an HTTP request header — a database password, an SSH or signing key, or any credential a program uses itself — cannot be used in a sandbox: sbx's proxy only swaps header values. Tests use fake values.
 - The acceptance sandbox has no network, so it never has a project secret, whatever a declaration names.
-- Sandboxes have only been run on Linux, so no project secret has reached a sandbox on macOS or Windows.
+- Sandboxes have not been run on Windows, so no project secret has reached one there. On macOS one fast-lane item and one keychain secret have been run ([findings](sandboxes.md#behaviour-checked-on-macos)); the standard lane, a stack, `full` acceptance, GitHub delivery and the `flowline setup` agent steps have not.
 - The CI matrix runs `pnpm run check` on `ubuntu-latest` and `macos-latest` only; the Windows runner installs dependencies and probes PowerShell SecretManagement, since the suite's bash fakes cannot run there.
 - On Windows only PowerShell SecretManagement is tried; there is no DPAPI path.
 - With no credential store on the machine, the fallback file `~/.local/state/flowline/<project>/secrets.env` holds the value in plain text, protected by file permissions alone.
