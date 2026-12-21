@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flowline: mobile menu</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0b0c0e}
+a{color:#3ecf8e;text-decoration:none}a:hover{color:#6ee7b7}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #0b0c0e; color: #e8e9ec; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.6">
+  <header style="border-bottom: 1px solid #1f2227">
+    <nav aria-label="Main" style="height: 64px; padding: 0 16px; display: flex; align-items: center">
+      <a href="Main.dc.html" style="display: flex; align-items: center; gap: 10px; color: #e8e9ec">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#3ecf8e" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h10M3 12h18M11 17h10"></path></svg>
+        <span style="font-weight: 700; font-size: 17px">Flowline</span>
+      </a>
+      <button onClick="{{toggle}}" aria-expanded="{{expanded}}" aria-label="{{label}}" style="margin-left: auto; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 1px solid #30343b; border-radius: 8px; color: #e8e9ec">
+        <sc-if value="{{closed}}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></sc-if>
+        <sc-if value="{{open}}" hint-placeholder-val="{{ true }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></sc-if>
+      </button>
+    </nav>
+  </header>
+
+  <div style="padding: 56px 20px 0; text-align: center">
+    <div style="display: inline-block; padding: 4px 12px; border: 1px solid #23452f; background: #0f1d15; border-radius: 999px; font-size: 12.5px; color: #8fe3b9">Self-hosted · open source · your models</div>
+    <h1 style="margin: 20px 0 0; font-size: 38px; line-height: 1.08; letter-spacing: -0.03em">Work items in. Reviewed, tested pull requests out.</h1>
+    <p style="margin: 16px 0 0; font-size: 16px; color: #a8aeb6">Agents plan, code, review and test each work item in its own sandbox. You approve the plan and the outcome.</p>
+  </div>
+
+  <sc-if value="{{open}}" hint-placeholder-val="{{ true }}">
+    <div style="position: absolute; top: 65px; left: 0; right: 0; bottom: 0; background: rgba(5,6,7,0.6)"></div>
+    <div style="position: absolute; top: 65px; left: 0; right: 0; display: flex; flex-direction: column; gap: 4px; padding: 8px 16px 20px; background: #0b0c0e; border-bottom: 1px solid #1f2227">
+      <a href="HowItWorks.dc.html" style="display: flex; align-items: center; min-height: 48px; padding: 0 12px; border-radius: 8px; font-size: 17px; font-weight: 500; color: #b4b9c0">How it works</a>
+      <a href="GettingStarted.dc.html" style="display: flex; align-items: center; min-height: 48px; padding: 0 12px; border-radius: 8px; font-size: 17px; font-weight: 500; color: #b4b9c0">Getting started</a>
+      <a href="Setup.dc.html" style="display: flex; align-items: center; min-height: 48px; padding: 0 12px; border-radius: 8px; font-size: 17px; font-weight: 500; color: #b4b9c0">Docs</a>
+      <div style="display: flex; gap: 10px; margin-top: 12px">
+        <a href="https://github.com/smudgy-g/flowline" style="flex: 1; display: flex; align-items: center; justify-content: center; height: 48px; border: 1px solid #30343b; border-radius: 10px; color: #e8e9ec; font-size: 15px">GitHub</a>
+        <a href="GettingStarted.dc.html" style="flex: 1; display: flex; align-items: center; justify-content: center; height: 48px; background: #3ecf8e; border-radius: 10px; color: #06281a; font-size: 15px; font-weight: 600">Get started</a>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { open: true }; }
+  renderVals() {
+    const o = this.state.open;
+    return { open: o, closed: !o, expanded: o ? 'true' : 'false', label: o ? 'Close menu' : 'Open menu', toggle: () => this.setState({ open: !o }) };
+  }
+}
+</script>
+</body>
+</html>

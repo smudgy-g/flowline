@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flowline: landing page</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0b0c0e}
+a{color:#3ecf8e;text-decoration:none}a:hover{color:#6ee7b7}
+code,pre{font-family:'JetBrains Mono',monospace}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.g5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:48px;align-items:center}
+@media (max-width:900px){.g3,.g2{grid-template-columns:minmax(0,1fr)}.g5{grid-template-columns:repeat(2,minmax(0,1fr))}.navlinks{display:none}}
+.menubtn,.mobilemenu{display:none}
+@media (max-width:900px){.menubtn{display:inline-flex}.mobilemenu{display:flex}.hidesm{display:none!important}}
+</style>
+</helmet>
+<div style="background: #0b0c0e; color: #e8e9ec; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.6">
+
+<header style="position: sticky; top: 0; z-index: 5; background: rgba(11,12,14,0.92); border-bottom: 1px solid #1f2227">
+  <nav aria-label="Main" style="max-width: 1200px; margin: 0 auto; padding: 0 24px; height: 64px; display: flex; align-items: center; gap: 32px">
+    <a href="Main.dc.html" style="display: flex; align-items: center; gap: 10px; color: #e8e9ec">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#3ecf8e" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h10M3 12h18M11 17h10"></path></svg>
+      <span style="font-weight: 700; font-size: 17px">Flowline</span>
+    </a>
+    <div class="navlinks" style="display: flex; gap: 24px; font-size: 14px">
+      <a href="HowItWorks.dc.html" style="color: #b4b9c0">How it works</a>
+      <a href="GettingStarted.dc.html" style="color: #b4b9c0">Getting started</a>
+      <a href="Setup.dc.html" style="color: #b4b9c0">Docs</a>
+    </div>
+    <div class="hidesm" style="margin-left: auto; display: flex; gap: 10px">
+      <a href="https://github.com/smudgy-g/flowline" style="display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border: 1px solid #30343b; border-radius: 8px; color: #e8e9ec; font-size: 14px">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 19c-4 1.5-4-2-6-2.5M15 21v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12 12 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"></path></svg>GitHub
+      </a>
+      <a href="GettingStarted.dc.html" style="display: inline-flex; align-items: center; height: 38px; padding: 0 16px; background: #3ecf8e; border-radius: 8px; color: #06281a; font-size: 14px; font-weight: 600">Get started</a>
+    </div>
+    <button class="menubtn" onClick="{{toggleMenu}}" aria-expanded="{{menuExpanded}}" aria-controls="mobile-menu" aria-label="{{menuLabel}}" style="margin-left: auto; width: 44px; height: 44px; align-items: center; justify-content: center; background: transparent; border: 1px solid #30343b; border-radius: 8px; color: #e8e9ec; cursor: pointer">
+      <sc-if value="{{menuClosed}}" hint-placeholder-val="{{ true }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></sc-if>
+      <sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></sc-if>
+    </button>
+  </nav>
+  <sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}">
+    <div id="mobile-menu" class="mobilemenu" style="flex-direction: column; gap: 4px; padding: 8px 16px 20px; border-top: 1px solid #1f2227; background: #0b0c0e">
+      <a href="HowItWorks.dc.html" style="display: flex; align-items: center; min-height: 48px; padding: 0 12px; border-radius: 8px; font-size: 17px; color: #b4b9c0; font-weight: 500; background: transparent">How it works</a>
+      <a href="GettingStarted.dc.html" style="display: flex; align-items: center; min-height: 48px; padding: 0 12px; border-radius: 8px; font-size: 17px; color: #b4b9c0; font-weight: 500; background: transparent">Getting started</a>
+      <a href="Setup.dc.html" style="display: flex; align-items: center; min-height: 48px; padding: 0 12px; border-radius: 8px; font-size: 17px; color: #b4b9c0; font-weight: 500; background: transparent">Docs</a>
+      <div style="display: flex; gap: 10px; margin-top: 12px">
+        <a href="https://github.com/smudgy-g/flowline" style="flex: 1; display: flex; align-items: center; justify-content: center; height: 48px; border: 1px solid #30343b; border-radius: 10px; color: #e8e9ec; font-size: 15px">GitHub</a>
+        <a href="GettingStarted.dc.html" style="flex: 1; display: flex; align-items: center; justify-content: center; height: 48px; background: #3ecf8e; border-radius: 10px; color: #06281a; font-size: 15px; font-weight: 600">Get started</a>
+      </div>
+    </div>
+  </sc-if>
+</header>
+
+<section style="max-width: 1200px; margin: 0 auto; padding: 112px 24px 72px; text-align: center">
+  <div style="display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; border: 1px solid #23452f; background: #0f1d15; border-radius: 999px; font-size: 13px; color: #8fe3b9">Self-hosted · open source · your models</div>
+  <h1 style="margin: 24px auto 0; max-width: 900px; font-size: 64px; line-height: 1.05; letter-spacing: -0.03em; font-weight: 700">Work items in. Reviewed, tested pull requests out.</h1>
+  <p style="margin: 24px auto 0; max-width: 680px; font-size: 19px; color: #a8aeb6">Flowline is a software factory for your repository. Agents plan, code, review and test each work item in its own sandbox. You approve the plan and the outcome. Flowline never merges.</p>
+  <div style="margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px">
+    <a href="GettingStarted.dc.html" style="display: inline-flex; align-items: center; height: 48px; padding: 0 22px; background: #3ecf8e; border-radius: 10px; color: #06281a; font-weight: 600">Get started</a>
+    <a href="HowItWorks.dc.html" style="display: inline-flex; align-items: center; height: 48px; padding: 0 22px; border: 1px solid #30343b; border-radius: 10px; color: #e8e9ec; font-weight: 500">See how it works</a>
+  </div>
+  <div style="margin: 32px auto 0; display: inline-flex; align-items: center; gap: 14px; padding: 12px 18px; background: #121418; border: 1px solid #23262c; border-radius: 10px; font-family: 'JetBrains Mono', monospace; font-size: 14px">
+    <span style="color: #5d636b">$</span><span>npm i -g flowline &amp;&amp; flowline setup</span>
+  </div>
+</section>
+
+<section aria-label="The pipeline" style="max-width: 1200px; margin: 0 auto; padding: 0 24px 96px">
+  <div style="background: #101215; border: 1px solid #1f2227; border-radius: 16px; padding: 32px">
+    <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 13px; color: #8a9099; margin-bottom: 20px">
+      <span style="font-family: 'JetBrains Mono', monospace">smudgy-g/your-project → main</span><span>One work item, start to finish</span>
+    </div>
+    <div class="g5">
+      <sc-for list="{{stages}}" as="s" hint-placeholder-count="5">
+        <div style="background: #15171b; border: 1px solid {{s.border}}; border-radius: 12px; padding: 18px">
+          <div style="display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; color: {{s.color}}">
+            <span style="width: 8px; height: 8px; border-radius: 50%; background: {{s.color}}"></span>{{s.name}}
+          </div>
+          <p style="margin: 10px 0 0; font-size: 13.5px; line-height: 1.5; color: #a8aeb6">{{s.text}}</p>
+        </div>
+      </sc-for>
+    </div>
+    <p style="margin: 20px 0 0; font-size: 13.5px; color: #8a9099">Amber marks the human gates. Nothing ships until you have approved the plan and the outcome.</p>
+  </div>
+</section>
+
+<section style="border-top: 1px solid #1f2227; padding: 96px 24px">
+  <div style="max-width: 1200px; margin: 0 auto">
+    <h2 style="margin: 0; font-size: 38px; letter-spacing: -0.02em; line-height: 1.15">Built on three principles</h2>
+    <div class="g3" style="margin-top: 40px">
+      <div style="padding: 28px; background: #101215; border: 1px solid #1f2227; border-radius: 14px">
+        <h3 style="margin: 0; font-size: 19px">Small pull requests</h3>
+        <p style="margin: 10px 0 0; color: #a8aeb6; font-size: 15px">Each work item is about one 400-line PR. Bigger work becomes a stack of items, and an item the planner thinks is too big is split for you.</p>
+      </div>
+      <div style="padding: 28px; background: #101215; border: 1px solid #1f2227; border-radius: 14px">
+        <h3 style="margin: 0; font-size: 19px">You define the work</h3>
+        <p style="margin: 10px 0 0; color: #a8aeb6; font-size: 15px">A work item is a small spec: why, outcome and acceptance criteria. The factory builds considered work. It never invents requirements from a vague request.</p>
+      </div>
+      <div style="padding: 28px; background: #101215; border: 1px solid #1f2227; border-radius: 14px">
+        <h3 style="margin: 0; font-size: 19px">A safe floor</h3>
+        <p style="margin: 10px 0 0; color: #a8aeb6; font-size: 15px">Opinionated defaults you can shape per project, on top of rules that never change. Every departure from the default shows on the card and the PR.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section style="border-top: 1px solid #1f2227; padding: 96px 24px">
+  <div class="g2" style="max-width: 1200px; margin: 0 auto">
+    <div>
+      <h2 style="margin: 0; font-size: 38px; letter-spacing: -0.02em; line-height: 1.15">Agent code never runs on your machine</h2>
+      <p style="margin: 16px 0 0; color: #a8aeb6; font-size: 17px">Every work item gets its own Docker Sandbox, a microVM with its own kernel. The board, git and your credentials stay on the host.</p>
+    </div>
+    <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 14px">
+      <sc-for list="{{safety}}" as="r" hint-placeholder-count="5">
+        <li style="display: flex; gap: 14px; padding: 16px 18px; background: #101215; border: 1px solid #1f2227; border-radius: 12px; font-size: 15px">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3ecf8e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 2px"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"></path><path d="M9 12l2 2 4-4"></path></svg>
+          <span>{{r}}</span>
+        </li>
+      </sc-for>
+    </ul>
+  </div>
+</section>
+
+<section style="border-top: 1px solid #1f2227; padding: 96px 24px">
+  <div style="max-width: 1200px; margin: 0 auto">
+    <h2 style="margin: 0; font-size: 38px; letter-spacing: -0.02em; line-height: 1.15">Fits the tools you already use</h2>
+    <div class="g3" style="margin-top: 40px">
+      <div style="padding: 28px; border: 1px solid #1f2227; border-radius: 14px">
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #3ecf8e">tracker</div>
+        <h3 style="margin: 8px 0 0; font-size: 19px">Markdown, GitHub or yours</h3>
+        <p style="margin: 10px 0 0; color: #a8aeb6; font-size: 15px">Keep work items as Markdown in the repo, use GitHub issues, or plug in Jira with a small adapter.</p>
+      </div>
+      <div style="padding: 28px; border: 1px solid #1f2227; border-radius: 14px">
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #3ecf8e">models</div>
+        <h3 style="margin: 8px 0 0; font-size: 19px">A model per role</h3>
+        <p style="margin: 10px 0 0; color: #a8aeb6; font-size: 15px">Pick the planner, coder, reviewer and tester models separately, with fallbacks. Switch one while a run waits.</p>
+      </div>
+      <div style="padding: 28px; border: 1px solid #1f2227; border-radius: 14px">
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #3ecf8e">mcp</div>
+        <h3 style="margin: 8px 0 0; font-size: 19px">Your agent files the work</h3>
+        <p style="margin: 10px 0 0; color: #a8aeb6; font-size: 15px">The MCP server lets Claude Code or any agent read the project's docs, draft ready work items and follow their runs.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section style="padding: 0 24px 112px">
+  <div style="max-width: 1200px; margin: 0 auto; padding: 56px; background: #0f1d15; border: 1px solid #23452f; border-radius: 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 24px">
+    <div style="flex: 1 1 420px">
+      <h2 style="margin: 0; font-size: 34px; letter-spacing: -0.02em; line-height: 1.15">Run your first work item today</h2>
+      <p style="margin: 12px 0 0; color: #a8c9b6; font-size: 17px">Set up the host once, then one command per project.</p>
+    </div>
+    <a href="GettingStarted.dc.html" style="display: inline-flex; align-items: center; height: 48px; padding: 0 22px; background: #3ecf8e; border-radius: 10px; color: #06281a; font-weight: 600">Get started</a>
+  </div>
+</section>
+
+<footer style="border-top: 1px solid #1f2227; padding: 56px 24px 32px; font-size: 14px; color: #8a9099">
+  <div style="max-width: 1200px; margin: 0 auto">
+    <div style="display: flex; flex-wrap: wrap; gap: 40px 64px">
+      <div style="flex: 1 1 260px; max-width: 320px">
+        <a href="Main.dc.html" style="display: flex; align-items: center; gap: 10px; color: #e8e9ec">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3ecf8e" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h10M3 12h18M11 17h10"></path></svg>
+          <span style="font-weight: 700; font-size: 16px">Flowline</span>
+        </a>
+        <p style="margin: 12px 0 0; color: #8a9099; line-height: 1.6">A self-hosted software factory. Work items in, reviewed and tested pull requests out.</p>
+      </div>
+      <nav aria-label="Product" style="display: flex; flex-direction: column; gap: 10px; min-width: 150px">
+        <div style="font-size: 13px; font-weight: 600; color: #e8e9ec">Product</div>
+        <a href="HowItWorks.dc.html" style="color: #a8aeb6">How it works</a>
+        <a href="GettingStarted.dc.html" style="color: #a8aeb6">Getting started</a>
+        <a href="Setup.dc.html" style="color: #a8aeb6">Docs</a>
+      </nav>
+      <nav aria-label="GitHub" style="display: flex; flex-direction: column; gap: 10px; min-width: 150px">
+        <div style="font-size: 13px; font-weight: 600; color: #e8e9ec">GitHub</div>
+        <a href="https://github.com/smudgy-g/flowline" style="color: #a8aeb6">Source code</a>
+        <a href="https://github.com/smudgy-g/flowline/releases" style="color: #a8aeb6">Releases</a>
+        <a href="https://github.com/smudgy-g/flowline/blob/main/docs/roadmap.md" style="color: #a8aeb6">Roadmap</a>
+        <a href="https://github.com/smudgy-g/flowline/blob/main/docs/contributing.md" style="color: #a8aeb6">Contributing</a>
+      </nav>
+      <nav aria-label="Support" style="display: flex; flex-direction: column; gap: 10px; min-width: 150px">
+        <div style="font-size: 13px; font-weight: 600; color: #e8e9ec">Support</div>
+        <a href="https://github.com/smudgy-g/flowline/issues/new" style="color: #a8aeb6">Report an issue</a>
+        <a href="https://github.com/smudgy-g/flowline/issues" style="color: #a8aeb6">Open issues</a>
+        <a href="https://github.com/smudgy-g/flowline/blob/main/docs/limits.md" style="color: #a8aeb6">Known limits</a>
+      </nav>
+    </div>
+    <div style="margin-top: 48px; padding-top: 24px; border-top: 1px solid #1f2227; display: flex; flex-wrap: wrap; align-items: center; gap: 16px">
+      <span>© 2025 Flowline</span>
+      <a href="https://github.com/smudgy-g/flowline/issues/new" style="margin-left: auto; display: inline-flex; align-items: center; height: 36px; padding: 0 12px; border: 1px solid #30343b; border-radius: 8px; color: #e8e9ec; font-size: 13px">Report an issue</a>
+      <a href="https://github.com/smudgy-g/flowline" aria-label="Flowline on GitHub" style="display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 1px solid #30343b; border-radius: 8px; color: #e8e9ec"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 19c-4 1.5-4-2-6-2.5M15 21v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12 12 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"></path></svg></a>
+    </div>
+  </div>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":3290}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const g = { color: '#3ecf8e', border: '#1f2227' };
+    const a = { color: '#f5b544', border: '#5a4418' };
+    return {
+      menuOpen: !!(this.state && this.state.menu), menuClosed: !(this.state && this.state.menu), menuExpanded: (this.state && this.state.menu) ? 'true' : 'false', menuLabel: (this.state && this.state.menu) ? 'Close menu' : 'Open menu', toggleMenu: () => this.setState({ menu: !(this.state && this.state.menu) }),
+      stages: [
+        { name: 'Intake', text: 'A work item or a stack: why, outcome, acceptance criteria.', ...g },
+        { name: 'Plan', text: 'The planner checks the plan and asks you questions. You approve it.', ...a },
+        { name: 'Build', text: 'The coder works in a sandbox until your project checks pass.', ...g },
+        { name: 'Review', text: 'Independent cold review, then you approve the outcome.', ...a },
+        { name: 'Ship', text: 'Black-box acceptance on the pushed commit, then a draft PR.', ...g }
+      ],
+      safety: [
+        'Credentials never enter a sandbox. A proxy swaps them in on the way out.',
+        'Build sandboxes reach only the hosts you allow. Acceptance runs with no network.',
+        'Config is read from the base branch, so a work item cannot change its own pipeline.',
+        'Each agent writes only inside its scope. Protected paths are blocked.',
+        'Flowline never merges. The card and the PR say honestly what ran.'
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>
