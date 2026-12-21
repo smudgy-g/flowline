@@ -1,5 +1,5 @@
 ---
-title: "Fill in `.factory/config.json`"
+title: "Fill in .factory/config.json"
 sidebar:
   order: 2
 ---
