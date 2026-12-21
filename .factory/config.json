@@ -21,24 +21,71 @@
     "kit": "docker.io/sbx/shell:1.0.3",
     "cpus": 2,
     "memory": "2g",
-    "allowlist": [],
-    "maxConcurrent": 1
+    "allowlist": [
+      "nodejs.org",
+      "registry.npmjs.org",
+      "mcr.microsoft.com",
+      "westeurope.data.mcr.microsoft.com"
+    ],
+    "maxConcurrent": 2
   },
   "commands": {
     "changedCode": [
       "**/*"
     ],
-    "setup": [],
+    "setup": [
+      [
+        "bash",
+        ".factory/sandbox-setup.sh"
+      ]
+    ],
     "autofix": [],
-    "check": [],
+    "check": [
+      [
+        "pnpm",
+        "run",
+        "lint"
+      ],
+      [
+        "pnpm",
+        "exec",
+        "tsc",
+        "-p",
+        "tsconfig.check.json"
+      ]
+    ],
     "gates": [
       [
-        "echo",
-        "set commands.gates in .factory/config.json"
+        "pnpm",
+        "run",
+        "check"
+      ],
+      [
+        "bash",
+        "-c",
+        "test ! -d website || { pnpm --dir website install --frozen-lockfile --store-dir \"$HOME/.pnpm-store\" && pnpm --dir website build; }"
       ]
     ],
     "env": {
-      "CI": "true"
-    }
+      "CI": "true",
+      "GIT_AUTHOR_NAME": "flowline-ci",
+      "GIT_AUTHOR_EMAIL": "flowline-ci@example.com",
+      "GIT_COMMITTER_NAME": "flowline-ci",
+      "GIT_COMMITTER_EMAIL": "flowline-ci@example.com",
+      "PATH": "/home/agent/node/bin:/home/agent/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    },
+    "preview": [
+      "pnpm",
+      "--dir",
+      "website",
+      "dev",
+      "--host",
+      "0.0.0.0",
+      "--port",
+      "4321"
+    ]
+  },
+  "acceptance": {
+    "assets": ".factory/assets"
   }
 }

@@ -1,0 +1,258 @@
+# The project's building blocks, for Flowline's planner, coder and reviewers to reuse. Update it only when adding,
+# retiring or materially reshaping a primitive, not to reword a summary for ordinary work. Flowline applies the
+# changes a plan proposes when the work is delivered; retired entries move to retired/primitives.yaml.
+version: 1
+
+groups:
+  - id: foundation
+    name: Configuration and state
+  - id: sandboxes
+    name: Sandboxes and git
+  - id: agents
+    name: Agents and roles
+  - id: workflow
+    name: Workflow and runs
+  - id: integrations
+    name: Trackers, CLI and docs
+  - id: testing
+    name: Test helpers
+
+primitives:
+  - id: config
+    group: foundation
+    name: Config and roots
+    summary: The three roots (installRoot, projectRoot, stateRoot) and the zod-validated .factory/config.json as `config`, plus this machine's settings (harness, models, editor). Import from here for any path or setting.
+    code:
+      - src/config.ts
+    docs:
+      - docs/config.md
+      - docs/internals.md
+    adrs: []
+    not: reading .factory/config.json or settings.json by hand, or building state paths from os.homedir()
+
+  - id: item-records
+    group: foundation
+    name: Item records paths
+    summary: Where an item's records live under the state root (historyDir, historyFile, checksLog, checkDir, stackDir, frictionFile with readFriction/updateFriction); outside every sandbox mount.
+    code:
+      - src/ops.ts
+    docs:
+      - docs/internals.md
+    adrs: []
+    not: writing records into the worktree, where a sandbox could change them
+
+  - id: secrets
+    group: foundation
+    name: Project secrets and credential store
+    summary: Reading, setting, listing and removing a project's declared secrets on this machine, through the detected OS credential store or the state's secrets.env; values never reach a sandbox.
+    code:
+      - src/secrets.ts
+      - src/credential-store.ts
+      - scripts/flowline-secret.mjs
+    docs:
+      - docs/config.md
+    adrs: []
+    not: turning a secret into a sandbox placeholder (use projectSecretArgs in src/sandbox.ts)
+
+  - id: sandbox-client
+    group: sandboxes
+    name: Sandbox client
+    summary: Every `sbx` call (create, exec, stop, rm, policy, secrets) with admission under sandbox.maxConcurrent, read-only mounts, model and project secret args and stale-sandbox pruning. Takes an injectable CLI runner for tests.
+    code:
+      - src/sandbox.ts
+    docs:
+      - docs/internals.md
+      - docs/sandboxes.md
+    adrs: []
+    not: spawning `sbx` directly with child_process
+
+  - id: kit-pins
+    group: sandboxes
+    name: Kit and sbx pins
+    summary: The pinned kits (SHELL_KIT, CLAUDE_KIT and its hosts and models), the sbx versions tested, kit pinning and the template tag hash.
+    code:
+      - src/kit.ts
+      - kits/
+    docs:
+      - docs/contributing.md
+    adrs: []
+
+  - id: project-commands
+    group: sandboxes
+    name: Project commands runner
+    summary: Runs the configured commands (setup, autofix, check, gates) inside an item's sandbox with commands.env, expanding {changedCode}; usingSandbox holds and quiesces the sandbox around host reads.
+    code:
+      - src/project-commands.ts
+    docs:
+      - docs/config.md
+    adrs: []
+    not: running project code on the host
+
+  - id: worktree-git
+    group: sandboxes
+    name: Host-side git
+    summary: The git environment for host git calls on a task worktree, pinned to the checkout's own registration with hooks and fsmonitor off, promptless git, git error hints and detecting credentials in remote URLs.
+    code:
+      - src/worktree-git.ts
+    docs:
+      - docs/internals.md
+    adrs: []
+    not: plain `git` with the worktree's own .git, which a sandbox can plant
+
+  - id: write-scope-guard
+    group: sandboxes
+    name: Write-scope guard
+    summary: guarded() snapshots the worktree around an agent step and fails the step when its role changed files outside its write scope, or any symlink.
+    code:
+      - src/ops.ts
+    docs:
+      - docs/internals.md
+    adrs: []
+
+  - id: roles
+    group: agents
+    name: Role declarations
+    summary: The five roles (planner, review, coder, tester, setup) as data, each with its tools, write scope, model and skills.
+    code:
+      - src/roles.ts
+    docs:
+      - docs/internals.md
+    adrs: []
+    not: checking a role name inline to decide what it may do
+
+  - id: harness
+    group: agents
+    name: Harness interface
+    summary: The run and setup halves of an agent harness, with Pi and Claude Code behind it; harness() picks the configured one. Adapters in scripts/harnesses/ run inside the sandbox; a new behaviour goes to every harness.
+    code:
+      - src/harness.ts
+      - scripts/harnesses/
+      - scripts/factory.mjs
+      - scripts/role-tools.mjs
+    docs:
+      - docs/internals.md
+    adrs: []
+    not: calling pi or claude directly from a step (use pi() in src/ops.ts)
+
+  - id: submissions
+    group: agents
+    name: Agent submissions
+    summary: The zod schemas for what an agent hands back (review, check) and validateSubmission; the agent pipes JSON to dist/submit.js instead of the host parsing prose.
+    code:
+      - src/submit.ts
+    docs:
+      - docs/internals.md
+    adrs: []
+    not: regex-parsing a structured result out of an agent's reply
+
+  - id: rules
+    group: workflow
+    name: Pure rules
+    summary: Pure functions with no side effects, such as naming, prompts, review and plan parsing, PR bodies, change size, acceptance levels and regression selection. New pure logic goes here, tested in test/rules.test.ts.
+    code:
+      - src/rules.ts
+    docs:
+      - docs/internals.md
+    adrs: []
+    not: anything touching git, sbx, files or the tracker (that goes in src/ops.ts)
+
+  - id: work-item-format
+    group: workflow
+    name: Work item format
+    summary: The work item's and stack's Markdown shape (SECTIONS, WorkItem, Stack), parsing with parseWorkItem and parseStack, readiness, laneOf and the item template.
+    code:
+      - src/rules.ts
+    docs:
+      - WORKFLOW.md
+      - docs/config.md
+    adrs: []
+
+  - id: factory-docs
+    group: workflow
+    name: Factory docs catalog
+    summary: Schemas and parsers for the ADRs, primitives.yaml and context.yaml and their retired files (parsePrimitives, parseTerms, CatalogChange, TermChange, validChanges), and applyChanges, which writes the confirmed changes on delivery.
+    code:
+      - src/rules.ts
+      - src/ops.ts
+    docs:
+      - docs/internals.md
+    adrs: []
+
+  - id: side-effects
+    group: workflow
+    name: Lane side effects (Ops)
+    summary: The Ops and StackOps interfaces are the seam between the steps and the world; realOps and realStackOps implement them (git, tracker, worktrees, sandboxes, agents). Tests pass fakes of the same type.
+    code:
+      - src/ops.ts
+    docs:
+      - docs/internals.md
+    adrs: []
+    not: a step importing sbx, git or the tracker directly
+
+  - id: step-runner
+    group: workflow
+    name: Step runner
+    summary: Walks steps/lane.yaml and steps/stack.yaml with zod-checked inputs, outputs, resume and suspend payloads, loop stop conditions, owners and heartbeats, stored through RunStore (libSQL). Steps are made with guardedStep, which turns errors into waits.
+    code:
+      - src/runner.ts
+      - steps/
+    docs:
+      - docs/internals.md
+      - docs/configurable-pipeline.md
+    adrs: []
+    not: a workflow engine or a step that is not idempotent on resume
+
+  - id: runs
+    group: workflow
+    name: Runs interface
+    summary: The one interface the CLI, board and MCP server share to start, resume, restart, list, view and forget runs.
+    code:
+      - src/runs.ts
+    docs:
+      - docs/internals.md
+    adrs: []
+    not: driving the runner or factory.db directly from a front end
+
+  - id: tracker
+    group: integrations
+    name: Tracker client
+    summary: Calls the configured tracker adapter's verbs (read, claim, comment, create, section, deliver and the rest) and validates replies; local and github adapters ship in trackers/.
+    code:
+      - src/tracker.ts
+      - trackers/
+    docs:
+      - docs/tracker.md
+    adrs: []
+    not: calling gh for item or PR work
+
+  - id: setup-agent
+    group: integrations
+    name: Setup agent proposals
+    summary: Runs the setup agent on a setup checkout (withSetupCheckout), merges its proposal, tries it in a sandbox (tryProposal, trySetup), and reports freshness for `flowline setup update`.
+    code:
+      - src/sandbox-setup.ts
+    docs:
+      - docs/setup.md
+    adrs: []
+
+  - id: cli-ui
+    group: integrations
+    name: Terminal UI
+    summary: Every CLI prompt and line of output (intro, working, ok, fail, warn, note, yesNo, choose, writeOrView), respecting --yes and non-interactive runs.
+    code:
+      - src/ui.ts
+    docs: []
+    adrs: []
+    not: console.log or @clack/prompts directly in a command
+
+  - id: test-fakes
+    group: testing
+    name: Test profile and fakes
+    summary: test/workflow-profile.ts sets up a throwaway project and state root for workflow tests; test/fake-agent.ts reads a fake reply's submission; FACTORY_PI swaps Pi for a stand-in.
+    code:
+      - test/workflow-profile.ts
+      - test/fake-agent.ts
+    docs:
+      - docs/internals.md
+    adrs: []
+    not: tests that touch real sbx, a real login or the developer's own state (use test:live for those)

@@ -1,0 +1,126 @@
+# The project's terms, for Flowline's planner, coder and reviewers. Update it only when a term is added, its meaning
+# changes or it is retired, not to reword one. Flowline applies the changes a plan proposes when the work is
+# delivered; retired terms move to retired/context.yaml.
+version: 1
+
+terms:
+  - id: work-item
+    term: Work item
+    meaning: A small spec for one reviewable PR (Why, Outcome, Acceptance, a Lane, optionally an Implementation plan), read from the tracker. The code often calls it an issue (Issue, issueRepo, releaseIssue).
+    not: a GitHub issue specifically; with the local tracker it is a Markdown file under .factory/items/
+    adrs: []
+
+  - id: lane
+    term: Lane
+    meaning: The pipeline a work item runs through, fast or standard; standard adds plan reviewers and extra code reviewers. Also the name of the workflow file steps/lane.yaml.
+    adrs: []
+
+  - id: stack
+    term: Stack
+    meaning: A feature that ships as several PRs in order on its own branch, each a member with its own card, merged into the base branch as one once its final check passes. An item over the size limit can be split into one.
+    not: a stack of git branches rebased on each other
+    adrs: []
+
+  - id: run
+    term: Run
+    meaning: One work item's (or stack's) progress through its workflow file, stored as a row in factory.db with an append-only step log; its id is item-<id>.
+    adrs: []
+
+  - id: wait
+    term: Wait
+    meaning: A step suspended for a person, either an ask (an approval or question) or a stuck (an error to fix, then Retry). Errors wait instead of failing the run.
+    adrs: []
+
+  - id: send-back
+    term: Send back
+    meaning: The human's answer at a gate that returns the plan, check or outcome to the agent with a note, instead of approving it.
+    adrs: []
+
+  - id: owner
+    term: Owner
+    meaning: The process driving a run, recorded with a heartbeat while a step executes; a run whose owner's heartbeat is over 30 seconds old shows as Stopped mid-step.
+    adrs: []
+
+  - id: role
+    term: Role
+    meaning: One of planner, review, coder, tester and setup, each with its own tools, write scope, models and skills.
+    adrs: []
+
+  - id: harness
+    term: Harness
+    meaning: The agent program a role runs in, Pi or Claude Code, chosen per machine for every role.
+    adrs: []
+
+  - id: kit
+    term: Kit
+    meaning: The sandbox image carrying the project's toolchain (sandbox.kit), or a Docker Sandboxes mixin such as kits/flowline-node.
+    adrs: []
+
+  - id: template
+    term: Template
+    meaning: The project's sandbox image built from the kit with commands.setup already run, from which item, gates, tester and review sandboxes are made.
+    not: an item template (itemTemplate) or the PR template in templates/
+    adrs: []
+
+  - id: gates
+    term: Gates
+    meaning: The required checks (commands.gates) run with setup, autofix and check in a fresh sandbox no agent has touched, after every build round.
+    not: the human approval gates on the board
+    adrs: []
+
+  - id: acceptance-adapter
+    term: Acceptance adapter
+    meaning: The project's .factory/acceptance/run.sh, pinned from the base branch, that runs in a network-less sandbox against the pushed commit and prints a JSON verdict.
+    adrs: []
+
+  - id: acceptance-level
+    term: Acceptance level
+    meaning: How much acceptance a lane or item gets, full, build or off; full adds the item's own check written by the tester.
+    adrs: []
+
+  - id: item-check
+    term: Item's check
+    meaning: The check the tester writes at the full level from the item's Why, Outcome and Acceptance only, tried offline on the base branch where it must fail, and pinned by its hash.
+    not: the coder's check tool, which runs commands.autofix and commands.check
+    adrs: []
+
+  - id: regression-suite
+    term: Regression suite
+    meaning: The merged item checks under .factory/acceptance/checks/<item>/, each with a covers file; a later item runs those whose covers match its changed files.
+    adrs: []
+
+  - id: final-check
+    term: Final check
+    meaning: The acceptance run on a finished stack branch, with every merged check and, at full, the stack's own check, before the stack's PR opens.
+    adrs: []
+
+  - id: baseline
+    term: Baseline
+    meaning: The base-branch commit recorded when an item starts; acceptance inputs, ADRs and the docs catalog are read at it, and --baseline moves an item onto newer inputs.
+    adrs: []
+
+  - id: records
+    term: Records
+    meaning: An item's history, check log, friction and snapshots under the state root's items/<item>/, outside every sandbox mount and mounted read-only for agents.
+    adrs: []
+
+  - id: friction
+    term: Friction
+    meaning: What slowed an item, measured by Flowline (check rounds, blocked hosts, send-backs, wait times) or reported by agents on Friction lines; recorded, never acted on by itself.
+    adrs: []
+
+  - id: primitive
+    term: Primitive
+    meaning: An entry in .factory/docs/primitives.yaml, a building block agents reuse; plans propose adds, updates and retires, applied on delivery.
+    adrs: []
+
+  - id: setup-agent
+    term: Setup agent
+    meaning: The agent behind flowline setup sandbox, acceptance and docs, which proposes files in its own sandbox; the proposal is tried and shown before anything is written.
+    adrs: []
+
+  - id: octopus-model
+    term: Octopus model
+    meaning: The planned hosting shape, one durable actor per work item and a project-level one for the board and stacks; why runs go through RunStore.
+    not: built yet; see docs/roadmap.md
+    adrs: []
