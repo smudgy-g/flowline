@@ -15,3 +15,13 @@ How the maintainer works here, which is not how someone sending a patch has to w
 One agreed slice at a time, from its spec in `docs/specs/`. A subagent builds the slice; a second subagent then reviews the diff against the spec and reports rather than edits, before the next slice starts. The main session briefs both, reads their reports and takes decisions back to the human. Subagents run on the maintainer's Anthropic subscription, Opus unless told otherwise.
 
 Commit by path on `main`, never push, and never amend or rebase what is already pushed: several writers share this checkout. Subject is `type(scope): what changed`, lowercase, in the plain words the docs use; the body carries the reasoning and the cost accepted, since the code has no comments. When a slice is built, fold its spec into the user docs, delete the spec, and remove its entry from `docs/roadmap.md` in the same commit, or the link breaks the moment it lands.
+
+<!-- flowline:start -->
+## Flowline
+
+Work in this repository is defined as Flowline work items and run by Flowline: sandbox, checks, review and acceptance. Approvals are the developer's, on the board.
+
+When the developer asks to build, fix or plan something, draft it as a work item. With the `flowline` MCP tools connected: `read_docs` and `read_template` first, then `check_item`, and `create_item` only when the developer says so; `read_item` reads a running item, and `update_item` or `revise_plan` corrects one; never approve. Without them, write the item to a file and run `flowline check <file>`.
+
+Reuse what `.factory/docs/primitives.yaml` lists, follow the ADRs in `.factory/docs/adrs/`, and never edit `.factory/`.
+<!-- flowline:end -->
