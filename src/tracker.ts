@@ -1,4 +1,4 @@
-// The tracker adapter (docs/tracker.md): where work items come from, and where a finished change goes.
+// The tracker adapter (docs/integrations/tracker.md): where work items come from, and where a finished change goes.
 // Trusted factory code on the host, never in a sandbox and never reachable by an agent.
 import { execFile } from "node:child_process";
 import { z } from "zod";

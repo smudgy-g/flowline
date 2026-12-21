@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// GitHub tracker: issues labelled `factory` / `factory-stack` in, a draft PR out (docs/tracker.md).
+// GitHub tracker: issues labelled `factory` / `factory-stack` in, a draft PR out (docs/integrations/tracker.md).
 // Needs an authenticated `gh`. Only issues and comments by the token's owner, or FACTORY_ISSUE_AUTHORS, are trusted.
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'

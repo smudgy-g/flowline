@@ -1,4 +1,8 @@
-# Docker Sandboxes: test notes
+---
+title: "Docker Sandboxes: test notes"
+sidebar:
+  order: 1
+---
 
 What we found running Docker Sandboxes (`sbx`) for Flowline: where it runs, what offline acceptance needs, and what worked for coding agents inside a sandbox. Each finding is one sample on one machine, not a benchmark.
 
@@ -43,7 +47,7 @@ What worked: a staging sandbox with only registry access pulled the browser and 
 
 ## Coding agents inside a sandbox
 
-Tested on the laptop (sbx 0.55.0, Claude Code 2.1.335 in the `claude` kit), so these hold for that host only. Flowline runs Pi by default and Claude Code when this machine's settings say so, in its sandboxes ([below](#pi-inside-a-sandbox), [how](internals.md#how-it-works)).
+Tested on the laptop (sbx 0.55.0, Claude Code 2.1.335 in the `claude` kit), so these hold for that host only. Flowline runs Pi by default and Claude Code when this machine's settings say so, in its sandboxes ([below](#pi-inside-a-sandbox), [how](../reference/internals.md#how-it-works)).
 
 **What worked:**
 
@@ -70,7 +74,7 @@ Tested on the laptop (sbx 0.55.0, Claude Code 2.1.335 in the `claude` kit), so t
 
 ### Claude Code from a project template
 
-The harness spike (2026-12-18, the [roadmap](roadmap.md#bring-your-own-agent-harness)'s build step 3), on the laptop: sbx 0.55.0, the `claude` kit (`docker.io/sbx/claude:latest`, Claude Code 2.1.352), a Claude Pro subscription signed in as above, and a throwaway project (one module, a lint script that refuses semicolons, no secrets) under `~/.local/state`. The Flowline checkout, built, was mounted read-only at its own path, as the install is.
+The harness spike (2026-12-18, the [roadmap](../community/roadmap.md#bring-your-own-agent-harness)'s build step 3), on the laptop: sbx 0.55.0, the `claude` kit (`docker.io/sbx/claude:latest`, Claude Code 2.1.352), a Claude Pro subscription signed in as above, and a throwaway project (one module, a lint script that refuses semicolons, no secrets) under `~/.local/state`. The Flowline checkout, built, was mounted read-only at its own path, as the install is.
 
 - **The template:** `sbx create --skills off --static-mcp none claude <project> <flowline>:ro`, Node installed into the sandbox home, `sbx stop`, then `sbx --no-input template save` (18 s). `sbx create --pull never -t <template> claude …` started from it in 7 s, with Node there and `claude auth status` showing the subscription.
 - **The subscription login survives the template:** a first call (`claude -p … --model haiku`) answered in 4.5 s. The sandbox's `~/.claude/.credentials.json` still held only the `proxy-managed` placeholders, as in the stock kit, so no per-harness credential integration was needed.
@@ -82,7 +86,7 @@ The harness spike (2026-12-18, the [roadmap](roadmap.md#bring-your-own-agent-har
 - A sandbox that sat idle was stopped, and the next `sbx exec` started it again, printing `✓ sandbox … — started` on stderr only.
 - **Not tried:** a run longer than the token's refresh, a fallback model, the tester's and setup's write scopes under Claude Code, and the same on Codex or opencode.
 
-`pnpm run test:live` is Flowline's conformance test for every harness (`test/live/harness.test.ts`, outside `pnpm run check` and CI), and the credentials check to run by hand when a harness pin moves ([the rule](contributing.md#bumping-a-harness-pin)). It builds `dist`, then, for `pi` and `claude-code` in turn, drives a throwaway project under `~/.local/state/flowline-live/<run>` (a lint that refuses semicolons, a local bare repository as `origin`) through Flowline's own functions rather than a hand-written command: the logins check, the template build (on the claude kit with Flowline's Node mixin for Claude Code), the item sandbox from `prepareSandbox` and the kit's host check; the coder through `pi()` and `guarded()`, which must end with the check passing; a reviewer that hands in a valid review through `submit`; the tester writing its check; and the setup role writing only its own files. It prints per call whether the agent submitted first time or on the retry, a first data point and not a threshold, and removes its sandboxes, template, image and project whatever happens. A harness with no login on the machine is skipped with a line saying so; `FLOWLINE_LIVE_HARNESS=pi` (or `claude-code`) runs one, and `FLOWLINE_LIVE_MODEL` (a `provider/model` id, `anthropic/claude-sonnet-5-5` by default) chooses the model for every role. It needs real logins (Pi's, or sbx's `anthropic` login from `flowline login`) and spends a few cents of a subscription and a couple of minutes per harness.
+`pnpm run test:live` is Flowline's conformance test for every harness (`test/live/harness.test.ts`, outside `pnpm run check` and CI), and the credentials check to run by hand when a harness pin moves ([the rule](../community/contributing.md#bumping-a-harness-pin)). It builds `dist`, then, for `pi` and `claude-code` in turn, drives a throwaway project under `~/.local/state/flowline-live/<run>` (a lint that refuses semicolons, a local bare repository as `origin`) through Flowline's own functions rather than a hand-written command: the logins check, the template build (on the claude kit with Flowline's Node mixin for Claude Code), the item sandbox from `prepareSandbox` and the kit's host check; the coder through `pi()` and `guarded()`, which must end with the check passing; a reviewer that hands in a valid review through `submit`; the tester writing its check; and the setup role writing only its own files. It prints per call whether the agent submitted first time or on the retry, a first data point and not a threshold, and removes its sandboxes, template, image and project whatever happens. A harness with no login on the machine is skipped with a line saying so; `FLOWLINE_LIVE_HARNESS=pi` (or `claude-code`) runs one, and `FLOWLINE_LIVE_MODEL` (a `provider/model` id, `anthropic/claude-sonnet-5-5` by default) chooses the model for every role. It needs real logins (Pi's, or sbx's `anthropic` login from `flowline login`) and spends a few cents of a subscription and a couple of minutes per harness.
 
 ### Pi inside a sandbox
 

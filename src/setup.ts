@@ -280,8 +280,8 @@ export async function setup(baseArg?: string) {
       "flowline server start",
       "",
       'Tracker: local. For GitHub Issues set "tracker": { "command": ["github"] } before the first run.',
-      "Guide: https://github.com/smudgy-g/flowline/blob/main/docs/config.md",
-      `Installed guide: ${join(installRoot, "docs/config.md")}`,
+      "Guide: https://github.com/smudgy-g/flowline/blob/main/docs/get-started/config.md",
+      `Installed guide: ${join(installRoot, "docs/get-started/config.md")}`,
     ].join("\n"),
     "Next",
   );
@@ -290,7 +290,7 @@ export async function setup(baseArg?: string) {
 }
 
 /**
- * The board's Open in editor, in a mode that runs none of the item's code on this host (docs/config.md). Neovim
+ * The board's Open in editor, in a mode that runs none of the item's code on this host (docs/get-started/config.md). Neovim
  * runs in a terminal: xdg-terminal-exec takes the command as it is, any other $TERMINAL takes it after -e.
  */
 export function editorCommand(

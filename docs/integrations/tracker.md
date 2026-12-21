@@ -1,4 +1,8 @@
-# Where work items come from and where results go
+---
+title: "Where work items come from and where results go"
+sidebar:
+  order: 1
+---
 
 The lane needs sixteen things from a tracker: read an item, claim it, list what is startable, comment, create an item (a split), create a child item (a stack member), retitle one, replace one section of one, ask whether one is open, close one, and on the delivery side open or update a change proposal and ask whether it was accepted. GitHub answered all of these with `gh`. Nothing in the lane needs GitHub specifically.
 

@@ -25,8 +25,8 @@ primitives:
     code:
       - src/config.ts
     docs:
-      - docs/config.md
-      - docs/internals.md
+      - docs/get-started/config.md
+      - docs/reference/internals.md
     adrs: []
     not: reading .factory/config.json or settings.json by hand, or building state paths from os.homedir()
 
@@ -37,7 +37,7 @@ primitives:
     code:
       - src/ops.ts
     docs:
-      - docs/internals.md
+      - docs/reference/internals.md
     adrs: []
     not: writing records into the worktree, where a sandbox could change them
 
@@ -50,7 +50,7 @@ primitives:
       - src/credential-store.ts
       - scripts/flowline-secret.mjs
     docs:
-      - docs/config.md
+      - docs/get-started/config.md
     adrs: []
     not: turning a secret into a sandbox placeholder (use projectSecretArgs in src/sandbox.ts)
 
@@ -61,8 +61,8 @@ primitives:
     code:
       - src/sandbox.ts
     docs:
-      - docs/internals.md
-      - docs/sandboxes.md
+      - docs/reference/internals.md
+      - docs/setup/sandboxes.md
     adrs: []
     not: spawning `sbx` directly with child_process
 
@@ -74,7 +74,7 @@ primitives:
       - src/kit.ts
       - kits/
     docs:
-      - docs/contributing.md
+      - docs/community/contributing.md
     adrs: []
 
   - id: project-commands
@@ -84,7 +84,7 @@ primitives:
     code:
       - src/project-commands.ts
     docs:
-      - docs/config.md
+      - docs/get-started/config.md
     adrs: []
     not: running project code on the host
 
@@ -95,7 +95,7 @@ primitives:
     code:
       - src/worktree-git.ts
     docs:
-      - docs/internals.md
+      - docs/reference/internals.md
     adrs: []
     not: plain `git` with the worktree's own .git, which a sandbox can plant
 
@@ -106,7 +106,7 @@ primitives:
     code:
       - src/ops.ts
     docs:
-      - docs/internals.md
+      - docs/reference/internals.md
     adrs: []
 
   - id: roles
@@ -116,7 +116,7 @@ primitives:
     code:
       - src/roles.ts
     docs:
-      - docs/internals.md
+      - docs/reference/internals.md
     adrs: []
     not: checking a role name inline to decide what it may do
 
@@ -130,7 +130,7 @@ primitives:
       - scripts/factory.mjs
       - scripts/role-tools.mjs
     docs:
-      - docs/internals.md
+      - docs/reference/internals.md
     adrs: []
     not: calling pi or claude directly from a step (use pi() in src/ops.ts)
 
@@ -141,7 +141,7 @@ primitives:
     code:
       - src/submit.ts
     docs:
-      - docs/internals.md
+      - docs/reference/internals.md
     adrs: []
     not: regex-parsing a structured result out of an agent's reply
 
@@ -152,7 +152,7 @@ primitives:
     code:
       - src/rules.ts
     docs:
-      - docs/internals.md
+      - docs/reference/internals.md
     adrs: []
     not: anything touching git, sbx, files or the tracker (that goes in src/ops.ts)
 
@@ -164,7 +164,7 @@ primitives:
       - src/rules.ts
     docs:
       - WORKFLOW.md
-      - docs/config.md
+      - docs/get-started/config.md
     adrs: []
 
   - id: factory-docs
@@ -175,7 +175,7 @@ primitives:
       - src/rules.ts
       - src/ops.ts
     docs:
-      - docs/internals.md
+      - docs/reference/internals.md
     adrs: []
 
   - id: side-effects
@@ -185,7 +185,7 @@ primitives:
     code:
       - src/ops.ts
     docs:
-      - docs/internals.md
+      - docs/reference/internals.md
     adrs: []
     not: a step importing sbx, git or the tracker directly
 
@@ -197,8 +197,8 @@ primitives:
       - src/runner.ts
       - steps/
     docs:
-      - docs/internals.md
-      - docs/configurable-pipeline.md
+      - docs/reference/internals.md
+      - docs/notes/configurable-pipeline.md
     adrs: []
     not: a workflow engine or a step that is not idempotent on resume
 
@@ -209,7 +209,7 @@ primitives:
     code:
       - src/runs.ts
     docs:
-      - docs/internals.md
+      - docs/reference/internals.md
     adrs: []
     not: driving the runner or factory.db directly from a front end
 
@@ -221,7 +221,7 @@ primitives:
       - src/tracker.ts
       - trackers/
     docs:
-      - docs/tracker.md
+      - docs/integrations/tracker.md
     adrs: []
     not: calling gh for item or PR work
 
@@ -232,7 +232,7 @@ primitives:
     code:
       - src/sandbox-setup.ts
     docs:
-      - docs/setup.md
+      - docs/get-started/setup.md
     adrs: []
 
   - id: cli-ui
@@ -253,6 +253,6 @@ primitives:
       - test/workflow-profile.ts
       - test/fake-agent.ts
     docs:
-      - docs/internals.md
+      - docs/reference/internals.md
     adrs: []
     not: tests that touch real sbx, a real login or the developer's own state (use test:live for those)

@@ -122,5 +122,5 @@ terms:
   - id: octopus-model
     term: Octopus model
     meaning: The planned hosting shape, one durable actor per work item and a project-level one for the board and stacks; why runs go through RunStore.
-    not: built yet; see docs/roadmap.md
+    not: built yet; see docs/community/roadmap.md
     adrs: []

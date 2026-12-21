@@ -331,7 +331,7 @@ export function coderPrompt(
     .join("\n\n");
 }
 
-/** Where a project keeps its decisions (docs/setup.md): `NNNN-short-title.md`, one per ADR. */
+/** Where a project keeps its decisions (docs/get-started/setup.md): `NNNN-short-title.md`, one per ADR. */
 export const ADR_DIR = ".factory/docs/adrs";
 
 export type AdrFile = { name: string; text: string };
@@ -360,7 +360,7 @@ export function adrSection(adrs: AdrFile[]): string {
   return `## The project's decisions (ADRs in ${ADR_DIR} on the base branch)\nFollow the accepted ones; a superseded one is listed only to point at its successor.\n\n${entries.join("\n\n")}`;
 }
 
-/** The project's building blocks and its terms (docs/setup.md). */
+/** The project's building blocks and its terms (docs/get-started/setup.md). */
 export const PRIMITIVES_PATH = ".factory/docs/primitives.yaml";
 /** Entries a plan retired, moved out of the catalog with when, by which item and why. */
 export const RETIRED_PATH = ".factory/docs/retired/primitives.yaml";
@@ -1268,7 +1268,7 @@ export const coversOf = (text = "") =>
 const filled = (message: string) => z.string().trim().min(1, message);
 
 /**
- * A work item (docs/config.md): the sections of its body. One schema for the intake check, `flowline
+ * A work item (docs/get-started/config.md): the sections of its body. One schema for the intake check, `flowline
  * check`, the board's New item template and the stack's members.
  */
 export const WorkItem = z.object({

@@ -6,11 +6,11 @@ Turn a work item into a reviewed, acceptance-tested change on the branch your te
 
 - **Small PRs.** Each work item should be one PR of about 400 changed lines. Small PRs are easier to review and quicker to merge than big ones; bigger work becomes several items or a stack, and an item the planner estimates over the limit is split into a stack (`pullRequests.split`).
 - **The developer defines the work.** An item is a small spec: why, outcome, observable acceptance criteria and optionally an implementation plan, which the planner checks and asks you about but never rewrites. The factory builds and judges considered work; it does not invent requirements from a vague request.
-- **A safe floor, opinionated defaults, the rest is yours.** Some things are never configurable, because they protect your repository and machine: every agent works in a sandbox, without real secrets, within its write scope; Flowline never merges; its own config is read from the base branch, so a work item can't change its own pipeline; and the card and the PR say honestly what ran. Flowline's pipeline (small PRs, your approval of the plan and the outcome, independent review, acceptance tested from outside) is the default, the one that is tested and documented, and you can shape it to your project, starting with the skills and prompts per role and, once [steps share one shape](docs/configurable-pipeline.md), steps of your own. Every departure from the default is shown on the card and the PR.
+- **A safe floor, opinionated defaults, the rest is yours.** Some things are never configurable, because they protect your repository and machine: every agent works in a sandbox, without real secrets, within its write scope; Flowline never merges; its own config is read from the base branch, so a work item can't change its own pipeline; and the card and the PR say honestly what ran. Flowline's pipeline (small PRs, your approval of the plan and the outcome, independent review, acceptance tested from outside) is the default, the one that is tested and documented, and you can shape it to your project, starting with the skills and prompts per role and, once [steps share one shape](docs/notes/configurable-pipeline.md), steps of your own. Every departure from the default is shown on the card and the PR.
 
 ## Install
 
-Install it once on a host with Docker Sandboxes and Node ([host setup](docs/setup.md#1-prepare-a-machine-for-sandboxes-once-per-host)); Flowline brings its own Pi. Then run it in a repository you have checked out. Until the package is published, run `pnpm install && pnpm run build && npm install --global .` from a Flowline checkout instead (rebuild after pulling; the global install links to `dist/`).
+Install it once on a host with Docker Sandboxes and Node ([host setup](docs/get-started/setup.md#1-prepare-a-machine-for-sandboxes-once-per-host)); Flowline brings its own Pi. Then run it in a repository you have checked out. Until the package is published, run `pnpm install && pnpm run build && npm install --global .` from a Flowline checkout instead (rebuild after pulling; the global install links to `dist/`).
 
 ```sh
 npm i -g flowline
@@ -26,13 +26,13 @@ flowline server start  # serves the board in the background; prints its URL (fir
 flowline server stop   # stops only this project's server
 flowline check <item>  # is a work item (id or file) ready to start? names what is missing
 flowline check docs   # catalog paths and ADR links in .factory/docs/ that no longer resolve or are superseded
-flowline mcp          # MCP server on stdio for your own agent: docs, templates, check, create, read and correct items, revise a plan (docs/mcp.md)
+flowline mcp          # MCP server on stdio for your own agent: docs, templates, check, create, read and correct items, revise a plan (docs/integrations/mcp.md)
 flowline skills install  # adds the work-item skill to .claude/skills, so your agent knows the flow (commit it)
 ```
 
 Each work item runs in **its own Docker Sandbox** (`sbx`): a microVM with its own kernel and Docker engine. The factory itself — board, run database, git and credentials — stays on your machine; the planner, coder and reviewers run in the item's sandbox, with Flowline's install, the project's `.git` and the item's records mounted read-only, and the tester, a stack's design reviewers and the setup agent each run in a sandbox of their own. Every command that executes project code (install, fixes, checks, tests, preview, acceptance) runs inside the item's sandbox, so agent-written code never runs on your host and one work item cannot touch another.
 
-Start with [the config and first-work-item guide](docs/config.md); [the full setup walkthrough](docs/setup.md) covers the machine, acceptance adapter and troubleshooting; [MCP for your own agent](docs/mcp.md) lets the agent you already use read the project's docs, file work items, and read or correct them while they run. [What's planned](docs/roadmap.md); [known limits](docs/limits.md).
+Start with [the config and first-work-item guide](docs/get-started/config.md); [the full setup walkthrough](docs/get-started/setup.md) covers the machine, acceptance adapter and troubleshooting; [MCP for your own agent](docs/integrations/mcp.md) lets the agent you already use read the project's docs, file work items, and read or correct them while they run. [What's planned](docs/community/roadmap.md); [known limits](docs/reference/limits.md).
 
 ## What lives where
 
@@ -44,16 +44,16 @@ Start with [the config and first-work-item guide](docs/config.md); [the full set
 
 ## Configure
 
-`.factory/config.json` is the whole of it; `flowline setup` writes a starting point. [How to choose each setting](docs/config.md).
+`.factory/config.json` is the whole of it; `flowline setup` writes a starting point. [How to choose each setting](docs/get-started/config.md).
 
 - `base` is the branch work starts from and changes are aimed at; task worktrees default to the per-project machine-state directory (not `.factory/`). `worktrees` overrides their location.
 - `commands` are what the factory runs in a work item's sandbox: `setup` prepares a fresh worktree, `autofix` runs formatters, `check` is the coder's fast feedback, and `gates` are the required checks including the full suite. Each is a **list of commands**, each command an executable plus literal arguments, never a shell string. `{changedCode}` expands to changed files matching `changedCode` globs.
 - `sandbox.kit` is an image carrying your toolchain and GNU `timeout`; `allowlist` is the exact hosts a build sandbox may reach, normally only package registries. Start `maxConcurrent` at 1 on a small machine. Never bake credentials into a kit.
-- `secrets` declares a credential the project's own commands need, by the name of its environment variable, with the hosts it may be sent to; the value stays in this machine's credential store (`flowline secret set <NAME>`) and only a placeholder reaches the sandbox ([guide](docs/config.md#a-secret-the-projects-commands-need)).
+- `secrets` declares a credential the project's own commands need, by the name of its environment variable, with the hosts it may be sent to; the value stays in this machine's credential store (`flowline secret set <NAME>`) and only a placeholder reaches the sandbox ([guide](docs/get-started/config.md#a-secret-the-projects-commands-need)).
 - `paths.tests` is required but unused by the lane (its tester writes only the item's check, under `.flowline-check/` in its own checkout), `paths.protected` blocks changes (keep `.factory/**` there), `paths.sensitive` flags them for you at the approval gate.
-- `tracker` names where work items come from: `local` (the default) keeps them as Markdown in your repo under `.factory/items/<id>.md` and needs no account or network; `github` uses issues and draft PRs. Write your own rather than changing factory code — [the contract](docs/tracker.md) is twelve verbs.
+- `tracker` names where work items come from: `local` (the default) keeps them as Markdown in your repo under `.factory/items/<id>.md` and needs no account or network; `github` uses issues and draft PRs. Write your own rather than changing factory code — [the contract](docs/integrations/tracker.md) is twelve verbs.
 - `skills.packs` are copied into each worktree; a bare name is one of the factory's, a path is yours ([guide](skills/README.md)).
-- `models` selects planner/coder/review/tester models. Change one during a paused run with `flowline model planner provider/model`, then press **Retry**; only model choices hot-reload, so the board need not restart ([guide](docs/setup.md#switching-model-accounts-while-a-run-waits)).
+- `models` selects planner/coder/review/tester models. Change one during a paused run with `flowline model planner provider/model`, then press **Retry**; only model choices hot-reload, so the board need not restart ([guide](docs/get-started/setup.md#switching-model-accounts-while-a-run-waits)).
 
 [`examples/go.factory.json`](examples/go.factory.json) is a worked profile.
 
@@ -73,8 +73,8 @@ Print one JSON object on stdout, for example `{"commit":"<the tested SHA>","pass
 
 ## Requirements
 
-A machine Docker Sandboxes supports (Ubuntu 24.04+ with KVM, Apple-silicon macOS, or Windows 11; tested on Ubuntu and macOS, and in use on one Linux Docker does not support — see [docs/sandboxes.md](docs/sandboxes.md)), with `sbx` signed in and `sbx policy init deny-all` run; Node 22.19+; git; and model credentials signed in with `flowline pi`. The board is unauthenticated: keep it on loopback, and reach a remote one through an SSH tunnel.
+A machine Docker Sandboxes supports (Ubuntu 24.04+ with KVM, Apple-silicon macOS, or Windows 11; tested on Ubuntu and macOS, and in use on one Linux Docker does not support — see [docs/setup/sandboxes.md](docs/setup/sandboxes.md)), with `sbx` signed in and `sbx policy init deny-all` run; Node 22.19+; git; and model credentials signed in with `flowline pi`. The board is unauthenticated: keep it on loopback, and reach a remote one through an SSH tunnel.
 
 ## Development
 
-`pnpm run format` fixes blank-line spacing in TypeScript/JavaScript and formats the README, `docs/`, and the board HTML without wrapping prose. `pnpm run check` enforces those rules, type-checks, and runs the tests with fake side effects. [docs/internals.md](docs/internals.md) is the implementation map. [The roadmap](docs/roadmap.md) lists agreed work and ideas not yet supported. [Working on Flowline](docs/contributing.md) says where decisions are written down and how changes are made.
+`pnpm run format` fixes blank-line spacing in TypeScript/JavaScript and formats the README, `docs/`, and the board HTML without wrapping prose. `pnpm run check` enforces those rules, type-checks, and runs the tests with fake side effects. [docs/reference/internals.md](docs/reference/internals.md) is the implementation map. [The roadmap](docs/community/roadmap.md) lists agreed work and ideas not yet supported. [Working on Flowline](docs/community/contributing.md) says where decisions are written down and how changes are made.

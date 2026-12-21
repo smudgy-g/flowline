@@ -656,7 +656,7 @@ export async function branchDiff(worktree: string): Promise<string> {
 }
 
 /**
- * The change's size against its base (docs/config.md): added + removed lines, untracked files whole,
+ * The change's size against its base (docs/get-started/config.md): added + removed lines, untracked files whole,
  * a binary file 0, without `pullRequests.ignore` (or SIZE_IGNORED) and files the base's `.gitattributes` marks generated
  * (the base's, so a change can't mark its own files generated).
  */

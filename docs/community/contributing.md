@@ -1,4 +1,8 @@
-# Working on Flowline
+---
+title: "Working on Flowline"
+sidebar:
+  order: 1
+---
 
 For anyone, human or agent, changing Flowline itself.
 
@@ -6,11 +10,11 @@ For anyone, human or agent, changing Flowline itself.
 
 Decisions and working rules live in these docs, not in an assistant's memory or a chat.
 
-- [`docs/roadmap.md`](roadmap.md): `Next` is the agreed work in order, each linking to its spec; `Ideas` is everything not yet agreed, one or two lines each.
-- `docs/specs/<name>.md`: one per agreed piece of work (what and why, decisions, limits it adds, build order, open points). When it is built, its content is folded into the user docs and `docs/limits.md`, and the spec is deleted; git keeps the history.
-- [`docs/limits.md`](limits.md): known limits of what is built.
-- [`docs/configurable-pipeline.md`](configurable-pipeline.md): the direction for steps and roles a project can configure, and the decisions made about it; the work itself is in `Next`, one spec per piece.
-- [`docs/sandboxes.md`](sandboxes.md): findings from trying things in sandboxes (spikes).
+- [`docs/community/roadmap.md`](roadmap.md): `Next` is the agreed work in order, each linking to its spec; `Ideas` is everything not yet agreed, one or two lines each.
+- `docs/specs/<name>.md`: one per agreed piece of work (what and why, decisions, limits it adds, build order, open points). When it is built, its content is folded into the user docs and `docs/reference/limits.md`, and the spec is deleted; git keeps the history.
+- [`docs/reference/limits.md`](../reference/limits.md): known limits of what is built.
+- [`docs/notes/configurable-pipeline.md`](../notes/configurable-pipeline.md): the direction for steps and roles a project can configure, and the decisions made about it; the work itself is in `Next`, one spec per piece.
+- [`docs/setup/sandboxes.md`](../setup/sandboxes.md): findings from trying things in sandboxes (spikes).
 
 When a decision is made in a conversation, write it into the right doc in the same session.
 
@@ -20,9 +24,9 @@ Suggest designs and get the developer's agreement before writing them into a spe
 
 ## Making changes
 
-Work one agreed slice at a time, from its spec in `docs/specs/`, and have someone other than its author read the diff against that spec before the next slice starts. Run `pnpm install --frozen-lockfile` and `pnpm run check` before shipping, as [AGENTS.md](../AGENTS.md) says. When a slice is built, its spec is folded into the user docs and deleted, and its entry leaves [the roadmap](roadmap.md) in the same commit.
+Work one agreed slice at a time, from its spec in `docs/specs/`, and have someone other than its author read the diff against that spec before the next slice starts. Run `pnpm install --frozen-lockfile` and `pnpm run check` before shipping, as [AGENTS.md](../../AGENTS.md) says. When a slice is built, its spec is folded into the user docs and deleted, and its entry leaves [the roadmap](roadmap.md) in the same commit.
 
-How the maintainer does that here, through Flowline work items, is in [AGENTS.md](../AGENTS.md); it is not a requirement for a patch.
+How the maintainer does that here, through Flowline work items, is in [AGENTS.md](../../AGENTS.md); it is not a requirement for a patch.
 
 A commit subject reads `type(scope): what changed`, lowercase, in the same plain words the docs use: `feat(setup):`, `fix(mcp):`, `docs(sandbox):`, `refactor(ops):`, `test(sandbox):`, or `docs:` with no scope for the docs alone. The body carries the reasoning, the cost accepted and anything a reader would otherwise look for in a code comment, since the code has none. Several writers share this checkout, so a subject is fixed by a later commit, never by amending or rebasing what is already pushed.
 

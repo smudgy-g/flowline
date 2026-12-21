@@ -36,8 +36,8 @@ test('setup ignores only local assets and claims, without overwriting existing i
   assert.match(output, /Skipped setup models\./, 'the sign-in step needs no origin, so it is still offered');
   assert.match(output, /✓ setup secrets: already done/, 'a project that declares no secrets has nothing to store');
   assert.match(output, /\nNext\nCommit and push to main \(runs read origin\/main\):\n  \.factory\/\.gitignore\n  \.factory\/config\.json\nflowline setup models\nflowline setup sandbox\nflowline setup acceptance\nflowline setup docs\nflowline server start\n/);
-  assert.match(output, /Guide: https:\/\/github\.com\/smudgy-g\/flowline\/blob\/main\/docs\/config\.md/);
-  assert.match(output, /Installed guide: .*docs\/config\.md/);
+  assert.match(output, /Guide: https:\/\/github\.com\/smudgy-g\/flowline\/blob\/main\/docs\/get-started\/config\.md/);
+  assert.match(output, /Installed guide: .*docs\/get-started\/config\.md/);
   assert.deepEqual(JSON.parse(await readFile(join(root, '.factory/config.json'), 'utf8')).tracker, { command: ['local'] });
   const ignore = join(root, '.factory/.gitignore');
   const original = await readFile(ignore, 'utf8');

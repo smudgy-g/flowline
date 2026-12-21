@@ -150,7 +150,7 @@ export const Config = z.strictObject({
     )
     .default({}),
   /**
-   * Where work items come from and where a finished change goes (docs/tracker.md). A bare name is one of the
+   * Where work items come from and where a finished change goes (docs/integrations/tracker.md). A bare name is one of the
    * factory's own adapters (`local`, the default, or `github`); anything else is your command, run from the project.
    */
   tracker: z
@@ -196,7 +196,7 @@ export const Config = z.strictObject({
       runAllWhen: z.array(z.string().min(1)).default([]),
     })
     .prefault({}),
-  /** The size of one PR (docs/config.md). */
+  /** The size of one PR (docs/get-started/config.md). */
   pullRequests: z
     .strictObject({
       /** Added + removed lines one PR should stay within; a build stops past 1.2 times it. */
@@ -258,7 +258,7 @@ function validate<T extends z.ZodType>(
     json = JSON.parse(text);
   } catch (error) {
     throw new Error(
-      `Invalid ${file}: not JSON (${(error as Error).message})\nSettings: docs/config.md`,
+      `Invalid ${file}: not JSON (${(error as Error).message})\nSettings: docs/get-started/config.md`,
     );
   }
 
@@ -277,7 +277,7 @@ function validate<T extends z.ZodType>(
   });
 
   throw new Error(
-    `Invalid ${file}:\n  ${problems.join("\n  ")}\nSettings: docs/config.md`,
+    `Invalid ${file}:\n  ${problems.join("\n  ")}\nSettings: docs/get-started/config.md`,
   );
 }
 

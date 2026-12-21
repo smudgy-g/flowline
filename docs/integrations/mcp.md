@@ -1,4 +1,8 @@
-# Flowline over MCP for your own agent
+---
+title: "Flowline over MCP for your own agent"
+sidebar:
+  order: 2
+---
 
 `flowline mcp` is an MCP server on stdio for the agent you already work with (Claude Code, Codex, or any agent that speaks MCP). It lets that agent read the project's decisions and building blocks, fill in a work item from the template, check it, and file it through the configured tracker. It can also read an item with its run, correct an item, propose a revised plan for you to approve on the board, read the project's setup checklist and try the sandbox or acceptance setup it has edited. It changes nothing else: runs and approvals stay on the board and the CLI.
 

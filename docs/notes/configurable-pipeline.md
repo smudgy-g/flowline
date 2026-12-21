@@ -1,18 +1,18 @@
 # A configurable pipeline: the direction
 
-Where Flowline is heading, and the decisions already made about it. Not a plan: the work is broken into small pieces in [the roadmap](roadmap.md#next), each with its own spec, and the rest is revisited once Flowline has run on other kinds of project. What is decided and what is proposed are marked below.
+Where Flowline is heading, and the decisions already made about it. Not a plan: the work is broken into small pieces in [the roadmap](../community/roadmap.md#next), each with its own spec, and the rest is revisited once Flowline has run on other kinds of project. What is decided and what is proposed are marked below.
 
 ## What and why
 
 Two changes, designed together because each is the other's interface.
 
-**The runner.** Built: `src/runner.ts` walks the steps of `steps/lane.yaml` or `steps/stack.yaml`, with a run's position, state, step log and owner in `factory.db` behind a store interface ([how](internals.md#how-it-works)). It replaced Mastra's workflows, storage and route registry, about 107 MB of dependencies, with no change in behaviour: the step code and the `runs.ts` functions the tests drive (`createFactory`, `start`, `resume`, `view`) are the same.
+**The runner.** Built: `src/runner.ts` walks the steps of `steps/lane.yaml` or `steps/stack.yaml`, with a run's position, state, step log and owner in `factory.db` behind a store interface ([how](../reference/internals.md#how-it-works)). It replaced Mastra's workflows, storage and route registry, about 107 MB of dependencies, with no change in behaviour: the step code and the `runs.ts` functions the tests drive (`createFactory`, `start`, `resume`, `view`) are the same.
 
 **Every step in one shape.** Steps already share a calling convention: each lane step goes through `guardedStep` (`fast-lane.ts`) with the same context (`inputData`, `state`, `setState`, `resumeData`, `suspendData`, `suspend`, `paused`), and every human wait is `Waiting`, `{ kind, message, … }`. What they do not share is a description. Four things stop a project adding a step today, and would stop Flowline adding one cheaply:
 
 1. **The order is Flowline's own file.** `steps/lane.yaml` gives the steps in order with their loops, and only Flowline's files are read: a project has no point to insert a step at, and `after` (below) is still to be designed.
 2. **One shared state.** `LaneState` has about 30 fields, and steps talk by writing fields a later step happens to read (`fast-lane.ts` touches `state.` over 200 times). A new step cannot know what it may read or write.
-3. **The board knows each step by name.** Its column, label and waits are now in the workflow's file ([how](internals.md#how-it-works)), but `Resume` in `fast-lane.ts` (every step's possible answers: `fix`, `split`, `checkFiles`, …) is still code.
+3. **The board knows each step by name.** Its column, label and waits are now in the workflow's file ([how](../reference/internals.md#how-it-works)), but `Resume` in `fast-lane.ts` (every step's possible answers: `fix`, `split`, `checkFiles`, …) is still code.
 4. **The core steps are real logic.** `plan` is about 400 lines (a given plan, splits, ADRs, catalog and glossary changes), `uat` has revision loops, and `provision`, `prepare` and `draft-pr` make no agent call. They stay code.
 
 What prompted it: a security review a project wants to add without changing Flowline.
@@ -36,7 +36,7 @@ In the order people need it, each only once the one before has users:
 
 ## Principle: a safe floor, opinionated defaults, the rest is yours
 
-Written into the [README](../README.md#principles). Two kinds of rule, which the earlier "fixed core" mixed up:
+Written into the [README](../../README.md#principles). Two kinds of rule, which the earlier "fixed core" mixed up:
 
 **The safe floor is code and never configurable.** It protects the developer's repository and machine, not Flowline's opinions, and nobody gains from turning it off:
 
@@ -76,7 +76,7 @@ Flowline's core steps ship as YAML in the package, one file per workflow (`steps
 | `after` | Where it goes: after which step. Core steps place themselves the same way. |
 | `lanes` | Which lanes it runs in (`fast`, `standard`). |
 | `reads` | What it is given: the item, the plan, the diff, or other steps' outputs by id. Nothing else reaches it. |
-| `kind` | `builtin` (code in Flowline, by name: how the core steps run), `agent` (a role: prompt, skills, tools, write scope, output schema, as in the [harness contract](roadmap.md#bring-your-own-agent-harness)), or `command` (JSON in and out, like the tracker and acceptance adapters). |
+| `kind` | `builtin` (code in Flowline, by name: how the core steps run), `agent` (a role: prompt, skills, tools, write scope, output schema, as in the [harness contract](../community/roadmap.md#bring-your-own-agent-harness)), or `command` (JSON in and out, like the tracker and acceptance adapters). |
 | `output` | The schema of what it hands back, validated. |
 | `waits` | The kinds of human wait it may raise, each with its question and its answers. The questions are built; the answers, the step-specific parts of `Resume`, are not, so a new wait does not get its buttons from here yet. |
 | `feeds` | What its output does later: shown on the card, passed to a named step, or treated as findings for the coder like review's. |
@@ -85,7 +85,7 @@ Flowline's core steps ship as YAML in the package, one file per workflow (`steps
 
 ### Customising a role
 
-- **Open first:** skills per role, an addition to a role's prompt, and the agent and model for the role. Skills per role are half there already: `skills.packs`, `skills.coder.always` and `skills.coder.areas` for the coder, `skills.codeReviewers` for extra reviewers ([skills](../skills/README.md)). The descriptor gathers them in one place per role, and adds the prompt addition, which does not exist yet.
+- **Open first:** skills per role, an addition to a role's prompt, and the agent and model for the role. Skills per role are half there already: `skills.packs`, `skills.coder.always` and `skills.coder.areas` for the coder, `skills.codeReviewers` for extra reviewers ([skills](../../skills/README.md)). The descriptor gathers them in one place per role, and adds the prompt addition, which does not exist yet.
 - **Not reachable by a customisation:** a role's inputs (`reads`), its write scope, its waits, its place and the guarded tools. Those change only through the third stage of opening configuration, and the floor never.
 - **Doers and judges.** A role that does the work (planner, breakdown, coder) takes skills and prompt additions straight into its own call: other roles judge its output anyway. A role that judges (code review, plan review, design review, the tester) keeps Flowline's prompt untouched, and a project's skills and additions run beside it as **an extra reviewer in its own call**, as `skills.codeReviewers` already does ("report only what that skill looks for"). That keeps Flowline's severity rules and completeness check out of reach of a customisation, in code rather than in a prompt's precedence. Changing the judges themselves is the third stage, and labelled.
 - **Flowline's prompt comes first** in a doer's call, the addition after it in its own marked section, with Flowline's text saying it takes precedence, as the coder's prompt already does for comments ("This overrides any skill that asks for comments"). A convention the model mostly follows, not a guarantee.
@@ -96,7 +96,7 @@ Flowline's core steps ship as YAML in the package, one file per workflow (`steps
 
 ### What a customisation could break: the audit
 
-Each guarantee, and whether code or only a prompt holds it, from `rules.ts`, `fast-lane.ts`, `ops.ts` and `skills/core` (2026-12-14). Only a prompt means a skill or a prompt addition could undo it. Current ones are also in [limits.md](limits.md#roles-and-their-prompts).
+Each guarantee, and whether code or only a prompt holds it, from `rules.ts`, `fast-lane.ts`, `ops.ts` and `skills/core` (2026-12-14). Only a prompt means a skill or a prompt addition could undo it. Current ones are also in [limits.md](../reference/limits.md#roles-and-their-prompts).
 
 | Guarantee | Held by | Kind | What to do |
 | --- | --- | --- | --- |
@@ -140,7 +140,7 @@ Read-only, inside the build loop after review: its blocking findings go back to 
 
 ### Steps over MCP, for the developer's own agent
 
-`flowline mcp` ([MCP for your own agent](mcp.md)) gains tools to read and change a project's steps, so the agent a developer already uses can write the security review above from a sentence:
+`flowline mcp` ([MCP for your own agent](../integrations/mcp.md)) gains tools to read and change a project's steps, so the agent a developer already uses can write the security review above from a sentence:
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
@@ -158,18 +158,18 @@ Built, as the roadmap described it: one run per work item, a run that survives a
 
 ### The order, in small pieces
 
-Each piece is its own item in [the roadmap's Next](roadmap.md#next), with a short spec, and is useful whether or not the later ones happen:
+Each piece is its own item in [the roadmap's Next](../community/roadmap.md#next), with a short spec, and is useful whether or not the later ones happen:
 
-1. Review findings handed in, not parsed: the first step of the harness contract. Built ([how](internals.md#how-it-works)); whether agents reliably hand in a structured result is still to be measured.
-2. Core steps described in files: the board reads them in place of `STEPS`, `ASKS` and `STUCK`. Built ([how](internals.md#how-it-works)).
-3. The small step runner in place of Mastra, behaviour unchanged, each step boundary pinned by a test. Built ([how](internals.md#how-it-works)).
-4. [Flowline on other kinds of project](specs/other-projects.md), to learn where projects really differ before designing for it.
+1. Review findings handed in, not parsed: the first step of the harness contract. Built ([how](../reference/internals.md#how-it-works)); whether agents reliably hand in a structured result is still to be measured.
+2. Core steps described in files: the board reads them in place of `STEPS`, `ASKS` and `STUCK`. Built ([how](../reference/internals.md#how-it-works)).
+3. The small step runner in place of Mastra, behaviour unchanged, each step boundary pinned by a test. Built ([how](../reference/internals.md#how-it-works)).
+4. [Flowline on other kinds of project](../specs/other-projects.md), to learn where projects really differ before designing for it.
 
 After those, and only as evidence asks for them: each step's output under its own id, prompt additions per role with the judges' customisations as extra reviewers, added steps (the security review first), and steps over MCP.
 
 ## Decisions to make
 
-1. **How the flow's shape is written.** Answered for Flowline's own steps by the [step runner](internals.md#how-it-works): the lane and the stack are each one file, steps in order with their loops, and each loop's stop condition stays in code. Open for added steps: `after` places one in Flowline's lane from its own file, and whether it may sit inside a loop.
+1. **How the flow's shape is written.** Answered for Flowline's own steps by the [step runner](../reference/internals.md#how-it-works): the lane and the stack are each one file, steps in order with their loops, and each loop's stop condition stays in code. Open for added steps: `after` places one in Flowline's lane from its own file, and whether it may sit inside a loop.
 2. **May an added step write files?** Read-only is the safe start. Writing steps would have to sit before test and review, with a write scope of their own.
 3. **How `feeds` works.** A fixed list (card, a named step's prompt, findings) or something more general.
 4. **May an added step raise its own human wait?** If so, its question and answers come from `waits`; if not, an added step can only report.

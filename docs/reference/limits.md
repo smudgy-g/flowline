@@ -1,6 +1,10 @@
-# Known limits
+---
+title: "Known limits"
+sidebar:
+  order: 1
+---
 
-What the built features don't do yet, or do with a known corner. [What's not built at all](roadmap.md).
+What the built features don't do yet, or do with a known corner. [What's not built at all](../community/roadmap.md).
 
 ## The planner checks a given plan
 
@@ -15,7 +19,7 @@ What the built features don't do yet, or do with a known corner. [What's not bui
 - `paused`, `error`, `member-running` and `stacked` are described in `board.ts`, not in a workflow file: they can happen at any step.
 - A workflow file is checked when Flowline starts, but that every wait kind a step raises has a description is checked only by Flowline's own tests, by searching the source for the kinds it raises.
 - Each loop's stop condition is code in the runner, keyed by the loop's name, not something the file says; a loop the runner has no condition for stops the factory being built.
-- A project cannot change the flow yet: only Flowline's own `steps/lane.yaml` and `steps/stack.yaml` are read, and the steps they name are Flowline's code. That waits for [stage 2](configurable-pipeline.md#configuration-opens-in-stages), because the steps share one `LaneState` and cannot be reordered safely until they declare what they read and return.
+- A project cannot change the flow yet: only Flowline's own `steps/lane.yaml` and `steps/stack.yaml` are read, and the steps they name are Flowline's code. That waits for [stage 2](../notes/configurable-pipeline.md#configuration-opens-in-stages), because the steps share one `LaneState` and cannot be reordered safely until they declare what they read and return.
 - On `flowline server start` the failure is in the board's log, as an invalid `.factory/config.json` is; `--attach` and `flowline mcp` show it on the terminal.
 - A crash mid-step is noticed up to 30 seconds after it happens: that is how long the owner's heartbeat is trusted for.
 - A live process whose event loop is blocked for more than 30 seconds would look crashed. Flowline's steps run agents and commands as child processes, so its loop stays free, and taking a run over is never automatic: someone presses Restart.
@@ -69,11 +73,11 @@ What the built features don't do yet, or do with a known corner. [What's not bui
 ## Setup
 
 - `flowline setup sandbox` and `setup acceptance` have no templates per stack, and no declared toolchain to derive PATH and the allowlist from: the agent works them out from the repository and a sandbox try proves them. Add a template for a stack the agent keeps getting wrong.
-- A host without `sbx` installed shows `Setup: flowline setup` in `flowline status` for ever: the machine step reports what is missing, and no `flowline` command installs it ([how](setup.md#1-prepare-a-machine-for-sandboxes-once-per-host)).
+- A host without `sbx` installed shows `Setup: flowline setup` in `flowline status` for ever: the machine step reports what is missing, and no `flowline` command installs it ([how](../get-started/setup.md#1-prepare-a-machine-for-sandboxes-once-per-host)).
 - Models are read from the table `flowline pi --list-models` prints. A Pi that formats it differently reads as no usable models, and the step says to sign in rather than that it could not read Pi's output.
 - Whether the sign-in step is done is read from Pi's own credential store, never by refreshing a credential or calling a provider, so it says a login is there and not that the account still has quota. Reading it costs a second or so, which `flowline status` pays on every run, and `flowline setup` and `flowline setup models` once or twice as they check whether the step is done.
 - Whether the secrets step is done is read by running every declared secret's lookup command, which `flowline status` pays on every run and `flowline setup` more than once: a locked 1Password or libsecret can ask you to unlock it, and a store that hangs holds the command up to the 30-second timeout.
-- A declared secret with no value on this machine holds the sandbox step back, proposal included, and not only the template build that needs the value ([how](setup.md#3-set-your-repository-up)).
+- A declared secret with no value on this machine holds the sandbox step back, proposal included, and not only the template build that needs the value ([how](../get-started/setup.md#3-set-your-repository-up)).
 - No setup step runs over MCP: `setup_status` reads the checklist and `try_setup` tries the files, but every step asks you questions and writes `.factory/`, so each one runs in your own terminal.
 - The MCP server needs `.factory/config.json` to start, so in a repository without one `setup_status` arrives as a launch failure naming `flowline setup`, not as a checklist of what is left.
 - `setup_status` over MCP works out each step as `flowline status` does, so one call reads Pi's credential store and runs each declared secret's lookup command. A locked credential store can prompt on the host, where the agent that asked does not see it.
@@ -103,7 +107,7 @@ What the built features don't do yet, or do with a known corner. [What's not bui
 
 ## Roles and their prompts
 
-Where a role's prompt, not code, is what holds a rule ([the audit](configurable-pipeline.md#what-a-customisation-could-break-the-audit)):
+Where a role's prompt, not code, is what holds a rule ([the audit](../notes/configurable-pipeline.md#what-a-customisation-could-break-the-audit)):
 
 - Which review findings block is the reviewer's judgement: the code blocks only `critical` and `high`, and which finding gets which follows the review prompt's rules.
 - Whether the change covers every plan step rests on the main reviewer's completeness rule and the coder's own `Unfinished steps:` line; acceptance and your outcome approval back them only in part.
@@ -143,7 +147,7 @@ The harness interface covers both running a role and preparing a sandbox for one
 
 - A secret that is not sent as an HTTP request header — a database password, an SSH or signing key, or any credential a program uses itself — cannot be used in a sandbox: sbx's proxy only swaps header values. Tests use fake values.
 - The acceptance sandbox has no network, so it never has a project secret, whatever a declaration names.
-- Sandboxes have not been run on Windows, so no project secret has reached one there. On macOS one fast-lane item and one keychain secret have been run ([findings](sandboxes.md#behaviour-checked-on-macos)); the standard lane, a stack, `full` acceptance, GitHub delivery and the `flowline setup` agent steps have not.
+- Sandboxes have not been run on Windows, so no project secret has reached one there. On macOS one fast-lane item and one keychain secret have been run ([findings](../setup/sandboxes.md#behaviour-checked-on-macos)); the standard lane, a stack, `full` acceptance, GitHub delivery and the `flowline setup` agent steps have not.
 - The CI matrix runs `pnpm run check` on `ubuntu-latest` and `macos-latest` only; the Windows runner installs dependencies and probes PowerShell SecretManagement, since the suite's bash fakes cannot run there.
 - On Windows only PowerShell SecretManagement is tried; there is no DPAPI path.
 - With no credential store on the machine, the fallback file `~/.local/state/flowline/<project>/secrets.env` holds the value in plain text, protected by file permissions alone.
