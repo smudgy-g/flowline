@@ -22,7 +22,7 @@ Suggest designs and get the developer's agreement before writing them into a spe
 
 Work one agreed slice at a time, from its spec in `docs/specs/`, and have someone other than its author read the diff against that spec before the next slice starts. Run `pnpm install --frozen-lockfile` and `pnpm run check` before shipping, as [AGENTS.md](../AGENTS.md) says. When a slice is built, its spec is folded into the user docs and deleted, and its entry leaves [the roadmap](roadmap.md) in the same commit.
 
-How the maintainer does that here, with subagents, is in [AGENTS.md](../AGENTS.md); it is not a requirement for a patch.
+How the maintainer does that here, through Flowline work items, is in [AGENTS.md](../AGENTS.md); it is not a requirement for a patch.
 
 A commit subject reads `type(scope): what changed`, lowercase, in the same plain words the docs use: `feat(setup):`, `fix(mcp):`, `docs(sandbox):`, `refactor(ops):`, `test(sandbox):`, or `docs:` with no scope for the docs alone. The body carries the reasoning, the cost accepted and anything a reader would otherwise look for in a code comment, since the code has none. Several writers share this checkout, so a subject is fixed by a later commit, never by amending or rebasing what is already pushed.
 

@@ -12,11 +12,12 @@ To change Flowline itself, read `docs/contributing.md`: decisions and working ru
 
 How the maintainer works here, which is not how someone sending a patch has to work.
 
-One agreed slice at a time, from its spec in `docs/specs/`. A subagent builds the slice; a second subagent then reviews the diff against the spec and reports rather than edits, before the next slice starts. The main session briefs both, reads their reports and takes decisions back to the human. Subagents run on the maintainer's Anthropic subscription, Opus unless told otherwise.
+One agreed change at a time. Decisions are worked out in conversation, written into a spec in `docs/specs/` when they need one, then filed as a Flowline work item or stack that names the spec. Flowline plans, builds, reviews and accepts it; the main session drafts items, reads runs and takes decisions back to the human, who approves on the board. A change that is built folds its spec into the user docs, deletes the spec and removes its entry from `docs/roadmap.md`, so the item says so in its Acceptance. `.factory/` changes only when the human asks.
 
-Commit by path on `main`, never push, and never amend or rebase what is already pushed: several writers share this checkout. Subject is `type(scope): what changed`, lowercase, in the plain words the docs use; the body carries the reasoning and the cost accepted, since the code has no comments. When a slice is built, fold its spec into the user docs, delete the spec, and remove its entry from `docs/roadmap.md` in the same commit, or the link breaks the moment it lands.
+Commit by path on `main`, never push, and never amend or rebase what is already pushed: several writers share this checkout. Subject is `type(scope): what changed`, lowercase, in the plain words the docs use; the body carries the reasoning and the cost accepted, since the code has no comments. These rules are for changes made by hand.
 
 <!-- flowline:start -->
+
 ## Flowline
 
 Work in this repository is defined as Flowline work items and run by Flowline: sandbox, checks, review and acceptance. Approvals are the developer's, on the board.
