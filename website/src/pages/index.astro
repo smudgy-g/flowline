@@ -1,0 +1,320 @@
+---
+import CodeBlock from '../components/CodeBlock.astro';
+import Pipeline from '../components/Pipeline.astro';
+import Site from '../layouts/Site.astro';
+import { pageHref } from '../lib/doc-href';
+
+const lead =
+  'Flowline is a software factory for your repository. Agents plan, code, review and test each work item in its own sandbox. You approve the plan and the outcome. Flowline never merges.';
+
+const principles = [
+  {
+    title: 'Small pull requests',
+    text: 'Each work item is about one 400-line PR. Bigger work becomes a stack of items, and an item the planner thinks is too big is split for you.',
+  },
+  {
+    title: 'You define the work',
+    text: 'A work item is a small spec: why, outcome and acceptance criteria. The factory builds considered work. It never invents requirements from a vague request.',
+  },
+  {
+    title: 'A safe floor',
+    text: 'Opinionated defaults you can shape per project, on top of rules that never change. Every departure from the default shows on the card and the PR.',
+  },
+];
+
+const safety = [
+  'Credentials never enter a sandbox. A proxy swaps them in on the way out.',
+  'Build sandboxes reach only the hosts you allow. Acceptance runs with no network.',
+  'Config is read from the base branch, so a work item cannot change its own pipeline.',
+  'Each agent writes only inside its scope. Protected paths are blocked.',
+  'Flowline never merges. The card and the PR say honestly what ran.',
+];
+
+const tools = [
+  {
+    label: 'tracker',
+    title: 'Markdown, GitHub or yours',
+    text: 'Keep work items as Markdown in the repo, use GitHub issues, or plug in Jira with a small adapter.',
+  },
+  {
+    label: 'models',
+    title: 'A model per role',
+    text: 'Pick the planner, coder, reviewer and tester models separately, with fallbacks. Switch one while a run waits.',
+  },
+  {
+    label: 'mcp',
+    title: 'Your agent files the work',
+    text: "The MCP server lets Claude Code or any agent read the project's docs, draft ready work items and follow their runs.",
+  },
+];
+
+const gettingStarted = pageHref('/getting-started');
+---
+
+<Site description={lead}>
+  <section class="hero">
+    <div class="badge">Self-hosted · open source · your models</div>
+    <h1>Work items in. Reviewed, tested pull requests out.</h1>
+    <p class="lead">{lead}</p>
+    <div class="actions">
+      <a class="button primary" href={gettingStarted}>Get started</a>
+      <a class="button outline" href={pageHref('/how-it-works')}>See how it works</a>
+    </div>
+    <div class="command"><CodeBlock prompt code="npm i -g flowline && flowline setup" /></div>
+  </section>
+
+  <Pipeline />
+
+  <section class="band">
+    <div class="inner">
+      <h2>Built on three principles</h2>
+      <div class="grid-3">
+        {
+          principles.map((principle) => (
+            <div class="card filled">
+              <h3>{principle.title}</h3>
+              <p>{principle.text}</p>
+            </div>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="inner grid-2">
+      <div>
+        <h2>Agent code never runs on your machine</h2>
+        <p class="secondary">
+          Every work item gets its own Docker Sandbox, a microVM with its own kernel. The board, git and your credentials stay on the host.
+        </p>
+      </div>
+      <ul class="safety">
+        {
+          safety.map((line) => (
+            <li>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z" />
+                <path d="M9 12l2 2 4-4" />
+              </svg>
+              <span>{line}</span>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="inner">
+      <h2>Fits the tools you already use</h2>
+      <div class="grid-3">
+        {
+          tools.map((tool) => (
+            <div class="card">
+              <div class="label">{tool.label}</div>
+              <h3>{tool.title}</h3>
+              <p>{tool.text}</p>
+            </div>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <section class="closing">
+    <div class="panel">
+      <div class="panel-text">
+        <h2>Run your first work item today</h2>
+        <p>Set up the host once, then one command per project.</p>
+      </div>
+      <a class="button primary" href={gettingStarted}>Get started</a>
+    </div>
+  </section>
+</Site>
+
+<style>
+  section {
+    color: var(--fl-text);
+  }
+  h1,
+  h2,
+  h3,
+  p {
+    margin: 0;
+  }
+  .hero {
+    max-width: var(--fl-width-content);
+    margin: 0 auto;
+    padding: 112px 24px 72px;
+    text-align: center;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 12px;
+    border: 1px solid var(--fl-accent-tint-border);
+    background: var(--fl-accent-tint);
+    border-radius: var(--fl-radius-pill);
+    font-size: 13px;
+    color: var(--fl-accent-tint-label);
+  }
+  h1 {
+    margin: 24px auto 0;
+    max-width: 900px;
+    font-size: 64px;
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+    font-weight: 700;
+  }
+  .lead {
+    margin: 24px auto 0;
+    max-width: 680px;
+    font-size: 19px;
+    color: var(--fl-text-2);
+  }
+  .actions {
+    margin-top: 36px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+  }
+  .button {
+    display: inline-flex;
+    align-items: center;
+    height: 48px;
+    padding: 0 22px;
+    border-radius: var(--fl-radius-button-lg);
+  }
+  .primary {
+    background: var(--fl-accent);
+    color: var(--fl-on-accent);
+    font-weight: 600;
+  }
+  .primary:hover {
+    background: var(--fl-accent-hover);
+    color: var(--fl-on-accent);
+  }
+  .outline {
+    border: 1px solid var(--fl-border-strong);
+    color: var(--fl-text);
+    font-weight: 500;
+  }
+  .outline:hover {
+    color: var(--fl-text);
+    border-color: var(--fl-text-muted);
+  }
+  .command {
+    margin-top: 32px;
+  }
+  .band {
+    border-top: 1px solid var(--fl-border);
+    padding: 96px 24px;
+  }
+  .inner {
+    max-width: var(--fl-width-content);
+    margin: 0 auto;
+  }
+  h2 {
+    font-size: 38px;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+  }
+  .grid-3 {
+    margin-top: 40px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+  }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 48px;
+    align-items: center;
+  }
+  .card {
+    padding: 28px;
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-card-md);
+  }
+  .card.filled {
+    background: var(--fl-surface-1);
+  }
+  h3 {
+    font-size: 19px;
+  }
+  .card p {
+    margin-top: 10px;
+    color: var(--fl-text-2);
+    font-size: 15px;
+  }
+  .label {
+    font-family: var(--fl-font-mono);
+    font-size: 13px;
+    color: var(--fl-accent);
+  }
+  .label + h3 {
+    margin-top: 8px;
+  }
+  .secondary {
+    margin-top: 16px;
+    color: var(--fl-text-2);
+    font-size: 17px;
+  }
+  .safety {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .safety li {
+    display: flex;
+    gap: 14px;
+    padding: 16px 18px;
+    background: var(--fl-surface-1);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-card);
+    font-size: 15px;
+  }
+  .safety svg {
+    flex: none;
+    margin-top: 2px;
+    color: var(--fl-accent);
+  }
+  .closing {
+    padding: 0 24px 112px;
+  }
+  .panel {
+    max-width: var(--fl-width-content);
+    margin: 0 auto;
+    padding: 56px;
+    background: var(--fl-accent-tint);
+    border: 1px solid var(--fl-accent-tint-border);
+    border-radius: var(--fl-radius-panel);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 24px;
+  }
+  .panel-text {
+    flex: 1 1 420px;
+  }
+  .panel h2 {
+    font-size: 34px;
+  }
+  .panel p {
+    margin-top: 12px;
+    color: var(--fl-accent-tint-lead);
+    font-size: 17px;
+  }
+  @media (max-width: 899.98px) {
+    .grid-3,
+    .grid-2 {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

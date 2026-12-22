@@ -33,6 +33,9 @@
 	--fl-font-mono: 'JetBrains Mono', ui-monospace, monospace;
 
 	--fl-radius-button: 8px;
+	--fl-radius-button-lg: 10px;
+	--fl-radius-card-md: 14px;
+	--fl-radius-pill: 999px;
 	--fl-radius-code: 10px;
 	--fl-radius-card: 12px;
 	--fl-radius-card-lg: 16px;
@@ -99,7 +102,8 @@
 	--sl-nav-height: var(--fl-docs-top-height);
 }
 
-.sl-markdown-content pre {
+.sl-markdown-content pre,
+.fl-code-block {
 	background: var(--fl-surface-2);
 	border: 1px solid var(--fl-border-2);
 	border-radius: var(--fl-radius-code);
@@ -111,7 +115,8 @@
 	line-height: 1.7;
 }
 
-.sl-markdown-content pre code {
+.sl-markdown-content pre code,
+.fl-code-block code {
 	background: inherit;
 	border: inherit;
 	border-radius: inherit;
