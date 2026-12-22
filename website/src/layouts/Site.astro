@@ -1,0 +1,40 @@
+---
+import '../styles/fonts.css';
+import '../styles/tokens.css';
+import Footer from '../components/Footer.astro';
+import Header from '../components/Header.astro';
+import MenuLinks from '../components/MenuLinks.astro';
+import { pageHref } from '../lib/doc-href';
+
+interface Props {
+  title?: string;
+  description?: string;
+}
+
+const { title, description } = Astro.props;
+const pageTitle = title ? `${title} | Flowline` : 'Flowline';
+---
+
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{pageTitle}</title>
+    {description && <meta name="description" content={description} />}
+    <link rel="icon" type="image/svg+xml" href={pageHref('/favicon.svg')} />
+  </head>
+  <body>
+    <Header><MenuLinks slot="menu" /></Header>
+    <main><slot /></main>
+    <Footer />
+  </body>
+</html>
+
+<style is:global>
+  body {
+    margin: 0;
+    background: var(--fl-bg);
+    color: var(--fl-text);
+    font-family: var(--fl-font-sans);
+  }
+</style>
