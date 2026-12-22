@@ -39,10 +39,10 @@ export default function docLinks({ root, base = '/', repo = 'https://github.com/
     if (path === '') return url
     const target = resolve(sourceDir, decodeURIComponent(path))
     const rel = toPosix(relative(root, target))
-    if (rel === '' || rel.startsWith('..') || !existsSync(target)) return url
-    if (statSync(target).isDirectory()) return `${repo}/tree/main/${rel}`
-    const id = pageId(rel)
+    if (rel.startsWith('..') || !existsSync(target)) return url
+    if (statSync(target).isDirectory()) return rel === '' ? `${repo}/tree/main` : `${repo}/tree/main/${rel}`
     if (rel === 'README.md') return `${prefix}/docs/${hash}`
+    const id = pageId(rel)
     if (id) return `${prefix}/${id}/${hash}`
     return `${repo}/blob/main/${rel}${hash}`
   }

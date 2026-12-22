@@ -14,6 +14,7 @@ before(() => {
   const files = [
     'README.md',
     'AGENTS.md',
+    'examples/go.factory.json',
     'skills/README.md',
     'docs/get-started/setup.md',
     'docs/get-started/config.md',
@@ -53,6 +54,8 @@ const cases = [
   ['../notes/x.md#a', `${BLOB}/docs/notes/x.md#a`],
   ['../specs/y.md', `${BLOB}/docs/specs/y.md`],
   ['../../examples/issue-forms/', `${REPO}/tree/main/examples/issue-forms`],
+  ['../../examples/issue-forms/#x', `${REPO}/tree/main/examples/issue-forms`],
+  ['../../', `${REPO}/tree/main`],
   ['#sign-in', '#sign-in'],
   ['/docs/', '/docs/'],
   ['https://example.com', 'https://example.com'],
@@ -116,6 +119,19 @@ describe('links from README.md', () => {
     const result = run({ from: 'README.md', urls: ['docs/get-started/config.md', 'skills/README.md', 'docs/specs/y.md'] })
     assert.deepEqual(result.urls, ['/flowline/docs/get-started/config/', `${BLOB}/skills/README.md`, `${BLOB}/docs/specs/y.md`])
   })
+
+  const readmeCases = [
+    ['./', `${REPO}/tree/main`],
+    ['examples/go.factory.json', `${BLOB}/examples/go.factory.json`],
+    ['docs/notes/x.md#a', `${BLOB}/docs/notes/x.md#a`],
+    ['examples/issue-forms/', `${REPO}/tree/main/examples/issue-forms`],
+    ['#principles', '#principles'],
+  ]
+  for (const [url, expected] of readmeCases) {
+    test(`${url} -> ${expected}`, () => {
+      assert.deepEqual(run({ from: 'README.md', urls: [url] }).urls, [expected])
+    })
+  }
 
   test('the slug is docs and the leading H1 is removed', () => {
     const result = run({ from: 'README.md', urls: [], children: [heading(1), heading(2)] })
