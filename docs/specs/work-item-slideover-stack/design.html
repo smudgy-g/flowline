@@ -1,0 +1,986 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>1. A question to answer</title>
+    <script src="./_runtime/react.js"></script>
+    <script src="./_runtime/react-dom.js"></script>
+    <script src="./_runtime/support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap"
+          rel="stylesheet"
+        />
+        <style>
+          body {
+            margin: 0;
+            background: #0b0c0e;
+            color-scheme: dark;
+          }
+          p,
+          h1,
+          h2 {
+            text-wrap: pretty;
+          }
+          a {
+            color: #3ecf8e;
+          }
+          a:hover {
+            color: #6ee7b7;
+          }
+          button,
+          textarea {
+            font: inherit;
+          }
+          button {
+            cursor: pointer;
+          }
+          button:disabled {
+            cursor: not-allowed;
+          }
+          button:focus-visible,
+          textarea:focus-visible,
+          input:focus-visible {
+            outline: 2px solid #3ecf8e;
+            outline-offset: 2px;
+          }
+          .row:hover {
+            background: #1d2025 !important;
+          }
+          .panel {
+            transition: transform 0.22s ease-out;
+          }
+          @media (prefers-reduced-motion: reduce) {
+            .panel {
+              transition: none;
+            }
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          position: relative;
+          width: 100%;
+          height: 100vh;
+          min-height: 640px;
+          overflow: hidden;
+          color-scheme: dark;
+          background: #0b0c0e;
+          color: #e8e9ec;
+          font-family: Inter, system-ui, sans-serif;
+          font-size: 14px;
+          line-height: 1.5;
+        "
+      >
+        <div aria-hidden="true" style="padding: 20px 24px; opacity: 0.4">
+          <div
+            style="
+              display: flex;
+              align-items: center;
+              gap: 14px;
+              margin-bottom: 28px;
+            "
+          >
+            <span style="font-size: 17px; font-weight: 600">Flowline</span
+            ><span
+              style="
+                font-family: &quot;JetBrains Mono&quot;, monospace;
+                font-size: 12px;
+                color: #8b919a;
+              "
+              >smudgy-g/flowline → main</span
+            >
+          </div>
+          <div
+            style="
+              display: grid;
+              grid-template-columns: repeat(5, minmax(0, 1fr));
+              gap: 16px;
+            "
+          >
+            <sc-for list="{{cols}}" as="c" hint-placeholder-count="5"
+              ><div
+                style="
+                  font-size: 12px;
+                  font-weight: 600;
+                  padding-bottom: 12px;
+                  border-bottom: 1px dashed #30343b;
+                "
+              >
+                {{c}}
+              </div></sc-for
+            >
+          </div>
+          <div
+            style="
+              display: grid;
+              grid-template-columns: repeat(5, minmax(0, 1fr));
+              gap: 16px;
+              margin-top: 16px;
+            "
+          >
+            <span></span>
+            <div
+              style="
+                background: #15171b;
+                border: 1px solid #5a4316;
+                border-radius: 10px;
+                padding: 14px;
+                font-weight: 600;
+              "
+            >
+              Flowline website
+              <div
+                style="
+                  color: #f5b94a;
+                  font-size: 12px;
+                  font-weight: 500;
+                  margin-top: 6px;
+                "
+              >
+                Needs you
+              </div>
+            </div>
+          </div>
+        </div>
+        <div
+          style="position: absolute; inset: 0; background: rgba(0, 0, 0, 0.5)"
+        ></div>
+
+        <section
+          class="panel"
+          aria-label="Work item"
+          style="position: absolute; top: 0; right: 0; bottom: 0; width: min(660px, 100%); box-sizing: border-box; background: #111316; border-left: 1px solid #30343b; display: flex; flex-direction: column; transform: translateX({{shift}})"
+        >
+          <header
+            style="
+              padding: 18px 24px 16px;
+              border-bottom: 1px solid #24272d;
+              display: flex;
+              flex-direction: column;
+              gap: 12px;
+            "
+          >
+            <div
+              style="
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                font-size: 13px;
+                color: #a8aeb6;
+              "
+            >
+              <sc-if value="{{isItem}}" hint-placeholder-val="{{ true }}">
+                <button
+                  onClick="{{goStack}}"
+                  style="
+                    padding: 6px 0;
+                    background: none;
+                    border: 0;
+                    color: #a8aeb6;
+                    text-decoration: underline;
+                    text-underline-offset: 3px;
+                  "
+                >
+                  Flowline website
+                </button>
+                <span aria-hidden="true">/</span><span>PR 1 of 4</span>
+              </sc-if>
+              <sc-if value="{{isStack}}" hint-placeholder-val="{{ false }}"
+                ><span>Stack</span></sc-if
+              >
+              <span style="margin-left: auto"></span>
+              <div style="position: relative">
+                <button
+                  onClick="{{toggleMenu}}"
+                  aria-label="More actions"
+                  aria-expanded="{{menu}}"
+                  style="
+                    width: 40px;
+                    height: 40px;
+                    display: grid;
+                    place-items: center;
+                    background: transparent;
+                    border: 1px solid #30343b;
+                    border-radius: 8px;
+                    color: #b4b9c0;
+                  "
+                >
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <circle cx="5" cy="12" r="2"></circle>
+                    <circle cx="12" cy="12" r="2"></circle>
+                    <circle cx="19" cy="12" r="2"></circle>
+                  </svg>
+                </button>
+                <sc-if value="{{menu}}" hint-placeholder-val="{{ false }}">
+                  <div
+                    style="
+                      position: absolute;
+                      right: 0;
+                      top: 46px;
+                      z-index: 5;
+                      width: 210px;
+                      background: #1d2025;
+                      border: 1px solid #30343b;
+                      border-radius: 10px;
+                      padding: 6px;
+                      display: flex;
+                      flex-direction: column;
+                    "
+                  >
+                    <button
+                      class="row"
+                      onClick="{{toggleMenu}}"
+                      style="
+                        text-align: left;
+                        padding: 10px 12px;
+                        background: transparent;
+                        border: 0;
+                        border-radius: 6px;
+                        color: #e8e9ec;
+                      "
+                    >
+                      Pause after this step
+                    </button>
+                    <button
+                      class="row"
+                      onClick="{{toggleMenu}}"
+                      style="
+                        text-align: left;
+                        padding: 10px 12px;
+                        background: transparent;
+                        border: 0;
+                        border-radius: 6px;
+                        color: #e8e9ec;
+                      "
+                    >
+                      Split into PRs…
+                    </button>
+                    <button
+                      class="row"
+                      onClick="{{toggleMenu}}"
+                      style="
+                        text-align: left;
+                        padding: 10px 12px;
+                        background: transparent;
+                        border: 0;
+                        border-radius: 6px;
+                        color: #fca5a5;
+                      "
+                    >
+                      Abandon…
+                    </button>
+                  </div>
+                </sc-if>
+              </div>
+              <button
+                aria-label="Close"
+                style="
+                  width: 40px;
+                  height: 40px;
+                  display: grid;
+                  place-items: center;
+                  background: transparent;
+                  border: 1px solid #30343b;
+                  border-radius: 8px;
+                  color: #b4b9c0;
+                "
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path d="M6 6l12 12M18 6L6 18"></path>
+                </svg>
+              </button>
+            </div>
+            <h1
+              style="
+                margin: 0;
+                font-size: 21px;
+                line-height: 1.3;
+                font-weight: 600;
+              "
+            >
+              {{title}}
+            </h1>
+            <sc-if value="{{isItem}}" hint-placeholder-val="{{ true }}">
+              <ol
+                aria-label="Progress"
+                style="
+                  list-style: none;
+                  margin: 0;
+                  padding: 0;
+                  display: grid;
+                  grid-template-columns: repeat(5, minmax(0, 1fr));
+                  gap: 6px;
+                "
+              >
+                <sc-for list="{{stages}}" as="s" hint-placeholder-count="5"
+                  ><li
+                    style="border-top: 3px solid {{s.bar}}; padding-top: 6px; font-size: 12px; font-weight: {{s.weight}}; color: {{s.fg}}"
+                  >
+                    {{s.name}}
+                  </li></sc-for
+                >
+              </ol>
+            </sc-if>
+          </header>
+
+          <div
+            style="
+              flex: 1;
+              overflow-y: auto;
+              padding: 22px 24px 28px;
+              display: flex;
+              flex-direction: column;
+              gap: 26px;
+            "
+          >
+            <div style="display: flex; flex-direction: column; gap: 6px">
+              <div
+                style="font-size: 13px; font-weight: 600; color: {{ask.color}}"
+              >
+                {{ask.tag}}
+              </div>
+              <h2
+                style="
+                  margin: 0;
+                  font-size: 18px;
+                  line-height: 1.35;
+                  font-weight: 600;
+                "
+              >
+                {{ask.title}}
+              </h2>
+              <p style="margin: 0; color: #b4b9c0; max-width: 62ch">
+                {{ask.body}}
+              </p>
+              <sc-if value="{{running}}" hint-placeholder-val="{{ false }}"
+                ><button
+                  onClick="{{skip}}"
+                  style="
+                    align-self: flex-start;
+                    margin-top: 8px;
+                    padding: 9px 12px;
+                    background: transparent;
+                    border: 1px dashed #4a5059;
+                    border-radius: 8px;
+                    color: #b4b9c0;
+                    font-size: 13px;
+                  "
+                >
+                  Mockup only: {{skipLabel}}
+                </button></sc-if
+              >
+            </div>
+
+            <sc-if value="{{hasChoice}}" hint-placeholder-val="{{ true }}">
+              <fieldset
+                style="
+                  margin: 0;
+                  padding: 18px;
+                  border: 1px solid #5a4316;
+                  border-radius: 12px;
+                  background: #1b160c;
+                  display: flex;
+                  flex-direction: column;
+                  gap: 14px;
+                  min-width: 0;
+                "
+              >
+                <legend
+                  style="
+                    float: left;
+                    width: 100%;
+                    padding: 0;
+                    font-size: 15px;
+                    font-weight: 600;
+                    line-height: 1.45;
+                  "
+                >
+                  {{q.text}}
+                </legend>
+                <p
+                  style="
+                    margin: 0;
+                    clear: both;
+                    color: #c9c3b6;
+                    font-size: 13.5px;
+                  "
+                >
+                  {{q.why}}
+                </p>
+                <div style="display: flex; flex-direction: column; gap: 8px">
+                  <sc-for
+                    list="{{q.options}}"
+                    as="o"
+                    hint-placeholder-count="3"
+                  >
+                    <label
+                      style="display: flex; gap: 12px; padding: 12px 14px; background: #111316; border: 1px solid {{o.bd}}; border-radius: 9px; cursor: pointer"
+                    >
+                      <input
+                        type="radio"
+                        name="answer"
+                        checked="{{o.on}}"
+                        onChange="{{o.pick}}"
+                        style="
+                          margin: 3px 0 0;
+                          accent-color: #f5a524;
+                          width: 16px;
+                          height: 16px;
+                          flex: none;
+                        "
+                      />
+                      <span
+                        style="display: flex; flex-direction: column; gap: 2px"
+                        ><span style="font-weight: 600">{{o.label}}</span
+                        ><span style="color: #a8aeb6; font-size: 13px"
+                          >{{o.note}}</span
+                        ></span
+                      >
+                    </label>
+                  </sc-for>
+                </div>
+                <sc-if value="{{q.other}}" hint-placeholder-val="{{ false }}">
+                  <textarea
+                    aria-label="Your answer"
+                    rows="3"
+                    value="{{otherText}}"
+                    onChange="{{setOther}}"
+                    placeholder="Tell the planner what to do instead"
+                    style="
+                      box-sizing: border-box;
+                      width: 100%;
+                      padding: 10px 12px;
+                      background: #0b0c0e;
+                      color: #e8e9ec;
+                      border: 1px solid #4a5059;
+                      border-radius: 8px;
+                      resize: vertical;
+                    "
+                  ></textarea>
+                </sc-if>
+                <sc-if value="{{q.link}}" hint-placeholder-val="{{ true }}"
+                  ><button
+                    onClick="{{q.openLink}}"
+                    style="
+                      align-self: flex-start;
+                      padding: 4px 0;
+                      background: none;
+                      border: 0;
+                      color: #f5b94a;
+                      font-size: 13px;
+                      text-decoration: underline;
+                      text-underline-offset: 3px;
+                    "
+                  >
+                    {{q.link}}
+                  </button></sc-if
+                >
+              </fieldset>
+            </sc-if>
+
+            <sc-if value="{{hasFeedback}}" hint-placeholder-val="{{ false }}">
+              <div style="display: flex; flex-direction: column; gap: 8px">
+                <h3 style="margin: 0; font-size: 14px; font-weight: 600">
+                  Changes you're asking for
+                </h3>
+                <sc-for list="{{feedback}}" as="f" hint-placeholder-count="1"
+                  ><div
+                    style="
+                      padding: 10px 14px;
+                      background: #15171b;
+                      border: 1px solid #30343b;
+                      border-radius: 9px;
+                    "
+                  >
+                    <div style="font-size: 12.5px; color: #a8aeb6">
+                      {{f.where}}
+                    </div>
+                    {{f.text}}
+                  </div></sc-for
+                >
+              </div>
+            </sc-if>
+            <sc-if value="{{noteOpen}}" hint-placeholder-val="{{ false }}">
+              <label
+                style="
+                  display: flex;
+                  flex-direction: column;
+                  gap: 8px;
+                  font-weight: 600;
+                "
+                >What should change?<textarea
+                  rows="3"
+                  value="{{note}}"
+                  onChange="{{setNote}}"
+                  placeholder="Describe the change"
+                  style="
+                    box-sizing: border-box;
+                    width: 100%;
+                    padding: 10px 12px;
+                    background: #0b0c0e;
+                    color: #e8e9ec;
+                    border: 1px solid #4a5059;
+                    border-radius: 8px;
+                    resize: vertical;
+                    font-weight: 400;
+                  "
+                ></textarea>
+              </label>
+            </sc-if>
+
+            <div style="display: flex; flex-direction: column; gap: 10px">
+              <h3 style="margin: 0; font-size: 14px; font-weight: 600">
+                {{glance.title}}
+              </h3>
+              <p style="margin: 0; color: #d4d7dc; max-width: 64ch">
+                {{glance.text}}
+              </p>
+              <p style="margin: 0; color: #a8aeb6; font-size: 13px">
+                {{glance.facts}}
+              </p>
+            </div>
+
+            <sc-for list="{{groups}}" as="g" hint-placeholder-count="2">
+              <div style="display: flex; flex-direction: column; gap: 10px">
+                <h3 style="margin: 0; font-size: 14px; font-weight: 600">
+                  {{g.title}}
+                </h3>
+                <div
+                  style="
+                    border: 1px solid #24272d;
+                    border-radius: 12px;
+                    overflow: hidden;
+                  "
+                >
+                  <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="3">
+                    <button
+                      class="row"
+                      onClick="{{r.open}}"
+                      style="width: 100%; display: flex; align-items: center; gap: 14px; padding: 13px 16px; background: #15171b; border: 0; border-top: {{r.line}}; color: inherit; text-align: left"
+                    >
+                      <span
+                        style="
+                          flex: 1;
+                          min-width: 0;
+                          display: flex;
+                          flex-direction: column;
+                          gap: 1px;
+                        "
+                        ><span style="font-weight: 600">{{r.title}}</span
+                        ><span style="color: #a8aeb6; font-size: 13px"
+                          >{{r.sub}}</span
+                        ></span
+                      >
+                      <span
+                        style="font-size: 13px; color: {{r.badgeColor}}; white-space: nowrap"
+                        >{{r.badge}}</span
+                      >
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="#8b919a"
+                        stroke-width="2"
+                        aria-hidden="true"
+                        style="flex: none"
+                      >
+                        <path d="M9 6l6 6-6 6"></path>
+                      </svg>
+                    </button>
+                  </sc-for>
+                </div>
+              </div>
+            </sc-for>
+          </div>
+
+          <footer
+            style="
+              padding: 14px 24px;
+              border-top: 1px solid #30343b;
+              background: #15171b;
+              display: flex;
+              flex-wrap: wrap;
+              align-items: center;
+              gap: 10px;
+            "
+          >
+            <span style="flex: 1 1 170px; font-size: 13px; color: #b4b9c0"
+              >{{foot.status}}</span
+            >
+            <sc-if value="{{foot.second}}" hint-placeholder-val="{{ true }}"
+              ><button
+                onClick="{{foot.secondAct}}"
+                disabled="{{foot.secondOff}}"
+                style="height: 44px; padding: 0 16px; background: transparent; color: {{foot.secondFg}}; border: 1px solid #30343b; border-radius: 9px; font-weight: 500"
+              >
+                {{foot.second}}
+              </button></sc-if
+            >
+            <sc-if value="{{foot.first}}" hint-placeholder-val="{{ true }}"
+              ><button
+                onClick="{{foot.firstAct}}"
+                disabled="{{foot.firstOff}}"
+                style="height: 44px; padding: 0 18px; background: {{foot.firstBg}}; color: {{foot.firstFg}}; border: 0; border-radius: 9px; font-weight: 600"
+              >
+                {{foot.first}}
+              </button></sc-if
+            >
+          </footer>
+        </section>
+
+        <sc-if value="{{sheet.on}}" hint-placeholder-val="{{ false }}">
+          <button
+            aria-label="Back to the work item"
+            onClick="{{sheet.close}}"
+            style="
+              position: absolute;
+              inset: 0;
+              width: 100%;
+              background: rgba(0, 0, 0, 0.45);
+              border: 0;
+              cursor: default;
+            "
+          ></button>
+          <section
+            aria-label="{{sheet.title}}"
+            style="
+              position: absolute;
+              top: 0;
+              right: 0;
+              bottom: 0;
+              width: min(660px, 100%);
+              box-sizing: border-box;
+              background: #15171b;
+              border-left: 1px solid #3a3f47;
+              box-shadow: -24px 0 48px rgba(0, 0, 0, 0.45);
+              display: flex;
+              flex-direction: column;
+            "
+          >
+            <header
+              style="
+                padding: 16px 24px;
+                border-bottom: 1px solid #2a2e34;
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+              "
+            >
+              <button
+                onClick="{{sheet.close}}"
+                style="
+                  align-self: flex-start;
+                  display: inline-flex;
+                  align-items: center;
+                  gap: 8px;
+                  min-height: 40px;
+                  padding: 0;
+                  background: none;
+                  border: 0;
+                  color: #b4b9c0;
+                  font-size: 13px;
+                "
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path d="M15 6l-6 6 6 6"></path></svg
+                >Back to {{title}}
+              </button>
+              <h2 style="margin: 0; font-size: 19px; font-weight: 600">
+                {{sheet.title}}
+              </h2>
+              <p style="margin: 0; color: #a8aeb6; font-size: 13.5px">
+                {{sheet.sub}}
+              </p>
+            </header>
+            <div style="flex: 1; overflow-y: auto; padding: 6px 24px 32px">
+              <sc-for
+                list="{{sheet.sections}}"
+                as="s"
+                hint-placeholder-count="4"
+              >
+                <article style="border-bottom: 1px solid #2a2e34">
+                  <button
+                    onClick="{{s.toggle}}"
+                    aria-expanded="{{s.open}}"
+                    style="
+                      width: 100%;
+                      display: flex;
+                      align-items: center;
+                      gap: 12px;
+                      padding: 15px 0;
+                      background: transparent;
+                      border: 0;
+                      color: inherit;
+                      text-align: left;
+                    "
+                  >
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="#a8aeb6"
+                      stroke-width="2.4"
+                      aria-hidden="true"
+                      style="flex: none; transform: rotate({{s.rot}})"
+                    >
+                      <path d="M9 6l6 6-6 6"></path>
+                    </svg>
+                    <span style="flex: 1; font-size: 15px; font-weight: 600"
+                      >{{s.title}}</span
+                    >
+                    <span style="font-size: 12.5px; color: #f5b94a"
+                      >{{s.flag}}</span
+                    >
+                  </button>
+                  <sc-if value="{{s.open}}" hint-placeholder-val="{{ true }}">
+                    <div
+                      style="
+                        padding: 0 0 18px 26px;
+                        display: flex;
+                        flex-direction: column;
+                        gap: 9px;
+                      "
+                    >
+                      <sc-for
+                        list="{{s.blocks}}"
+                        as="b"
+                        hint-placeholder-count="4"
+                      >
+                        <div
+                          style="display: flex; gap: 10px; padding-left: {{b.indent}}; color: {{b.fg}}; font-weight: {{b.weight}}; line-height: 1.6"
+                        >
+                          <sc-if
+                            value="{{b.dot}}"
+                            hint-placeholder-val="{{ true }}"
+                            ><span
+                              aria-hidden="true"
+                              style="
+                                flex: none;
+                                width: 5px;
+                                height: 5px;
+                                border-radius: 50%;
+                                background: #7d838c;
+                                margin-top: 9px;
+                              "
+                            ></span></sc-if
+                          ><span style="min-width: 0; overflow-wrap: anywhere"
+                            ><sc-for
+                              list="{{b.segs}}"
+                              as="g"
+                              hint-placeholder-count="1"
+                              ><span style="{{g.css}}">{{g.t}}</span></sc-for
+                            ></span
+                          >
+                        </div>
+                      </sc-for>
+                      <sc-if
+                        value="{{s.canAsk}}"
+                        hint-placeholder-val="{{ false }}"
+                        ><button
+                          onClick="{{s.ask}}"
+                          style="
+                            align-self: flex-start;
+                            margin-top: 4px;
+                            min-height: 36px;
+                            padding: 0 12px;
+                            background: transparent;
+                            border: 1px solid #3a3f47;
+                            border-radius: 8px;
+                            color: #d4d7dc;
+                            font-size: 13px;
+                          "
+                        >
+                          Ask for a change here
+                        </button></sc-if
+                      >
+                      <sc-if
+                        value="{{s.asking}}"
+                        hint-placeholder-val="{{ false }}"
+                        ><label
+                          style="
+                            margin-top: 4px;
+                            display: flex;
+                            flex-direction: column;
+                            gap: 6px;
+                            font-size: 13px;
+                            color: #f5b94a;
+                          "
+                          >Your change, sent back with your answer<textarea
+                            rows="2"
+                            value="{{s.text}}"
+                            onChange="{{s.type}}"
+                            placeholder="What should change in this step?"
+                            style="
+                              box-sizing: border-box;
+                              width: 100%;
+                              padding: 10px 12px;
+                              background: #0b0c0e;
+                              color: #e8e9ec;
+                              border: 1px solid #5a4316;
+                              border-radius: 8px;
+                              resize: vertical;
+                              font-size: 14px;
+                            "
+                          ></textarea></label
+                      ></sc-if>
+                    </div>
+                  </sc-if>
+                </article>
+              </sc-for>
+            </div>
+          </section>
+        </sc-if>
+      </div>
+    </x-dc>
+    <script
+      type="text/x-dc"
+      data-dc-script
+      data-props='{"$preview":{"width":1440,"height":940}}'
+    >
+      const NOT_SHOWN = '[Not in the screenshots, so left out of this mockup]';
+      const DOCS = {
+        plan: { title: 'Full plan', sub: 'What the coder will be told to do, one step at a time.', ask: true, sections: [
+          ['1. Workspace files', ['- `website/pnpm-workspace.yaml` is its own root. It has `allowBuilds:` in the root file\'s map form and `overrides: { \'@astrojs/mdx\': 8.0.3 }`.', '- `website/package.json`: private, `"type": "module"`, `packageManager` `pnpm@11.22.0` like the root.', '- Exact pins: `astro` 7.3.8, `@astrojs/starlight` 0.43.3, `starlight-links-validator` 0.27.2, `starlight-sidebar-topics` 0.9.0.', '- Scripts: `test`, `build`, `dev` and `preview`.', '- Leave the root `package.json`, `pnpm-workspace.yaml` and `pnpm-lock.yaml` untouched.']],
+          ['2. Link plugin: doc-links.mjs', ['- Default export `docLinks({ root, repo })` returns a remark transformer. It never throws: on error the node is left as written.', '- Rewrite `url` on every `link` and `definition` node, then:', '  - Target does not exist: leave `url` as written, so the build fails naming the source doc.', '  - A directory: `${repo}/tree/main/<rel>`.', '  - A published page: `/docs/<folder>/<rest>/` + hash.', '  - Anything else: `${repo}/blob/main/<rel>` + hash.']],
+          ['3. Docs collection: content.config.ts', ['- One `docs` collection reads `README.md` and the five docs folders in place.', '- `introLoader` defaults `title: \'Introduction\'` for `docs` only. A missing `title` anywhere else fails and names the file.']],
+          ['4. Fonts and tokens', ['- `website/src/styles/fonts.css` imports Inter and JetBrains Mono.', '- `website/src/styles/tokens.css` defines the HANDOFF.md tokens on `:root`.', '- No other file sets a colour, font, radius or width.']],
+          ['Steps 5 to 8', [NOT_SHOWN]]] },
+        tests: { title: 'How it\'s tested', sub: 'The build covers the schema, topics and validator on the real docs.', sections: [
+          ['Links from a docs page', ['- `../../AGENTS.md` becomes a GitHub blob URL.', '- `#sign-in`, `https://example.com` and `mailto:a@b` stay unchanged.', '- Links to missing files are left exactly as written, and the transformer does not throw.']],
+          ['Links from README.md', ['- `docs/get-started/config.md` becomes `/docs/get-started/config/`.', '- The slug is `docs`.', '- The leading H1 is removed.']],
+          ['Other sources', ['- From `docs/notes/x.md`, no slug is set.', '- A leading H1 in `docs/reference/limits.md` is kept.']]] },
+        decisions: { title: 'Decisions to record', sub: 'Approving the plan approves these two ADRs. They are committed when the change is delivered.', ask: true, sections: [
+          ['Site topics are autogenerated from their docs folder', ['# Decision', 'Every sidebar topic is `{ autogenerate: { directory: \'../docs/<folder>\' } }`. No topic lists its pages by hand.', '# Consequences', 'A new doc in a tab folder appears in that tab with no website change, ordered by its `sidebar.order`.', '# Revisit if', 'The docs leave the one-folder-per-tab layout.']],
+          ['The link plugin never throws; the validator rejects broken links', ['# Decision', 'A relative link whose target does not exist is left as written, so `starlight-links-validator` fails the build and names the doc.', '# Consequences', 'One component reports broken links, with one error format.', '# Revisit if', '`starlight-links-validator` is removed, or `errorOnRelativeLinks` no longer fails the build.']]] },
+        reviewers: { title: 'Reviewer findings', sub: 'Still open after the automatic revisions. You can approve anyway or send them back.', sections: [
+          ['Conflict: acceptance bullet 2 and the design disagree', ['This is the question on the main panel. Answering it there closes this finding too.', '- Found by `plan-fitness`.', '- Bullet 2 asks for tabs on top. The approved design says no tab row yet.']],
+          ['6 more findings', [NOT_SHOWN]]] },
+        notes: { title: 'Minor notes', sub: 'Nothing here blocks the plan.', sections: [
+          ['Worth a glance', ['- The estimate is close to the 400 line limit once the table-driven tests are counted.', '- The `github-dark` code theme brings syntax colours that are not handoff tokens.', '- `docLinks` does not rewrite images or raw `<a href>` HTML. No published doc has any today.']],
+          ['Choices the planner made', ['- JetBrains Mono weights 400 and 500: the handoff names none.', '- `--sl-color-text-accent` maps to accent-hover, for contrast.']],
+          ['Checked, no action', ['- Every package claim checked against npm is correct.', '- Every relative link in README.md and the five folders resolves today.']]] },
+        brief: { title: 'Brief', sub: 'The work item as the run read it.', sections: [['Acceptance, bullet 2', ['The built docs section has the five tabs on top … with Setup.dc.html\'s layout.']], ['The rest of the brief', [NOT_SHOWN]]] },
+        friction: { title: 'Friction', sub: '34 reports from the agents about what slowed them down. Not needed for this decision.', sections: [['34 reports', [NOT_SHOWN]]] },
+        design: { title: 'Technical design', sub: 'Every PR in the stack follows this.', ask: true, sections: [
+          ['Stack: the site', ['- `website/` is its own pnpm package: Astro with `@astrojs/starlight`, static output to `website/dist/`.', '- No React, no Tailwind, no component library. The mobile menu is the HTML `popover` attribute.']],
+          ['Data model: the docs', ['- Source of truth is `docs/` and `README.md`, read in place, never copied into `website/`.', '- One folder per tab: `get-started/`, `setup/`, `integrations/`, `reference/`, `community/`.', '- Every published doc has a `title` and a `sidebar.order`.', '- `README.md` is the Introduction page, first in Get started.', '- `starlight-links-validator` fails the build on a missing page or heading.']],
+          ['Shared shapes', ['- Tokens live once in `website/src/styles/tokens.css`.', NOT_SHOWN]]] }
+      };
+      class Component extends DCLogic {
+        constructor(p) { super(p); this.state = Object.assign({ mode: 'question', sheet: null, answer: null, other: '', list: 'current', note: '', noteOpen: false, asks: {}, open: {}, menu: false }, { mode: 'question' }); }
+        segs(t) {
+          return t.split('`').map((x, i) => ({ t: x, css: i % 2 ? "font-family:'JetBrains Mono',monospace;font-size:12.5px;background:#23262c;border-radius:4px;padding:1px 5px;color:#dfe2e6" : '' })).filter((s) => s.t);
+        }
+        block(t) {
+          const head = t.startsWith('# '), sub = t.startsWith('  - '), li = sub || t.startsWith('- ');
+          return { dot: li, indent: sub ? '18px' : '0px', weight: head ? 600 : 400, fg: head ? '#eceef1' : t === NOT_SHOWN ? '#9aa0a8' : '#cfd3d9', segs: this.segs(t.replace(/^\s*(- |# )/, '')) };
+        }
+        renderVals() {
+          const S = this.state, set = (o) => () => this.setState(o);
+          const isStack = S.mode === 'stack', running = S.mode === 'revising' || S.mode === 'building' || S.mode === 'started';
+          const row = (key, title, sub, badge, hot) => ({ title, sub, badge, badgeColor: hot ? '#f5b94a' : '#a8aeb6', open: set({ sheet: key, menu: false }) });
+          const lines = (rows) => rows.map((r, i) => ({ ...r, line: i ? '1px solid #24272d' : '0' }));
+          const feedback = Object.entries(S.asks).filter(([, t]) => t.trim()).map(([k, text]) => ({ where: k.split('|')[1], text }));
+          const changes = feedback.length + (S.note.trim() ? 1 : 0);
+          const answered = S.answer && (S.answer !== 'other' || S.other.trim());
+          const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+          const amber = { firstBg: '#f5a524', firstFg: '#1f1300', firstOff: false }, off = { firstBg: '#2a2e34', firstFg: '#9aa0a8', firstOff: true };
+          const back = set({ mode: 'revising', sheet: null, noteOpen: false });
+
+          const ASK = {
+            question: { tag: 'Needs you', color: '#f5b94a', title: 'Answer one question so the planner can finish', body: 'The plan is ready apart from this. The planner revises it with your answer, then you approve it.' },
+            ready: { tag: 'Needs you', color: '#f5b94a', title: 'Approve the plan', body: 'No open questions. Approving starts the coder.' },
+            stack: { tag: 'Needs you', color: '#f5b94a', title: 'Approve the design', body: 'Every PR in this stack follows it. Approving creates the stack branch and one sub-issue per PR.' },
+            revising: { tag: 'Working', color: '#93c5fd', title: 'The planner is revising', body: 'Nothing for you to do. This item shows Needs you again when it is ready.' },
+            building: { tag: 'Working', color: '#93c5fd', title: 'The coder is building this', body: 'Nothing for you to do until the change is ready to review.' },
+            started: { tag: 'Working', color: '#93c5fd', title: 'Setting up the stack', body: 'Creating the branch and sub-issues. PR 1 gets its own plan for you to approve.' }
+          };
+          const opt = (k, cur, pick, label, note) => ({ label, note, on: cur === k, pick, bd: cur === k ? '#f5a524' : '#30343b' });
+          const q = isStack
+            ? { text: 'Which PR list should the stack use?', why: 'The reviewers suggested a different split from yours.', link: '', other: false, options: [
+                opt('current', S.list, set({ list: 'current' }), 'Your current list', '[PR titles in order show here]'),
+                opt('proposed', S.list, set({ list: 'proposed' }), 'The reviewers\' list', '[PR titles in order show here, with what moved]')] }
+            : { text: 'The brief asks for tabs on top of the docs, but the design leaves them to PR 2. Which is right for this PR?', why: 'If neither changes, this PR can fail its acceptance check. Raised by the planner and all four reviewers.', link: 'See the two conflicting lines', openLink: set({ sheet: 'reviewers' }), other: S.answer === 'other', options: [
+                opt('reword', S.answer, set({ answer: 'reword' }), 'Leave tabs to PR 2, and reword the brief', 'What the plan does now. Tabs move to PR 2\'s acceptance.'),
+                opt('pull', S.answer, set({ answer: 'pull' }), 'Bring the tabs into this PR', 'Makes this PR bigger, and it is already near the limit.'),
+                opt('other', S.answer, set({ answer: 'other' }), 'Something else', 'Write your own answer.')] };
+
+          let foot;
+          if (running) foot = { status: 'You can close this. The board keeps you posted.' };
+          else if (S.mode === 'question') foot = { status: answered ? 'Ready to send' + (changes ? ', with ' + plural(changes, 'change') : '') : '1 question to answer', first: 'Send to planner', firstAct: back, ...(answered ? amber : off), second: 'Approve anyway', secondAct: set({ mode: 'building' }), secondOff: !!(answered || changes) };
+          else {
+            const what = isStack ? 'design' : 'plan';
+            foot = changes
+              ? { status: plural(changes, 'change') + ' to send', first: 'Send back', firstAct: back, ...amber, second: 'Approve ' + what, secondOff: true }
+              : { status: S.noteOpen ? 'Write your change above, or approve' : 'Next: ' + (isStack ? 'PR 1 is planned' : 'the coder starts'), first: 'Approve ' + what, firstAct: set({ mode: isStack ? 'started' : 'building' }), ...amber, second: 'Ask for changes', secondAct: set({ noteOpen: true }), secondOff: false };
+          }
+          foot.secondFg = foot.secondOff ? '#7d838c' : '#e8e9ec';
+
+          const D = S.sheet && DOCS[S.sheet];
+          const sheet = D ? { on: true, title: D.title, sub: D.sub, close: set({ sheet: null }), sections: D.sections.filter((s) => !(S.sheet === 'reviewers' && S.mode !== 'question' && s[0].startsWith('Conflict'))).map(([title, blocks], i) => {
+            const key = S.sheet + '|' + title, open = S.open[key] ?? i === 0, asking = S.asks[key] !== undefined;
+            return { title, open, rot: open ? '90deg' : '0deg', flag: asking && S.asks[key].trim() ? 'Change asked' : '', blocks: blocks.map((b) => this.block(b)),
+              toggle: () => this.setState({ open: { ...S.open, [key]: !open } }), canAsk: !!D.ask && !running && !asking && blocks[0] !== NOT_SHOWN, asking, text: S.asks[key] ?? '',
+              ask: () => this.setState({ asks: { ...S.asks, [key]: '' } }), type: (e) => this.setState({ asks: { ...S.asks, [key]: e.target.value } }) };
+          }) } : { on: false, sections: [] };
+
+          const at = S.mode === 'building' ? 2 : 1;
+          return {
+            cols: ['Intake', 'Plan', 'Build', 'Review', 'Ship'],
+            stages: ['Intake', 'Plan', 'Build', 'Review', 'Ship'].map((name, i) => ({ name, bar: i < at ? '#3ecf8e' : i === at ? (running ? '#60a5fa' : '#f5a524') : '#30343b', fg: i <= at ? '#eceef1' : '#8b919a', weight: i === at ? 600 : 400 })),
+            isStack: isStack || S.mode === 'started', isItem: !(isStack || S.mode === 'started'),
+            title: isStack || S.mode === 'started' ? 'Flowline website' : 'The Starlight site renders the docs',
+            shift: D ? '-96px' : '0px', menu: S.menu, toggleMenu: set({ menu: !S.menu }),
+            goStack: set({ mode: 'stack', menu: false, asks: {}, note: '', noteOpen: false }),
+            ask: ASK[S.mode], running, skip: set(S.mode === 'revising' ? { mode: 'ready', asks: {}, note: '' } : { mode: 'question', answer: null, other: '', asks: {}, note: '', noteOpen: false }), skipLabel: S.mode === 'revising' ? 'skip to the revised plan' : 'go to PR 1\'s plan',
+            hasChoice: S.mode === 'question' || isStack, q, otherText: S.other, setOther: (e) => this.setState({ other: e.target.value }),
+            hasFeedback: feedback.length > 0 && !running, feedback, noteOpen: S.noteOpen && !running, note: S.note, setNote: (e) => this.setState({ note: e.target.value }),
+            glance: isStack || S.mode === 'started'
+              ? { title: 'The design in short', text: 'A separate Astro and Starlight site in website/ that reads the existing docs in place, with one docs folder per tab.', facts: 'Feature · Standard lane' }
+              : { title: 'The plan in short', text: 'Create a dark-only Starlight site in website/ that shows the docs in place, one sidebar topic per folder. Broken links fail the build. The tab row, header and footer come in PR 2.', facts: 'About 390 lines of a 400 limit · 8 steps · checked by building and running it' },
+            groups: isStack || S.mode === 'started'
+              ? [{ title: 'Check before you approve', rows: lines([row('design', 'Technical design', 'Site, data model and shared shapes', '3 sections'), row('brief', 'Brief', 'The stack as you described it', '')]) }]
+              : [{ title: 'Check before you approve', rows: lines([
+                  row('plan', 'Full plan', 'Each step the coder will follow', '8 steps'),
+                  row('decisions', 'Decisions to record', 'Approved together with the plan', '2 ADRs'),
+                  row('reviewers', 'Reviewer findings', S.mode === 'question' ? 'One is the question above' : 'What the reviewers left open', S.mode === 'question' ? '7 open' : '6 open', true)]) },
+                { title: 'Background', rows: lines([
+                  row('brief', 'Brief', 'Why, outcome and acceptance', ''),
+                  row('tests', 'How it\'s tested', 'Link cases, then a real build', ''),
+                  row('notes', 'Minor notes', 'Nothing blocking', '10'),
+                  row('friction', 'Friction', 'What slowed the agents down', '34')]) }],
+            foot, sheet
+          };
+        }
+      }
+    </script>
+  </body>
+</html>

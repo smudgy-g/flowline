@@ -11,6 +11,7 @@ Ideas and agreed work, not supported features or a delivery promise. Flowline cu
 Agreed, in this order.
 
 1. **Flowline on other kinds of project:** run it on a handful of different real repositories (an API, a frontend app, a monorepo, a library without a UI, a Python project, Flowline itself) and write down where it breaks and what the friction records say, before designing for where projects differ. [Spec](../specs/other-projects.md).
+2. **A work item slideover with one clear next step:** an open card becomes a slideover that shows what the developer must decide first, with details one click away, and the board moves to Vue with Nuxt UI. [Spec](../specs/work-item-slideover-stack/spec.md).
 
 ## Three layers, three decisions
 
