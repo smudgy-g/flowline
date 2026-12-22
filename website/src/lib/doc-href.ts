@@ -1,8 +1,7 @@
 import { getEntry } from 'astro:content';
 import { formatDocHref, formatPageHref } from './hrefs.mjs';
 
-export const repoUrl = 'https://github.com/smudgy-g/flowline';
-export const newIssueUrl = `${repoUrl}/issues/new`;
+export { repoUrl, newIssueUrl } from './hrefs.mjs';
 
 export async function docHref(id: string, anchor?: string): Promise<string> {
   const entry = await getEntry('docs', id);

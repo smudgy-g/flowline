@@ -5,6 +5,7 @@ import starlight from '@astrojs/starlight'
 import starlightLinksValidator from 'starlight-links-validator'
 import starlightSidebarTopics from 'starlight-sidebar-topics'
 import docLinks from './src/remark/doc-links.mjs'
+import { editBaseUrl } from './src/lib/hrefs.mjs'
 
 const base = '/flowline'
 
@@ -32,10 +33,13 @@ export default defineConfig({
       favicon: '/favicon.svg',
       markdown: { processedDirs: ['..'] },
       expressiveCode: false,
+      editLink: { baseUrl: editBaseUrl },
       customCss: ['./src/styles/fonts.css', './src/styles/tokens.css'],
       components: {
         PageFrame: './src/components/starlight/PageFrame.astro',
         Sidebar: './src/components/starlight/Sidebar.astro',
+        PageTitle: './src/components/starlight/PageTitle.astro',
+        TableOfContents: './src/components/starlight/TableOfContents.astro',
         Footer: './src/components/starlight/Footer.astro',
         Header: './src/components/starlight/Empty.astro',
         MobileMenuToggle: './src/components/starlight/Empty.astro',

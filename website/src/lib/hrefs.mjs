@@ -1,3 +1,7 @@
+export const repoUrl = 'https://github.com/smudgy-g/flowline';
+export const newIssueUrl = `${repoUrl}/issues/new`;
+export const editBaseUrl = `${repoUrl}/blob/main/website/`;
+
 const trimTrailingSlashes = (value) => value.replace(/\/+$/, '');
 
 export function formatDocHref(base, id, anchor) {
