@@ -1,0 +1,31 @@
+---
+interface Props {
+  code: string;
+  prompt?: boolean;
+}
+
+const { code, prompt = false } = Astro.props;
+---
+
+<pre class:list={['fl-code-block', 'code-block', { prompt }]}>{prompt && <span class="dollar" aria-hidden="true">$</span>}<code>{code}</code></pre>
+
+<style>
+  .code-block {
+    margin: 0;
+  }
+
+  .code-block.prompt {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 18px;
+    font-size: 14px;
+    line-height: normal;
+    color: var(--fl-text);
+  }
+
+  .dollar {
+    color: var(--fl-text-faint);
+    user-select: none;
+  }
+</style>
