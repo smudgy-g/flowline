@@ -1,0 +1,44 @@
+---
+import DefaultPageTitle from '@astrojs/starlight/components/PageTitle.astro';
+
+const currentTopic = Astro.locals.starlightSidebarTopics.topics.find((topic) => topic.isCurrent);
+const pageTitle = Astro.locals.starlightRoute.entry.data.title;
+---
+
+{
+  currentTopic && (
+    <nav aria-label="Breadcrumb" class="breadcrumb">
+      <span>{currentTopic.label}</span>
+      <svg
+        width="14"
+        height="14"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M9 6l6 6-6 6" />
+      </svg>
+      <span class="current" aria-current="page">{pageTitle}</span>
+    </nav>
+  )
+}
+<DefaultPageTitle />
+
+<style>
+  .breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+    font-size: 14px;
+    color: var(--fl-text-muted);
+  }
+
+  .current {
+    color: var(--fl-accent);
+  }
+</style>
