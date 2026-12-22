@@ -41,6 +41,8 @@
 	--fl-width-content: 1200px;
 	--fl-width-docs: 1360px;
 	--fl-breakpoint-nav: 900px;
+	--fl-header-height: 64px;
+	--fl-z-header: 10;
 }
 
 :root,

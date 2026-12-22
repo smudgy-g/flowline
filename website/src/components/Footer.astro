@@ -1,0 +1,139 @@
+---
+import { docHref, newIssueUrl, pageHref, repoUrl } from '../lib/doc-href';
+
+const productLinks = [
+  { label: 'How it works', href: pageHref('/how-it-works') },
+  { label: 'Getting started', href: pageHref('/getting-started') },
+  { label: 'Docs', href: await docHref('docs') },
+];
+const githubLinks = [
+  { label: 'Source code', href: repoUrl },
+  { label: 'Releases', href: `${repoUrl}/releases` },
+  { label: 'Roadmap', href: await docHref('docs/community/roadmap') },
+  { label: 'Contributing', href: await docHref('docs/community/contributing') },
+];
+const supportLinks = [
+  { label: 'Report an issue', href: newIssueUrl },
+  { label: 'Open issues', href: `${repoUrl}/issues` },
+  { label: 'Known limits', href: await docHref('docs/reference/limits') },
+];
+const columns = [
+  { title: 'Product', links: productLinks },
+  { title: 'GitHub', links: githubLinks },
+  { title: 'Support', links: supportLinks },
+];
+const year = new Date().getFullYear();
+---
+
+<footer>
+  <div class="inner">
+    <div class="top">
+      <div class="brand">
+        <a class="logo" href={pageHref('/')}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h10M3 12h18M11 17h10"></path></svg>
+          <span>Flowline</span>
+        </a>
+        <p>A self-hosted software factory. Work items in, reviewed and tested pull requests out.</p>
+      </div>
+      {columns.map((column) => (
+        <nav aria-label={column.title}>
+          <div class="column-title">{column.title}</div>
+          {column.links.map((link) => <a href={link.href}>{link.label}</a>)}
+        </nav>
+      ))}
+    </div>
+    <div class="bottom">
+      <span>© {year} Flowline</span>
+      <a class="outline-button report" href={newIssueUrl}>Report an issue</a>
+      <a class="outline-button github" href={repoUrl} aria-label="Flowline on GitHub">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 19c-4 1.5-4-2-6-2.5M15 21v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12 12 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"></path></svg>
+      </a>
+    </div>
+  </div>
+</footer>
+
+<style>
+  footer {
+    border-top: 1px solid var(--fl-border);
+    padding: 56px 24px 32px;
+    font-size: 14px;
+    color: var(--fl-text-muted);
+    font-family: var(--fl-font-sans);
+  }
+  .inner {
+    max-width: var(--fl-width-content);
+    margin: 0 auto;
+  }
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 40px 64px;
+  }
+  .brand {
+    flex: 1 1 260px;
+    max-width: 320px;
+  }
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--fl-text);
+    text-decoration: none;
+  }
+  .logo svg {
+    color: var(--fl-accent);
+  }
+  .logo span {
+    font-weight: 700;
+    font-size: 16px;
+  }
+  .brand p {
+    margin: 12px 0 0;
+    line-height: 1.6;
+  }
+  nav {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 150px;
+  }
+  nav a {
+    color: var(--fl-text-2);
+    text-decoration: none;
+  }
+  nav a:hover {
+    color: var(--fl-text);
+  }
+  .column-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--fl-text);
+  }
+  .bottom {
+    margin-top: 48px;
+    padding-top: 24px;
+    border-top: 1px solid var(--fl-border);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+  }
+  .outline-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 36px;
+    border: 1px solid var(--fl-border-strong);
+    border-radius: var(--fl-radius-button);
+    color: var(--fl-text);
+    text-decoration: none;
+  }
+  .report {
+    margin-left: auto;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+  .github {
+    width: 36px;
+  }
+</style>

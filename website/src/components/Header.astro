@@ -1,0 +1,211 @@
+---
+import { pageHref, repoUrl, siteLinks } from '../lib/doc-href';
+import { samePath } from '../lib/hrefs.mjs';
+
+interface Props {
+  docs?: boolean;
+  menuId?: string;
+}
+
+const { docs, menuId = 'site-menu' } = Astro.props;
+const gettingStartedHref = pageHref('/getting-started');
+const links = (await siteLinks()).map((link) => ({
+  ...link,
+  current: link.label === 'Docs' ? Boolean(docs) || samePath(Astro.url.pathname, link.href) : samePath(Astro.url.pathname, link.href),
+}));
+const hasMenu = Astro.slots.has('menu');
+---
+
+<header data-docs={docs || undefined}>
+  <nav aria-label="Main">
+    <a class="logo" href={pageHref('/')}>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h10M3 12h18M11 17h10"></path></svg>
+      <span class="name">Flowline</span>
+      {docs && <span class="badge">Docs</span>}
+    </a>
+    <div class="navlinks">
+      {links.map((link) => (
+        <a href={link.href} aria-current={link.current ? 'page' : undefined}>{link.label}</a>
+      ))}
+    </div>
+    <div class="actions">
+      <slot name="search" />
+      <div class="buttons">
+        <a class="button outline" href={repoUrl}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 19c-4 1.5-4-2-6-2.5M15 21v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12 12 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"></path></svg>
+          GitHub
+        </a>
+        <a
+          class="button primary"
+          href={gettingStartedHref}
+          aria-current={samePath(Astro.url.pathname, gettingStartedHref) ? 'page' : undefined}
+        >Get started</a>
+      </div>
+      <button class="fl-menu-button" popovertarget={menuId} aria-label="Menu">
+        <svg class="icon-open" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>
+        <svg class="icon-close" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+      </button>
+    </div>
+  </nav>
+  {hasMenu && (
+    <div id={menuId} popover class="fl-menu-panel">
+      <slot name="menu" />
+    </div>
+  )}
+</header>
+
+<style>
+  header {
+    position: sticky;
+    top: 0;
+    z-index: var(--fl-z-header);
+    background: var(--fl-header-bg);
+    font-family: var(--fl-font-sans);
+  }
+  nav {
+    max-width: var(--fl-width-content);
+    margin: 0 auto;
+    padding: 0 24px;
+    height: var(--fl-header-height);
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 32px;
+  }
+  header[data-docs] nav {
+    max-width: var(--fl-width-docs);
+  }
+  header {
+    border-bottom: 1px solid var(--fl-border);
+  }
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--fl-text);
+    text-decoration: none;
+  }
+  .logo svg {
+    color: var(--fl-accent);
+  }
+  .name {
+    font-weight: 700;
+    font-size: 17px;
+  }
+  .badge {
+    font-size: 13px;
+    color: var(--fl-text-muted);
+    font-weight: 500;
+  }
+  .navlinks {
+    display: flex;
+    gap: 24px;
+    font-size: 14px;
+  }
+  .navlinks a {
+    color: var(--fl-text-nav);
+    text-decoration: none;
+  }
+  .navlinks a:hover,
+  .navlinks a[aria-current='page'] {
+    color: var(--fl-text);
+  }
+  .navlinks a[aria-current='page'] {
+    font-weight: 600;
+  }
+  .actions {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .buttons {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 14px;
+    border-radius: var(--fl-radius-button);
+    font-size: 14px;
+    text-decoration: none;
+  }
+  .outline {
+    border: 1px solid var(--fl-border-strong);
+    color: var(--fl-text);
+  }
+  .primary {
+    background: var(--fl-accent);
+    color: var(--fl-on-accent);
+    font-weight: 600;
+  }
+  .fl-menu-button {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 1px solid var(--fl-border-strong);
+    border-radius: var(--fl-radius-button);
+    background: transparent;
+    color: var(--fl-text);
+    cursor: pointer;
+  }
+  @media (max-width: 899.98px) {
+    .navlinks,
+    .buttons {
+      display: none;
+    }
+    .fl-menu-button {
+      display: inline-flex;
+    }
+  }
+  @media (min-width: 900px) {
+    header[data-docs] .fl-menu-button {
+      display: inline-flex;
+    }
+  }
+</style>
+
+<style is:global>
+  .icon-close {
+    display: none;
+  }
+  @media (max-width: 899.98px) {
+    :root:has(.fl-menu-panel:popover-open) .fl-menu-button .icon-open {
+      display: none;
+    }
+    :root:has(.fl-menu-panel:popover-open) .fl-menu-button .icon-close {
+      display: block;
+    }
+    .fl-menu-panel:popover-open {
+      position: fixed;
+      inset: var(--fl-header-height) 0 auto 0;
+      width: 100%;
+      margin: 0;
+      border: 0;
+      padding: 0;
+      color: inherit;
+      background: var(--fl-bg);
+      max-height: calc(100dvh - var(--fl-header-height));
+      overflow-y: auto;
+    }
+    .fl-menu-panel::backdrop {
+      inset: var(--fl-header-height) 0 0 0;
+      background: var(--fl-overlay);
+    }
+    body:has(.fl-menu-panel:popover-open) {
+      overflow: hidden;
+    }
+  }
+  @media (min-width: 900px) {
+    .fl-menu-panel:not(.fl-docs-panel) {
+      display: none;
+    }
+  }
+</style>
