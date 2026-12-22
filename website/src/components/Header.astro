@@ -173,17 +173,42 @@ const hasMenu = Astro.slots.has('menu');
 </style>
 
 <style is:global>
-  .icon-close {
+  .fl-menu-button .icon-close {
     display: none;
   }
+  :root:has(.fl-docs-panel:popover-open) .fl-menu-button .icon-open {
+    display: none;
+  }
+  :root:has(.fl-docs-panel:popover-open) .fl-menu-button .icon-close {
+    display: block;
+  }
+  .fl-docs-panel:popover-open {
+    position: fixed;
+    inset: var(--fl-header-height) 0 auto 0;
+    width: 100%;
+    margin: 0;
+    border: 0;
+    padding: 0;
+    color: inherit;
+    background: var(--fl-bg);
+    max-height: calc(100dvh - var(--fl-header-height));
+    overflow-y: auto;
+  }
+  .fl-docs-panel::backdrop {
+    inset: var(--fl-header-height) 0 0 0;
+    background: var(--fl-overlay);
+  }
+  body:has(.fl-docs-panel:popover-open) {
+    overflow: hidden;
+  }
   @media (max-width: 899.98px) {
-    :root:has(.fl-menu-panel:popover-open) .fl-menu-button .icon-open {
+    :root:has(.fl-menu-panel:not(.fl-docs-panel):popover-open) .fl-menu-button .icon-open {
       display: none;
     }
-    :root:has(.fl-menu-panel:popover-open) .fl-menu-button .icon-close {
+    :root:has(.fl-menu-panel:not(.fl-docs-panel):popover-open) .fl-menu-button .icon-close {
       display: block;
     }
-    .fl-menu-panel:popover-open {
+    .fl-menu-panel:not(.fl-docs-panel):popover-open {
       position: fixed;
       inset: var(--fl-header-height) 0 auto 0;
       width: 100%;
@@ -195,11 +220,11 @@ const hasMenu = Astro.slots.has('menu');
       max-height: calc(100dvh - var(--fl-header-height));
       overflow-y: auto;
     }
-    .fl-menu-panel::backdrop {
+    .fl-menu-panel:not(.fl-docs-panel)::backdrop {
       inset: var(--fl-header-height) 0 0 0;
       background: var(--fl-overlay);
     }
-    body:has(.fl-menu-panel:popover-open) {
+    body:has(.fl-menu-panel:not(.fl-docs-panel):popover-open) {
       overflow: hidden;
     }
   }

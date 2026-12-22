@@ -43,6 +43,13 @@
 	--fl-breakpoint-nav: 900px;
 	--fl-header-height: 64px;
 	--fl-z-header: 10;
+	--fl-tabs-height: 52px;
+	--fl-docs-sidebar-width: 260px;
+	--fl-docs-rail-width: 220px;
+	--fl-docs-gap: 48px;
+	--fl-docs-pad-x: 24px;
+	--fl-search-width: 220px;
+	--fl-docs-top-height: calc(var(--fl-header-height) + 1px + var(--fl-tabs-height));
 }
 
 :root,
@@ -89,6 +96,7 @@
 	--sl-color-red-low: var(--fl-amber-tint);
 	--sl-font: var(--fl-font-sans);
 	--sl-font-mono: var(--fl-font-mono);
+	--sl-nav-height: var(--fl-docs-top-height);
 }
 
 .sl-markdown-content pre {

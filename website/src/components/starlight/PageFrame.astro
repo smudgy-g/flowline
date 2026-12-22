@@ -1,0 +1,156 @@
+---
+import Search from 'virtual:starlight/components/Search';
+import DocsTabs from '../DocsTabs.astro';
+import Footer from '../Footer.astro';
+import Header from '../Header.astro';
+import MenuLinks from '../MenuLinks.astro';
+
+const { hasSidebar } = Astro.locals.starlightRoute;
+---
+
+<div class="fl-docs-top">
+  {
+    hasSidebar ? (
+      <Header docs menuId="starlight__sidebar">
+        <Search slot="search" />
+      </Header>
+    ) : (
+      <Header>
+        <Search slot="search" />
+        <MenuLinks slot="menu" />
+      </Header>
+    )
+  }
+  <DocsTabs />
+</div>
+<div class="fl-docs-row">
+  {
+    hasSidebar && (
+      <nav class="fl-docs-sidebar" aria-label={Astro.locals.t('sidebarNav.accessibleLabel')}>
+        <div id="starlight__sidebar" popover class="fl-menu-panel fl-docs-panel">
+          <div class="fl-docs-site">
+            <MenuLinks docs />
+            <DocsTabs label="Docs sections menu" />
+          </div>
+          <div class="sidebar-content">
+            <slot name="sidebar" />
+          </div>
+        </div>
+      </nav>
+    )
+  }
+  <div class="main-frame">
+    <slot />
+  </div>
+</div>
+<Footer />
+
+<style is:global>
+  .fl-docs-top {
+    position: sticky;
+    top: 0;
+    z-index: var(--fl-z-header);
+    background: var(--fl-bg);
+  }
+  .fl-docs-row {
+    max-width: var(--fl-width-docs);
+    margin: 0 auto;
+    padding: 0 var(--fl-docs-pad-x);
+    display: flex;
+    gap: var(--fl-docs-gap);
+  }
+  .main-frame {
+    flex: 1;
+    min-width: 0;
+    padding-top: var(--sl-mobile-toc-height);
+  }
+  #starlight__sidebar .sidebar-content {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1rem var(--sl-sidebar-pad-x) 0;
+  }
+
+  @media (max-width: 899.98px) {
+    .fl-docs-sidebar {
+      display: contents;
+    }
+    html[data-has-sidebar][data-has-sidebar] {
+      --sl-content-inline-start: 0rem;
+    }
+  }
+
+  @media (max-width: 1099.98px) {
+    site-search button[data-open-modal] {
+      border: 0;
+      background: transparent;
+      min-width: 0;
+      padding: 0;
+    }
+    site-search button[data-open-modal] span,
+    site-search button[data-open-modal] kbd {
+      display: none;
+    }
+  }
+  @media (min-width: 1100px) {
+    site-search button[data-open-modal] {
+      min-width: var(--fl-search-width);
+    }
+  }
+
+  @media (min-width: 900px) {
+    .fl-docs-sidebar {
+      flex: none;
+      width: var(--fl-docs-sidebar-width);
+    }
+    #starlight__sidebar:not(:popover-open) {
+      display: block;
+      position: sticky;
+      top: var(--sl-nav-height);
+      max-height: calc(100vh - var(--sl-nav-height));
+      overflow-y: auto;
+      inset: auto;
+      margin: 0;
+      border: 0;
+      padding: 0;
+      width: auto;
+      height: auto;
+      color: inherit;
+      background: transparent;
+    }
+    #starlight__sidebar:not(:popover-open) .fl-docs-site {
+      display: none;
+    }
+    html[data-has-sidebar][data-has-sidebar] {
+      --sl-content-inline-start: calc(var(--fl-docs-pad-x) + var(--fl-docs-sidebar-width) + var(--fl-docs-gap));
+    }
+  }
+
+  @media (min-width: 72rem) {
+    .right-sidebar {
+      position: sticky;
+      top: var(--sl-nav-height);
+      height: calc(100vh - var(--sl-nav-height));
+      padding-top: 0;
+    }
+    .right-sidebar-container {
+      flex: none;
+      width: var(--fl-docs-rail-width);
+      margin: 0;
+    }
+    .right-sidebar-panel,
+    .right-sidebar-panel .sl-container {
+      width: auto;
+      max-width: none;
+    }
+    .main-pane {
+      flex: 1;
+      min-width: 0;
+      width: auto;
+      margin-inline-end: var(--fl-docs-gap);
+    }
+    html[data-has-sidebar][data-has-toc] .main-pane {
+      --sl-content-margin-inline: 0;
+    }
+  }
+</style>
