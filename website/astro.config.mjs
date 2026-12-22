@@ -34,6 +34,12 @@ export default defineConfig({
       expressiveCode: false,
       customCss: ['./src/styles/fonts.css', './src/styles/tokens.css'],
       components: {
+        PageFrame: './src/components/starlight/PageFrame.astro',
+        Sidebar: './src/components/starlight/Sidebar.astro',
+        Footer: './src/components/starlight/Footer.astro',
+        Header: './src/components/starlight/Empty.astro',
+        MobileMenuToggle: './src/components/starlight/Empty.astro',
+        MobileMenuFooter: './src/components/starlight/Empty.astro',
         ThemeSelect: './src/components/starlight/ThemeSelect.astro',
         ThemeProvider: './src/components/starlight/ThemeProvider.astro',
       },
@@ -43,7 +49,6 @@ export default defineConfig({
         starlightSidebarTopics([
           {
             label: 'Get started',
-            icon: 'rocket',
             link: '/docs/',
             items: [
               { label: 'Introduction', link: '/docs/' },
@@ -52,25 +57,21 @@ export default defineConfig({
           },
           {
             label: 'Setup',
-            icon: 'setting',
             link: '/docs/setup/sandboxes/',
             items: [{ autogenerate: { directory: '../docs/setup' } }],
           },
           {
             label: 'Integrations',
-            icon: 'puzzle',
             link: '/docs/integrations/tracker/',
             items: [{ autogenerate: { directory: '../docs/integrations' } }],
           },
           {
             label: 'Reference',
-            icon: 'open-book',
             link: '/docs/reference/limits/',
             items: [{ autogenerate: { directory: '../docs/reference' } }],
           },
           {
             label: 'Community',
-            icon: 'comment-alt',
             link: '/docs/community/contributing/',
             items: [{ autogenerate: { directory: '../docs/community' } }],
           },
