@@ -1,2 +1,3 @@
 allowBuilds:
   protobufjs: false
+  vue-demi: false
