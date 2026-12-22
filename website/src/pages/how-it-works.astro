@@ -1,0 +1,343 @@
+---
+import Callout from '../components/Callout.astro';
+import StepCard from '../components/StepCard.astro';
+import Site from '../layouts/Site.astro';
+import { pageHref } from '../lib/doc-href';
+
+const lead =
+  'Each work item runs through the same lane on a board you watch. Agents do the plan, code, review and tests. You approve the plan before any code is written, and the outcome before anything ships.';
+
+const steps = [
+  {
+    n: '1',
+    title: 'Write the work item',
+    text: 'Say why it matters, the outcome you want and the acceptance criteria someone could check from outside. Add an implementation plan if you have one. Write it on the board, in Markdown, as a GitHub issue, or let your own agent draft it over MCP.',
+    calloutTitle: 'Ready check',
+    callout: 'flowline check names any section that is missing before the run can start.',
+    tone: 'accent',
+  },
+  {
+    n: '2',
+    title: 'Agree the plan',
+    text: 'The planner reads the project docs and decisions, writes a plan or checks yours, and asks you about anything unclear. At the full acceptance level a separate tester writes the item’s own check, which must fail on the base branch first.',
+    calloutTitle: 'Your OK: the plan',
+    callout: 'Approve, or send it back with an answer. Your answers can become decision records.',
+    tone: 'amber',
+  },
+  {
+    n: '3',
+    title: 'Build in a sandbox',
+    text: 'The coder works in the item’s own sandbox and worktree. Your project’s autofix and check commands give it fast feedback, then the required gates run, including the full test suite.',
+    calloutTitle: 'Limits',
+    callout: 'It reaches only allowlisted hosts and writes only inside its scope. Protected paths are blocked.',
+    tone: 'accent',
+  },
+  {
+    n: '4',
+    title: 'Review and approve',
+    text: 'Reviewers who never saw the plan read the change cold and raise findings for the coder to fix. Then the card shows you the change, any sensitive paths it touched and what ran.',
+    calloutTitle: 'Your OK: the outcome',
+    callout: 'Approve it, or send it back with what to change.',
+    tone: 'amber',
+  },
+  {
+    n: '5',
+    title: 'Accept and ship',
+    text: 'Your acceptance adapter tests the pushed commit in a sandbox with no network at all, along with any regression checks the change touches. When it passes, Flowline opens a draft PR that says exactly what ran.',
+    calloutTitle: 'You merge',
+    callout: 'Flowline never merges. The item’s check joins the regression suite when you do.',
+    tone: 'accent',
+  },
+] as const;
+
+const stackItems = [
+  { n: '1', name: 'Data model' },
+  { n: '2', name: 'Apply at checkout' },
+  { n: '3', name: 'Admin screen' },
+];
+
+const hostItems = [
+  'The board, at localhost:4111',
+  'The run database and logs',
+  'Git: worktrees, branches and pushes',
+  'Model logins and project secrets',
+];
+
+const sandboxItems = [
+  'Planner, coder and reviewers',
+  'Install, autofix, checks and the full test suite',
+  'App preview and acceptance, with no network',
+  'Only placeholders for credentials',
+];
+---
+
+<Site title="How it works" description={lead}>
+  <section class="hero">
+    <div class="eyebrow">How it works</div>
+    <h1>From a small spec to a draft PR, with you at the two gates that matter</h1>
+    <p class="lead">{lead}</p>
+  </section>
+
+  <section class="lane" aria-label="The lane">
+    {
+      steps.map((s) => (
+        <StepCard variant="card" tone={s.tone} n={s.n} title={s.title} text={s.text}>
+          <Callout title={s.calloutTitle} tone={s.tone}>
+            {s.callout}
+          </Callout>
+        </StepCard>
+      ))
+    }
+  </section>
+
+  <section class="band">
+    <div class="inner">
+      <h2>Bigger work: stacks</h2>
+      <p class="intro">
+        A stack is a feature described once and broken into work items in order. Each item runs the
+        lane and lands on the stack’s branch. When the last one lands, a final check runs the whole
+        feature’s acceptance criteria.
+      </p>
+      <div class="diagram">
+        <div class="stack">Stack: Discount codes</div>
+        <svg class="arrow" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+        {
+          stackItems.map((item) => (
+            <div class="member">
+              <span class="member-number">{item.n}</span> {item.name}
+            </div>
+          ))
+        }
+        <svg class="arrow" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+        <div class="final">Final check</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="inner">
+      <h2>What runs where</h2>
+      <p class="intro">
+        The factory stays on your machine. Anything that runs project code runs in a sandbox, one
+        per work item, so one item can never touch another.
+      </p>
+      <div class="where">
+        <div class="place host">
+          <div class="place-label">your host</div>
+          <h3>The factory</h3>
+          <ul>
+            {hostItems.map((item) => <li>{item}</li>)}
+          </ul>
+        </div>
+        <div class="place sandbox">
+          <div class="place-label">one sandbox per work item</div>
+          <h3>The agents and your code</h3>
+          <ul>
+            {sandboxItems.map((item) => <li>{item}</li>)}
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="closing">
+    <div class="panel">
+      <h2>Ready to try it on your repository?</h2>
+      <a class="start" href={pageHref('/getting-started')}>Get started</a>
+    </div>
+  </section>
+</Site>
+
+<style>
+  .hero {
+    max-width: var(--fl-width-content);
+    margin: 0 auto;
+    padding: 88px 24px 56px;
+  }
+
+  .eyebrow {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--fl-accent);
+  }
+
+  h1 {
+    margin: 12px 0 0;
+    max-width: 820px;
+    font-size: 52px;
+    line-height: 1.08;
+    letter-spacing: -0.03em;
+  }
+
+  .lead {
+    margin: 20px 0 0;
+    max-width: 700px;
+    font-size: 18px;
+    color: var(--fl-text-2);
+  }
+
+  .lane {
+    max-width: var(--fl-width-content);
+    margin: 0 auto;
+    padding: 0 24px 80px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .band {
+    border-top: 1px solid var(--fl-border);
+    padding: 88px 24px;
+  }
+
+  .inner {
+    max-width: var(--fl-width-content);
+    margin: 0 auto;
+  }
+
+  .band h2 {
+    margin: 0;
+    font-size: 36px;
+    letter-spacing: -0.02em;
+  }
+
+  .intro {
+    margin: 12px 0 0;
+    max-width: 700px;
+    color: var(--fl-text-2);
+    font-size: 17px;
+  }
+
+  .diagram {
+    margin-top: 32px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .stack {
+    padding: 14px 18px;
+    border: 1px solid var(--fl-border-strong);
+    border-radius: var(--fl-radius-card);
+    background: var(--fl-surface-2);
+    font-weight: 600;
+  }
+
+  .arrow {
+    color: var(--fl-text-faint);
+  }
+
+  .member {
+    padding: 14px 18px;
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-card);
+    font-size: 14px;
+  }
+
+  .member-number {
+    color: var(--fl-accent);
+  }
+
+  .final {
+    padding: 14px 18px;
+    border: 1px solid var(--fl-accent-tint-border);
+    background: var(--fl-accent-tint);
+    border-radius: var(--fl-radius-card);
+    font-size: 14px;
+    color: var(--fl-accent-tint-label);
+  }
+
+  .where {
+    margin-top: 32px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+  }
+
+  .place {
+    padding: 28px;
+    border: 1px solid var(--fl-border-strong);
+    border-radius: var(--fl-radius-card-lg);
+    background: var(--fl-surface-2);
+  }
+
+  .place-label {
+    font-family: var(--fl-font-mono);
+    font-size: 13px;
+    color: var(--fl-text-nav);
+  }
+
+  .place h3 {
+    margin: 6px 0 14px;
+    font-size: 20px;
+  }
+
+  .place ul {
+    margin: 0;
+    padding-left: 20px;
+    color: var(--fl-text-body);
+    font-size: 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .place.sandbox {
+    background: var(--fl-accent-tint);
+    border-color: var(--fl-accent-tint-border);
+  }
+
+  .sandbox .place-label {
+    color: var(--fl-accent-tint-label);
+  }
+
+  .sandbox ul {
+    color: var(--fl-accent-tint-body);
+  }
+
+  .closing {
+    padding: 0 24px 112px;
+  }
+
+  .panel {
+    max-width: var(--fl-width-content);
+    margin: 0 auto;
+    padding: 48px;
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-panel);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 24px;
+  }
+
+  .panel h2 {
+    flex: 1 1 420px;
+    margin: 0;
+    font-size: 30px;
+    letter-spacing: -0.02em;
+  }
+
+  .start {
+    display: inline-flex;
+    align-items: center;
+    height: 48px;
+    padding: 0 22px;
+    background: var(--fl-accent);
+    border-radius: var(--fl-radius-button-lg);
+    color: var(--fl-on-accent);
+    font-weight: 600;
+  }
+
+  .start:hover {
+    background: var(--fl-accent-hover);
+    color: var(--fl-on-accent);
+  }
+
+  @media (max-width: 899.98px) {
+    .where {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>
