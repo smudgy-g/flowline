@@ -1,0 +1,224 @@
+---
+import CodeBlock from '../components/CodeBlock.astro';
+import StepCard from '../components/StepCard.astro';
+import Site from '../layouts/Site.astro';
+import { docHref } from '../lib/doc-href';
+
+const lead =
+  'Prepare the machine once, set up your project with one guided command, then start the board.';
+
+const reqs = [
+  { name: 'A supported host', text: 'Ubuntu 24.04+ with KVM, Apple-silicon macOS or Windows 11' },
+  { name: 'Docker Sandboxes', text: 'The sbx command, signed in' },
+  { name: 'Node 22.19+', text: 'Runs Flowline on the host' },
+  { name: 'A git repository', text: 'With an origin remote to push to' },
+];
+
+const steps = [
+  {
+    n: '1',
+    title: 'Prepare the machine',
+    when: 'Once per host',
+    text: 'Install sbx using Docker’s instructions for your OS, sign in, and deny all network by default. Flowline opens only the hosts each project allows.',
+    code: 'sbx --version\nsbx login\nsbx policy init deny-all',
+  },
+  {
+    n: '2',
+    title: 'Install Flowline',
+    when: 'Once per host',
+    text: 'Flowline brings its own Pi agent runtime. Until the package is on npm, run pnpm install && pnpm run build && npm install --global . from a checkout instead.',
+    code: 'npm install --global flowline\nflowline --help',
+  },
+  {
+    n: '3',
+    title: 'Set up your project',
+    when: 'Once per project',
+    text: 'Run setup in your repository. It writes .factory/, checks your machine and origin, then offers each step. Each agent-written proposal is tried in a sandbox before anything is written.',
+    code: 'cd ~/code/your-project\nflowline setup\nflowline setup models     # sign in and pick a model per role\nflowline setup sandbox    # toolchain and checks\nflowline setup docs       # glossary and building blocks agents read',
+  },
+  {
+    n: '4',
+    title: 'Commit and push .factory/',
+    when: 'Once per project',
+    text: 'Every work item starts from a fresh worktree of your base branch, so the config, scripts and adapter must be on it.',
+    code: 'git add .factory && git commit -m "Set up Flowline"\ngit push origin main',
+  },
+  {
+    n: '5',
+    title: 'Start the board and add a work item',
+    when: 'Every day',
+    text: 'The board opens on the first free port from 4111. Press New item, fill in Why, Outcome and Acceptance, and start it.',
+    code: 'flowline server start\n# → http://localhost:4111',
+  },
+];
+
+const next = [
+  {
+    href: await docHref('docs/get-started/setup', '8-the-acceptance-adapter'),
+    label: 'Set up the acceptance adapter',
+    rest: ' so changes can be delivered',
+  },
+  {
+    href: await docHref('docs/integrations/tracker'),
+    label: 'Connect GitHub issues',
+    rest: ' instead of Markdown work items',
+  },
+  {
+    href: await docHref('docs/integrations/mcp'),
+    label: 'Let your own agent file work items',
+    rest: ' over MCP',
+  },
+];
+---
+
+<Site title="Getting started" description={lead}>
+  <div class="page">
+    <div class="eyebrow">Getting started</div>
+    <h1>Your first work item in about half an hour</h1>
+    <p class="lead">{lead}</p>
+
+    <h2 class="section">What you need</h2>
+    <div class="reqs">
+      {
+        reqs.map((r) => (
+          <div class="req">
+            <div class="name">{r.name}</div>
+            <div class="text">{r.text}</div>
+          </div>
+        ))
+      }
+    </div>
+
+    <ol class="steps">
+      {
+        steps.map((s) => (
+          <StepCard n={s.n} title={s.title} when={s.when} text={s.text}>
+            <CodeBlock code={s.code} />
+          </StepCard>
+        ))
+      }
+    </ol>
+
+    <div class="next">
+      <h2>What next</h2>
+      <ul>
+        {
+          next.map((l) => (
+            <li>
+              <a href={l.href}>{l.label}</a>
+              {l.rest}
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </div>
+</Site>
+
+<style>
+  .page {
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 80px 24px 112px;
+  }
+
+  .eyebrow {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--fl-accent);
+  }
+
+  h1 {
+    margin: 12px 0 0;
+    font-size: 48px;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+  }
+
+  .lead {
+    margin: 16px 0 0;
+    font-size: 18px;
+    color: var(--fl-text-2);
+  }
+
+  .section {
+    margin: 56px 0 16px;
+    font-size: 22px;
+  }
+
+  .reqs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .req {
+    padding: 16px;
+    background: var(--fl-surface-1);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-card);
+  }
+
+  .name {
+    font-weight: 600;
+    font-size: 15px;
+  }
+
+  .text {
+    margin-top: 4px;
+    font-size: 13.5px;
+    color: var(--fl-text-2);
+    line-height: 1.5;
+  }
+
+  .steps {
+    margin: 56px 0 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 40px;
+  }
+
+  .steps :global(.fl-code-block) {
+    white-space: pre-wrap;
+  }
+
+  .next {
+    margin-top: 56px;
+    padding: 24px;
+    background: var(--fl-accent-tint);
+    border: 1px solid var(--fl-accent-tint-border);
+    border-radius: var(--fl-radius-card-md);
+  }
+
+  .next h2 {
+    margin: 0;
+    font-size: 20px;
+  }
+
+  .next ul {
+    margin: 12px 0 0;
+    padding-left: 20px;
+    color: var(--fl-accent-tint-body);
+    font-size: 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .next a {
+    color: var(--fl-accent);
+    text-decoration: none;
+  }
+
+  .next a:hover {
+    color: var(--fl-accent-hover);
+  }
+
+  @media (max-width: 899.98px) {
+    .reqs {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+</style>

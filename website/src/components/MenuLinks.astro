@@ -1,0 +1,83 @@
+---
+import { pageHref, repoUrl, siteLinks } from '../lib/doc-href';
+import { samePath } from '../lib/hrefs.mjs';
+
+interface Props {
+  docs?: boolean;
+}
+
+const { docs } = Astro.props;
+const gettingStartedHref = pageHref('/getting-started');
+const links = (await siteLinks()).map((link) => ({
+  ...link,
+  current: link.label === 'Docs' ? Boolean(docs) || samePath(Astro.url.pathname, link.href) : samePath(Astro.url.pathname, link.href),
+}));
+---
+
+<div class="menu-links">
+  {links.map((link) => (
+    <a class="row" href={link.href} aria-current={link.current ? 'page' : undefined}>{link.label}</a>
+  ))}
+  <div class="buttons">
+    <a class="button outline" href={repoUrl}>GitHub</a>
+    <a
+      class="button primary"
+      href={gettingStartedHref}
+      aria-current={samePath(Astro.url.pathname, gettingStartedHref) ? 'page' : undefined}
+    >Get started</a>
+  </div>
+</div>
+
+<style>
+  .menu-links {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 16px 20px;
+    background: var(--fl-bg);
+    border-bottom: 1px solid var(--fl-border);
+    font-family: var(--fl-font-sans);
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    min-height: 48px;
+    padding: 0 12px;
+    border-radius: var(--fl-radius-button);
+    font-size: 17px;
+    font-weight: 500;
+    color: var(--fl-text-nav);
+    text-decoration: none;
+  }
+  .row:hover,
+  .row[aria-current='page'] {
+    color: var(--fl-text);
+  }
+  .row[aria-current='page'] {
+    background: var(--fl-nav-current-bg);
+  }
+  .buttons {
+    display: flex;
+    gap: 10px;
+    margin-top: 12px;
+  }
+  .button {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 48px;
+    border-radius: var(--fl-radius-button);
+    font-size: 15px;
+    text-decoration: none;
+  }
+  .outline {
+    border: 1px solid var(--fl-border-strong);
+    color: var(--fl-text);
+  }
+  .primary {
+    background: var(--fl-accent);
+    color: var(--fl-on-accent);
+    font-weight: 600;
+  }
+</style>

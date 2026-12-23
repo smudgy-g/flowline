@@ -1,0 +1,40 @@
+---
+interface Props {
+  title: string;
+  tone?: 'accent' | 'amber';
+}
+
+const { title, tone = 'accent' } = Astro.props;
+---
+
+<div class="callout" data-tone={tone}>
+  <div class="label">{title}</div>
+  <p><slot /></p>
+</div>
+
+<style>
+  .callout {
+    padding: 18px 20px;
+    background: var(--fl-bg);
+    border: 1px solid var(--fl-border);
+    border-radius: var(--fl-radius-card);
+    font-size: 14px;
+    color: var(--fl-text-body);
+  }
+
+  .label {
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--fl-accent);
+  }
+
+  .callout[data-tone='amber'] .label {
+    color: var(--fl-amber);
+  }
+
+  p {
+    margin: 8px 0 0;
+  }
+</style>
